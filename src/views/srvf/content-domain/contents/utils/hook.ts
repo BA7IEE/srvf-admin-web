@@ -200,7 +200,75 @@ export function useContents() {
         return;
       }
     }
-    addDialog({
+    let persistedId = isEdit && row ? row.id : "";
+    let ensureInFlight: Promise<string> | null = null;
+
+    function buildPayload(curData: ContentFormModel, bodyOverride?: string) {
+      const visOrgs =
+        curData.visibilityCode === "department"
+          ? curData.visibleOrganizationIds
+          : [];
+      const body =
+        bodyOverride !== undefined
+          ? bodyOverride
+          : curData.body && curData.body.trim()
+            ? curData.body
+            : " ";
+      return {
+        title: curData.title,
+        summary: curData.summary,
+        body,
+        contentTypeCode: curData.contentTypeCode,
+        visibilityCode: curData.visibilityCode,
+        visibleOrganizationIds: visOrgs,
+        tags: curData.tags,
+        pinned: curData.pinned
+      };
+    }
+
+    async function ensureDraft(): Promise<string> {
+      if (persistedId) return persistedId;
+      if (ensureInFlight) return ensureInFlight;
+      ensureInFlight = (async () => {
+        const curData = dialogOptions.props.formInline as ContentFormModel;
+        const title = (curData.title ?? "").trim();
+        const contentTypeCode = (curData.contentTypeCode ?? "").trim();
+        if (!title || !contentTypeCode) {
+          throw new Error(
+            "请先填写标题和内容类型，系统会自动保存草稿并插入图片"
+          );
+        }
+        if (
+          curData.visibilityCode === "department" &&
+          !(curData.visibleOrganizationIds ?? []).length
+        ) {
+          throw new Error("请先选择可见部门，系统会自动保存草稿并插入图片");
+        }
+        try {
+          const { code, data } = await createContent(buildPayload(curData));
+          if (code !== 0 || !data?.id) {
+            throw new Error("自动保存草稿失败");
+          }
+          persistedId = data.id;
+          dialogOptions.props = {
+            ...dialogOptions.props,
+            contentId: persistedId
+          };
+          message("已自动保存草稿，正在插入图片", { type: "success" });
+          return persistedId;
+        } catch (error: any) {
+          if (error instanceof Error && error.message.startsWith("请先")) {
+            throw error;
+          }
+          throw new Error(bizErrorMessage(error, "自动保存草稿失败"));
+        }
+      })().finally(() => {
+        ensureInFlight = null;
+      });
+      return ensureInFlight;
+    }
+
+    const dialogOptions = {
       title: `${title}内容`,
       width: "60%",
       draggable: true,
@@ -212,7 +280,8 @@ export function useContents() {
         formInline: initial,
         typeOptions: typeOptions.value,
         orgOptions: orgOptions.value,
-        contentId: isEdit && row ? row.id : ""
+        contentId: persistedId,
+        ensureUploadContentId: ensureDraft
       },
       contentRenderer: () => h(ContentForm, { ref: formRef }),
       beforeSure: (done, { options, closeLoading }) => {
@@ -222,25 +291,13 @@ export function useContents() {
             closeLoading();
             return;
           }
-          // 非 department 可见性不提交可见部门
-          const visOrgs =
-            curData.visibilityCode === "department"
-              ? curData.visibleOrganizationIds
-              : [];
-          const payload = {
-            title: curData.title,
-            summary: curData.summary,
-            body: curData.body,
-            contentTypeCode: curData.contentTypeCode,
-            visibilityCode: curData.visibilityCode,
-            visibleOrganizationIds: visOrgs,
-            tags: curData.tags,
-            pinned: curData.pinned
-          };
+          const payload = buildPayload(curData, curData.body);
           try {
-            if (isEdit && row) {
-              await updateContent(row.id, payload);
-              message("修改成功", { type: "success" });
+            if (persistedId) {
+              await updateContent(persistedId, payload);
+              message(isEdit ? "修改成功" : "新建草稿成功", {
+                type: "success"
+              });
             } else {
               await createContent(payload);
               message("新建草稿成功", { type: "success" });
@@ -255,7 +312,8 @@ export function useContents() {
           }
         });
       }
-    });
+    };
+    addDialog(dialogOptions);
   }
 
   /** 状态机动作(发布/撤回/归档)统一确认 + 调用 + 刷新 */
