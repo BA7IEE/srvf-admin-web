@@ -22,6 +22,7 @@ const props = withDefaults(
     typeOptions?: Option[];
     orgOptions?: Option[];
     contentId?: string;
+    ensureUploadContentId?: () => Promise<string>;
   }>(),
   {
     formInline: () => ({
@@ -118,7 +119,11 @@ defineExpose({ getRef });
       />
     </el-form-item>
     <el-form-item label="正文" prop="body">
-      <MarkdownEditor v-model="model.body" :upload-content-id="contentId" />
+      <MarkdownEditor
+        v-model="model.body"
+        :upload-content-id="contentId"
+        :ensure-upload-content-id="ensureUploadContentId"
+      />
     </el-form-item>
     <el-form-item label="标签">
       <el-select
