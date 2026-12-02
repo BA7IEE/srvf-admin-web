@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isAxiosError } from "axios";
 import { computed, ref, watch } from "vue";
 import { getActivityOptions } from "@/api/srvf-activity";
 import { ACCESS_LEVEL_LABEL } from "@/api/srvf-attachment";
@@ -37,17 +38,17 @@ type OptionSearch = (request: { q: string; limit: number }) => Promise<{
   data: { items: Option[] };
 }>;
 
-function useOptions(source: () => OptionSearch | undefined) {
+function useOptions(source: () => OptionSearch | undefined, noMatches: string) {
   const options = ref<Option[]>([]);
   const loading = ref(false);
-  const error = ref(false);
+  const emptyText = ref("输入关键词开始搜索");
   let version = 0;
 
   function reset() {
     version++;
     options.value = [];
     loading.value = false;
-    error.value = false;
+    emptyText.value = "输入关键词开始搜索";
   }
 
   async function search(text: string) {
@@ -60,21 +61,34 @@ function useOptions(source: () => OptionSearch | undefined) {
     try {
       const { code, data } = await fetch({ q, limit: 20 });
       if (requested !== version) return;
-      if (code === 0) options.value = data.items;
-      else error.value = true;
-    } catch {
-      if (requested === version) error.value = true;
+      if (code === 0) {
+        options.value = data.items;
+        emptyText.value = noMatches;
+      } else {
+        emptyText.value =
+          code === 30100 ? "没有权限搜索" : "搜索失败，请稍后重试";
+      }
+    } catch (error) {
+      if (requested !== version) return;
+      const response = isAxiosError<{ code?: number }>(error)
+        ? error.response
+        : undefined;
+      emptyText.value =
+        response?.status === 403 || response?.data?.code === 30100
+          ? "没有权限搜索"
+          : "搜索失败，请稍后重试";
     } finally {
       if (requested === version) loading.value = false;
     }
   }
 
-  return { options, loading, error, reset, search };
+  return { options, loading, emptyText, reset, search };
 }
 
-const owner = useOptions(() => ownerSearch.value);
-const uploader = useOptions(() =>
-  canSearchUsers.value ? getUserOptions : undefined
+const owner = useOptions(() => ownerSearch.value, "未找到匹配记录");
+const uploader = useOptions(
+  () => (canSearchUsers.value ? getUserOptions : undefined),
+  "未找到匹配账号"
 );
 const accessOptions = Object.entries(ACCESS_LEVEL_LABEL);
 
@@ -130,9 +144,8 @@ function reset() {
           "
           :remote-method="owner.search"
           :loading="owner.loading.value"
-          :no-match-text="
-            owner.error.value ? '搜索失败，请重新输入' : '未找到匹配记录'
-          "
+          :no-data-text="owner.emptyText.value"
+          :no-match-text="owner.emptyText.value"
         >
           <el-option
             v-for="option in owner.options.value"
@@ -153,9 +166,8 @@ function reset() {
           value-on-clear=""
           :remote-method="uploader.search"
           :loading="uploader.loading.value"
-          :no-match-text="
-            uploader.error.value ? '搜索失败，请重新输入' : '未找到匹配账号'
-          "
+          :no-data-text="uploader.emptyText.value"
+          :no-match-text="uploader.emptyText.value"
         >
           <el-option
             v-for="option in uploader.options.value"
