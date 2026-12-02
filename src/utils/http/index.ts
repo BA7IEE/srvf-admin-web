@@ -1,4 +1,5 @@
 import Axios, {
+  CanceledError,
   type AxiosInstance,
   type AxiosRequestConfig,
   type CustomParamsSerializer
@@ -10,8 +11,9 @@ import type {
   PureHttpRequestConfig
 } from "./types.d";
 import { stringify } from "qs";
+import type { LoginResult } from "@/api/user";
 import { message } from "@/utils/message";
-import { getToken, formatToken } from "@/utils/auth";
+import { getToken, formatToken, recentSessionEpoch } from "@/utils/auth";
 import { useUserStoreHook } from "@/store/modules/user";
 
 // 相关配置请参考：www.axios-js.com/zh-cn/docs/#axios-request-config-1
@@ -29,17 +31,24 @@ const defaultConfig: AxiosRequestConfig = {
   }
 };
 
+const authEndpoints = ["/api/auth/v1/login", "/api/auth/v1/refresh"];
+
+interface SessionRequestConfig extends PureHttpRequestConfig {
+  authEpoch?: number;
+  authRetry?: boolean;
+}
+
 class PureHttp {
   constructor() {
     this.httpInterceptorsRequest();
     this.httpInterceptorsResponse();
   }
 
-  /** `token`过期后，暂存待执行的请求 */
-  private static requests = [];
-
-  /** 防止重复刷新`token` */
-  private static isRefreshing = false;
+  private static refreshFlight?: {
+    epoch: number;
+    refreshToken: string;
+    result: Promise<LoginResult>;
+  };
 
   /** 初始化配置对象 */
   private static initConfig: PureHttpRequestConfig = {};
@@ -47,20 +56,44 @@ class PureHttp {
   /** 保存当前`Axios`实例对象 */
   private static axiosInstance: AxiosInstance = Axios.create(defaultConfig);
 
-  /** 重连原始请求 */
-  private static retryOriginalRequest(config: PureHttpRequestConfig) {
-    return new Promise(resolve => {
-      PureHttp.requests.push((token: string) => {
-        config.headers["Authorization"] = formatToken(token);
-        resolve(config);
-      });
-    });
+  private static async refreshForSession(epoch: number, refreshToken: string) {
+    let flight = PureHttp.refreshFlight;
+    if (flight?.epoch !== epoch || flight.refreshToken !== refreshToken) {
+      const result = useUserStoreHook()
+        .handRefreshToken({ refreshToken })
+        .catch(error => {
+          if (
+            epoch !== recentSessionEpoch.value ||
+            getToken()?.refreshToken !== refreshToken
+          ) {
+            throw new CanceledError("登录会话已变更");
+          }
+          useUserStoreHook().logOut();
+          message("登录已过期，请重新登录", { type: "warning" });
+          throw error;
+        })
+        .finally(() => {
+          if (PureHttp.refreshFlight?.result === result) {
+            PureHttp.refreshFlight = undefined;
+          }
+        });
+      flight = PureHttp.refreshFlight = { epoch, refreshToken, result };
+    }
+
+    const { data } = await flight.result;
+    if (
+      epoch !== recentSessionEpoch.value ||
+      getToken()?.refreshToken !== data.refreshToken
+    ) {
+      throw new CanceledError("登录会话已变更");
+    }
+    return data;
   }
 
   /** 请求拦截 */
   private httpInterceptorsRequest(): void {
     PureHttp.axiosInstance.interceptors.request.use(
-      async (config: PureHttpRequestConfig): Promise<any> => {
+      async (config: SessionRequestConfig): Promise<any> => {
         // 优先判断post/get等方法是否传入回调，否则执行初始化设置等回调
         if (typeof config.beforeRequestCallback === "function") {
           config.beforeRequestCallback(config);
@@ -70,50 +103,31 @@ class PureHttp {
           PureHttp.initConfig.beforeRequestCallback(config);
           return config;
         }
-        /** 请求白名单，放置一些不需要`token`的接口（通过设置请求白名单，防止`token`过期后再请求造成的死循环问题） */
-        // 登录 / 刷新 两端点不参与「过期自动刷新」逻辑，避免凭证失败时死循环（guide §3 gotcha A）
-        const whiteList = ["/api/auth/v1/login", "/api/auth/v1/refresh"];
-        return whiteList.some(url => config.url.endsWith(url))
-          ? config
-          : new Promise(resolve => {
-              const data = getToken();
-              if (data) {
-                const now = new Date().getTime();
-                const expired = parseInt(data.expires) - now <= 0;
-                if (expired) {
-                  if (!PureHttp.isRefreshing) {
-                    PureHttp.isRefreshing = true;
-                    // token过期刷新
-                    useUserStoreHook()
-                      .handRefreshToken({ refreshToken: data.refreshToken })
-                      .then(res => {
-                        const token = res.data.accessToken;
-                        config.headers["Authorization"] = formatToken(token);
-                        PureHttp.requests.forEach(cb => cb(token));
-                        PureHttp.requests = [];
-                      })
-                      .catch(_err => {
-                        PureHttp.requests = [];
-                        useUserStoreHook().logOut();
-                        message("登录已过期，请重新登录", {
-                          type: "warning"
-                        });
-                      })
-                      .finally(() => {
-                        PureHttp.isRefreshing = false;
-                      });
-                  }
-                  resolve(PureHttp.retryOriginalRequest(config));
-                } else {
-                  config.headers["Authorization"] = formatToken(
-                    data.accessToken
-                  );
-                  resolve(config);
-                }
-              } else {
-                resolve(config);
-              }
-            });
+        if (authEndpoints.some(url => config.url.endsWith(url))) return config;
+        const data = getToken();
+        const epoch = recentSessionEpoch.value;
+        if (
+          config.authRetry &&
+          (config.authEpoch !== epoch ||
+            config.headers["Authorization"] !== formatToken(data?.accessToken))
+        ) {
+          throw new CanceledError("登录会话已变更");
+        }
+        if (!data) return config;
+
+        config.authEpoch = epoch;
+        const expired = parseInt(data.expires) <= Date.now();
+        const current = expired
+          ? await PureHttp.refreshForSession(epoch, data.refreshToken)
+          : data;
+        if (
+          epoch !== recentSessionEpoch.value ||
+          current.refreshToken !== getToken()?.refreshToken
+        ) {
+          throw new CanceledError("登录会话已变更");
+        }
+        config.headers["Authorization"] = formatToken(current.accessToken);
+        return config;
       },
       error => {
         return Promise.reject(error);
@@ -146,48 +160,36 @@ class PureHttp {
           return Promise.reject($error);
         }
 
-        // 40100：access 已失效但前端预判未过期时发出（时钟偏移 / 服务端主动吊销等）——
-        // 被动触发 refresh→重放原请求；与请求拦截器共用 isRefreshing/requests 队列，
-        // 避免同一时刻两路刷新并发（rotation always 下第二路会撞 refreshToken 复用检测）。
-        // 必须排除 login/refresh 自身的 401（那是凭证失败，去刷新只会死循环，同 guide §3 gotcha A）。
-        const config = $error.config as PureHttpRequestConfig | undefined;
+        // 预检与 40100 共用当前会话的 rotation；登录/刷新本身不参与重试。
+        const config = $error.config as SessionRequestConfig | undefined;
         const bizCode = ($error.response?.data as { code?: number } | undefined)
           ?.code;
-        const whiteList = ["/api/auth/v1/login", "/api/auth/v1/refresh"];
-        const isWhitelisted = whiteList.some(url => config?.url?.endsWith(url));
         if (
           $error.response?.status === 401 &&
           bizCode === 40100 &&
           config &&
-          !isWhitelisted
+          !config.authRetry &&
+          !authEndpoints.some(url => config.url?.endsWith(url))
         ) {
+          const epoch = config.authEpoch;
+          if (epoch !== recentSessionEpoch.value) {
+            return Promise.reject(new CanceledError("登录会话已变更"));
+          }
           const stored = getToken();
           if (!stored?.refreshToken) {
             useUserStoreHook().logOut();
             return Promise.reject($error);
           }
-          if (!PureHttp.isRefreshing) {
-            PureHttp.isRefreshing = true;
-            useUserStoreHook()
-              .handRefreshToken({ refreshToken: stored.refreshToken })
-              .then(res => {
-                const token = res.data.accessToken;
-                PureHttp.requests.forEach(cb => cb(token));
-                PureHttp.requests = [];
-              })
-              .catch(_err => {
-                PureHttp.requests = [];
-                useUserStoreHook().logOut();
-                message("登录已过期，请重新登录", {
-                  type: "warning"
-                });
-              })
-              .finally(() => {
-                PureHttp.isRefreshing = false;
-              });
-          }
-          return PureHttp.retryOriginalRequest(config).then(cfg =>
-            PureHttp.axiosInstance.request(cfg as PureHttpRequestConfig)
+          return PureHttp.refreshForSession(epoch, stored.refreshToken).then(
+            rotated =>
+              instance.request({
+                ...config,
+                authRetry: true,
+                headers: {
+                  ...config.headers,
+                  Authorization: formatToken(rotated.accessToken)
+                }
+              } as SessionRequestConfig)
           );
         }
 
