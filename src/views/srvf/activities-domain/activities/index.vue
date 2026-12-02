@@ -82,7 +82,6 @@ onMounted(() => {
     flow-on-narrow
     :can-read="true"
     :title="pendingCompletion ? '待完结活动' : '活动列表'"
-    intro="先筹备本人的单场次活动；下方列表用于查看当前有权访问的活动。草稿可从本设备入口或已收藏的详情链接重新打开。"
     :columns="columns"
     :loading="loading"
     :data-list="visibleActivities"
