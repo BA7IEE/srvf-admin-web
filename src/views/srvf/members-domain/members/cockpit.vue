@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { ref, computed, onMounted, h } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -307,7 +308,7 @@ function goAccountAuthz() {
     query: {
       principalType: "USER",
       principalId: detail.value.userId,
-      principalLabel: detail.value.displayName
+      principalLabel: formatVisibleMember(detail.value)
     }
   });
 }
@@ -460,7 +461,7 @@ async function handleOffboard() {
   try {
     await ElMessageBox.confirm(
       consequences,
-      `一键离队 · ${detail.value.displayName}`,
+      `一键离队 · ${formatVisibleMember(detail.value)}`,
       {
         confirmButtonText: "确定离队",
         cancelButtonText: "再想想",
@@ -662,7 +663,9 @@ onMounted(() => {
       @back="router.push('/srvf/members-domain/members')"
     >
       <template #title>
-        <span class="cockpit-header__name">{{ detail.displayName }}</span>
+        <span class="cockpit-header__name">{{
+          formatVisibleMember(detail)
+        }}</span>
         <el-tag :type="detail.status === 'ACTIVE' ? 'success' : 'info'">
           {{ detail.status === "ACTIVE" ? "在队" : "离队" }}
         </el-tag>
@@ -750,7 +753,7 @@ onMounted(() => {
               </template>
               <el-empty
                 v-else-if="!profileLoading"
-                description="该队员暂无扩展档案"
+                description="该队员尚未填写扩展档案"
               >
                 <el-button
                   v-if="profileCanCreate"
@@ -1599,7 +1602,7 @@ onMounted(() => {
     <GrantWizard
       v-if="detail"
       v-model="grantWizardVisible"
-      :preset-member="{ id: memberId, label: detail.displayName }"
+      :preset-member="{ id: memberId, label: formatVisibleMember(detail) }"
     />
   </div>
 </template>

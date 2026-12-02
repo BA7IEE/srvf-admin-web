@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
+import { computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useActivities } from "./utils/hook";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
@@ -16,11 +16,21 @@ defineOptions({
 const route = useRoute();
 const router = useRouter();
 const quickCreate = route.query.create === "1";
+const pendingCompletion = computed(
+  () => route.query.statusCode === "published" && route.query.phase === "ended"
+);
+const phaseLabels: Record<string, string> = {
+  upcoming: "未开始",
+  ongoing: "进行中",
+  ended: "已结束"
+};
 
 /** 快捷发起交由本人单场次入口；创建成功直接读取 simple-draft。 */
 function consumeQuickCreate() {
   if (route.query.create !== "1") return;
-  router.replace({ path: route.path });
+  const query = { ...route.query };
+  delete query.create;
+  router.replace({ path: route.path, query });
 }
 
 const {
@@ -37,6 +47,7 @@ const {
   pagination,
   statusMeta,
   initiatedByMe,
+  publishedOnly,
   onSearch,
   onFilterChange,
   openDialog,
@@ -49,6 +60,19 @@ const {
   handleCurrentChange
 } = useActivities();
 
+const visibleActivities = computed(() =>
+  pendingCompletion.value
+    ? dataList.value.filter(
+        row => row.statusCode === "published" && row.phase === "ended"
+      )
+    : dataList.value
+);
+
+watch([() => route.query.statusCode, pendingCompletion], ([status]) => {
+  publishedOnly.value = status === "published";
+  onFilterChange();
+});
+
 onMounted(() => {
   consumeQuickCreate();
   onSearch();
@@ -57,20 +81,37 @@ onMounted(() => {
 
 <template>
   <SrvfListPage
+    flow-on-narrow
     :can-read="true"
-    title="活动列表"
+    :title="pendingCompletion ? '待完结活动' : '活动列表'"
     intro="先筹备本人的单场次活动；下方列表用于查看当前有权访问的活动。草稿可从本设备入口或已收藏的详情链接重新打开。"
     :columns="columns"
     :loading="loading"
-    :data-list="dataList"
+    :data-list="visibleActivities"
     :pagination="pagination"
     empty-action="查看活动"
     @refresh="onSearch"
     @page-size-change="handleSizeChange"
     @page-current-change="handleCurrentChange"
   >
-    <template #banner><SimpleEntry :quick-create="quickCreate" /></template>
+    <template #banner>
+      <el-alert
+        v-if="pendingCompletion"
+        class="mb-2"
+        title="只显示当前页中已发布且已结束的活动。分页和总数按全部符合条件的已发布活动计算，本页无匹配时也可继续翻页。"
+        type="info"
+        :closable="false"
+      />
+      <SimpleEntry :quick-create="quickCreate" />
+    </template>
     <template #buttons>
+      <el-checkbox
+        v-model="publishedOnly"
+        :disabled="loading || pendingCompletion"
+        @change="onFilterChange"
+      >
+        仅已发布
+      </el-checkbox>
       <el-checkbox
         v-model="initiatedByMe"
         :disabled="loading"
@@ -78,26 +119,43 @@ onMounted(() => {
       >
         我发起的
       </el-checkbox>
+      <RouterLink
+        v-if="pendingCompletion"
+        :to="{ path: route.path, query: { statusCode: 'published' } }"
+        class="text-primary"
+      >
+        查看全部已发布活动
+      </RouterLink>
+    </template>
+    <template v-if="pendingCompletion" #empty>
+      <span v-if="!loading">本页未显示待完结活动</span>
     </template>
     <template #statusCode="{ row }">
       <el-tag :type="statusMeta(row.statusCode).type">
         {{ statusMeta(row.statusCode).text }}
       </el-tag>
+      <div v-if="row.statusCode === 'published'" class="mt-1">
+        {{ phaseLabels[row.phase] }}
+      </div>
     </template>
     <template #isPublicRegistration="{ row }">
       <el-tag :type="row.isPublicRegistration ? 'success' : 'info'">
         {{ row.isPublicRegistration ? "公开" : "非公开" }}
       </el-tag>
     </template>
-    <template #operation="{ row, size }">
+    <template #detailEntry="{ row, size }">
+      <div class="break-all">{{ row.title }}</div>
       <el-button
-        class="reset-margin"
         link
+        type="primary"
         :size="size"
+        :aria-label="`查看详情：${row.title}`"
         @click="openCockpit(row)"
       >
-        管理
+        查看详情
       </el-button>
+    </template>
+    <template #operation="{ row, size }">
       <el-button
         v-if="canUpdate"
         class="reset-margin"
@@ -161,7 +219,7 @@ onMounted(() => {
             :disabled="stateBlocked(row.id, 'activity.cancel.record')"
             @click="handleCancel(row)"
           >
-            取消
+            取消这场活动
           </el-button>
         </span>
       </el-tooltip>

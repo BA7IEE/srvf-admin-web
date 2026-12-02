@@ -37,6 +37,7 @@ const {
   canUpdate,
   canDelete,
   loading,
+  loadFailed,
   principalTypeFilter,
   principalTypeOptions,
   scopeTypeFilter,
@@ -51,8 +52,10 @@ const {
   columns,
   dataList,
   pagination,
-  scopeTypeLabel,
+  bindingScopeLabel,
+  isActivityLabelPending,
   onSearch,
+  retryFailedLoad,
   onFilterChange,
   openCreateDialog,
   openEditDialog,
@@ -85,6 +88,20 @@ onMounted(() => {
     @page-current-change="handleCurrentChange"
   >
     <template #banner>
+      <el-alert
+        v-if="loadFailed"
+        type="error"
+        :closable="false"
+        show-icon
+        class="mb-2"
+      >
+        <template #title>
+          <span>第 {{ pagination.currentPage }} 页加载失败。</span>
+          <el-button link type="primary" @click="retryFailedLoad">
+            重试本页
+          </el-button>
+        </template>
+      </el-alert>
       <el-alert
         v-if="principalLocked"
         type="warning"
@@ -172,7 +189,7 @@ onMounted(() => {
       </el-button>
     </template>
     <template #scopeType="{ row }">
-      <el-tag type="info">{{ scopeTypeLabel(row.scopeType) }}</el-tag>
+      <span>{{ bindingScopeLabel(row) }}</span>
     </template>
     <template #status="{ row }">
       <SrvfStatusTag
@@ -196,6 +213,7 @@ onMounted(() => {
         link
         :size="size"
         :icon="useRenderIcon(EditPen)"
+        :disabled="isActivityLabelPending(row)"
         @click="openEditDialog(row)"
       >
         备注
@@ -227,6 +245,7 @@ onMounted(() => {
         link
         :type="row.status === 'SUSPENDED' ? 'success' : 'warning'"
         :size="size"
+        :disabled="isActivityLabelPending(row)"
         @click="handleToggleSuspend(row)"
       >
         {{ row.status === "SUSPENDED" ? "恢复" : "暂停" }}
@@ -238,9 +257,10 @@ onMounted(() => {
         type="danger"
         :size="size"
         :icon="useRenderIcon(Delete)"
+        :disabled="isActivityLabelPending(row)"
         @click="handleDelete(row)"
       >
-        删除
+        收回
       </el-button>
     </template>
   </SrvfListPage>

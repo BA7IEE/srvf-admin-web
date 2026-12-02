@@ -7,6 +7,7 @@ import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
+import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
 import { getMembers } from "@/api/srvf-member";
 import PolicyForm, { type PolicyFormModel } from "../policy-form.vue";
 import AddMemberForm, { type AddMemberFormModel } from "../add-member-form.vue";
@@ -258,7 +259,7 @@ export function useTeamInsurancePolicies() {
       });
       if (code === 0) {
         memberOptions.value = data.items.map(m => ({
-          label: `${m.displayName}（${m.memberNo}）`,
+          label: formatVisibleMember(m),
           value: m.id
         }));
       }

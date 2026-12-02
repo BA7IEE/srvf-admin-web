@@ -66,15 +66,16 @@ export type RoleBindingExpandedRole = {
 /**
  * expand=principal 时出现的主体摘要（后端 `RoleBindingExpandedPrincipalDto`）。
  * 按 type 取不同字段：USER 用 username/nickname；MEMBER/POSITION_ASSIGNMENT 用
- * memberNo/displayName；POSITION_ASSIGNMENT 额外带 organizationId/positionId/memberId。
+ * memberLabel（已含队员编号）；MEMBER 另有 memberNo，任职主体 id 为任职记录 id。
  */
 export type RoleBindingExpandedPrincipal = {
   type: PrincipalType;
   id: string;
   username?: string;
   nickname?: string | null;
-  memberNo?: string;
-  displayName?: string;
+  memberNo?: string | null;
+  memberLabel?: string | null;
+  realName?: string | null;
   organizationId?: string;
   positionId?: string;
   memberId?: string;

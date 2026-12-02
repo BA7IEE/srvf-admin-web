@@ -26,15 +26,6 @@ export type RoleListResult = Envelope<PageResult<RoleItem>>;
 export const getRoles = (params?: RoleListQuery) =>
   http.request<RoleListResult>("get", "/api/system/v1/roles", { params });
 
-/**
- * 重载 RBAC 缓存 `POST /api/system/v1/rbac/reload`（rbac: `rbac.config.reload`）。
- * 改完角色/权限绑定后需触发缓存失效,否则不即时生效。scope 默认 all(全量)。
- */
-export const reloadRbac = (scope: "all" | "user" | "role" = "all") =>
-  http.request<Envelope<unknown>>("post", "/api/system/v1/rbac/reload", {
-    data: { scope }
-  });
-
 /* ------------------------------- 角色 CRUD ------------------------------- */
 
 /** 角色详情（后端 `RbacRoleDetailResponseDto`；比列表项多内嵌已分配的 `permissions[]`） */
@@ -97,28 +88,59 @@ export const getRoleOptions = (params?: RoleOptionsQuery) =>
 
 /* -------------------------- 角色 ↔ 权限点 绑定 -------------------------- */
 
-/**
- * 批量给角色加权限点 `POST /api/system/v1/roles/{id}/permissions`
- * （rbac: `rbac.role-permission.create`）。入参 `permissionCodes[]`（非 id）；
- * 幂等——已存在的 (roleId, permissionId) 静默跳过；SA-only 保留码仅 SUPER_ADMIN
- * 可分配，否则后端拒绝弹 30103。
- */
-export const assignRolePermissions = (id: string, permissionCodes: string[]) =>
-  http.request<Envelope<null>>(
-    "post",
-    `/api/system/v1/roles/${id}/permissions`,
-    { data: { permissionCodes } }
+export const ROLE_PERMISSION_WRITE_CODES = [
+  "rbac.role-permission.create",
+  "rbac.role-permission.delete"
+];
+
+export type RolePermissionSet = {
+  permissionCodes: string[];
+  permissionRevision: number;
+  editPolicy: { canEdit: boolean; readOnlyReason: string | null };
+};
+
+type ReplaceRolePermissionsBody = {
+  permissionCodes: string[];
+  expectedRevision: number;
+};
+
+type RolePermissionPreview = {
+  valid: boolean;
+  blockingIssues: { bizCode: number; message: string }[];
+  outcome: {
+    added: { code: string }[];
+    removed: { code: string }[];
+    impact: { totalGrantCount: number };
+  } | null;
+};
+
+/** 读取当前权限集与修订号；内置角色也可读。 */
+export const getRolePermissionSet = (id: string) =>
+  http.request<Envelope<RolePermissionSet>>(
+    "get",
+    `/api/system/v1/roles/${id}/permissions`
   );
 
-/**
- * 撤销角色的某个权限点 `DELETE /api/system/v1/roles/{id}/permissions/{permissionId}`
- * （rbac: `rbac.role-permission.delete`）。路径 `permissionId` 是 `Permission.id`
- * （非 code）；关系不存在后端拒绝弹 30011。
- */
-export const revokeRolePermission = (id: string, permissionId: string) =>
-  http.request<Envelope<null>>(
-    "delete",
-    `/api/system/v1/roles/${id}/permissions/${permissionId}`
+/** 零写入预览和整集 PUT 共用目标集与版本，两者均要求两条写权限。 */
+export const previewRolePermissionSet = (
+  id: string,
+  data: ReplaceRolePermissionsBody
+) =>
+  http.request<Envelope<RolePermissionPreview>>(
+    "post",
+    `/api/system/v1/roles/${id}/permissions/preview`,
+    { data }
+  );
+
+/** 原子替换；空数组清空，expectedRevision 防止覆盖并发变更。 */
+export const replaceRolePermissionSet = (
+  id: string,
+  data: ReplaceRolePermissionsBody
+) =>
+  http.request<RoleDetailResult>(
+    "put",
+    `/api/system/v1/roles/${id}/permissions`,
+    { data }
   );
 
 /* -------------------------- 用户 ↔ RBAC角色 绑定（全局） -------------------------- */

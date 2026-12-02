@@ -1,3 +1,7 @@
+import {
+  formatVisibleMember,
+  visibleMemberName
+} from "@/srvf-kit/utils/member-label";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { h, ref, reactive } from "vue";
 import { useRouter } from "vue-router";
@@ -56,7 +60,7 @@ export function useMembers() {
     selectedRows.value = rows;
   }
 
-  /** 列表筛选（均为契约既有参数：q 模糊命中 displayName+memberNo；gradeCode / status 精确；hasAccount 布尔） */
+  /** 列表筛选（均为契约既有参数：q 模糊命中姓名、昵称或编号；gradeCode / status 精确；hasAccount 布尔） */
   const searchForm = reactive({
     q: "",
     gradeCode: "",
@@ -71,7 +75,13 @@ export function useMembers() {
       ? [{ type: "selection" as const, width: 50, align: "center" as const }]
       : []),
     { label: "队员编号", prop: "memberNo", minWidth: 150 },
-    { label: "称呼", prop: "displayName", minWidth: 120 },
+    {
+      label: "称呼",
+      prop: "realName",
+      minWidth: 120,
+      formatter: (row: MemberItem) =>
+        visibleMemberName(row) || row.label?.trim() || "—"
+    },
     {
       label: "等级",
       prop: "gradeCode",
@@ -154,6 +164,7 @@ export function useMembers() {
   async function openDialog(title: "新建" | "编辑", row?: MemberItem) {
     await ensureGradeOptions();
     const isEdit = title === "编辑";
+    if (!isEdit) dict.ensureTypes(["join_source"]);
     addDialog({
       title: `${title}队员`,
       width: "42%",
@@ -166,7 +177,11 @@ export function useMembers() {
         formInline: {
           isEdit,
           memberNo: row?.memberNo ?? "",
-          displayName: row?.displayName ?? "",
+          displayName: row?.realName ?? "",
+          realName: "",
+          nickname: "",
+          memberSinceDate: "",
+          memberOriginCode: "",
           gradeCode: row?.gradeCode ?? ""
         } as MemberFormModel,
         gradeOptions: gradeOptions.value
@@ -189,9 +204,13 @@ export function useMembers() {
               });
               message("修改成功", { type: "success" });
             } else {
+              const nickname = curData.nickname.trim();
               await createMember({
                 memberNo: curData.memberNo,
-                displayName: curData.displayName,
+                realName: curData.realName,
+                ...(nickname ? { nickname } : {}),
+                memberSinceDate: curData.memberSinceDate,
+                memberOriginCode: curData.memberOriginCode,
                 ...(curData.gradeCode ? { gradeCode: curData.gradeCode } : {})
               });
               message("新建成功", { type: "success" });
@@ -214,7 +233,7 @@ export function useMembers() {
     const next = row.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
     const action = next === "ACTIVE" ? "启用" : "停用";
     ElMessageBox.confirm(
-      `确定要${action}队员「${row.displayName}（${row.memberNo}）」吗？`,
+      `确定要${action}队员「${formatVisibleMember(row)}」吗？`,
       "系统提示",
       {
         confirmButtonText: "确定",
@@ -239,7 +258,7 @@ export function useMembers() {
   /** 删除（删前 confirm；后端软删，有 active 部门 / 绑定 user 会拒绝并回传 message） */
   function handleDelete(row: MemberItem) {
     ElMessageBox.confirm(
-      `确定要删除队员「${row.displayName}（${row.memberNo}）」吗？`,
+      `确定要删除队员「${formatVisibleMember(row)}」吗？`,
       "系统提示",
       {
         confirmButtonText: "确定",
@@ -281,7 +300,7 @@ export function useMembers() {
     const rows = selectedRows.value.map(r => ({
       memberId: r.id,
       memberNo: r.memberNo,
-      displayName: r.displayName,
+      displayName: formatVisibleMember(r),
       phone: ""
     }));
     addDialog({
@@ -343,7 +362,7 @@ export function useMembers() {
       path: `/srvf/members-domain/members/${row.id}`,
       name: "SrvfMemberCockpit",
       params: { id: row.id },
-      meta: { title: `队员 · ${row.displayName}` }
+      meta: { title: `队员 · ${formatVisibleMember(row)}` }
     });
     router.push(`/srvf/members-domain/members/${row.id}`);
   }

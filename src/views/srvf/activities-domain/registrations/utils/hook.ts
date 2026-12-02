@@ -11,6 +11,7 @@ import RegistrationForm, {
   type RegistrationFormModel,
   type MemberOption
 } from "../form.vue";
+import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
 import { getMembers } from "@/api/srvf-member";
 import {
   getActivityRegistrations,
@@ -516,7 +517,7 @@ export function useRegistrations(externalActivityId: string) {
       });
       if (code === 0) {
         memberOptions.value = data.items.map(m => ({
-          label: `${m.displayName}（${m.memberNo}）`,
+          label: formatVisibleMember(m),
           value: m.id
         }));
       }

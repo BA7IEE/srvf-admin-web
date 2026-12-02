@@ -21,8 +21,9 @@ export type MemberItem = {
   id: string;
   /** 队员业务唯一编号 */
   memberNo: string;
-  /** 称呼 / 显示名 */
-  displayName: string;
+  realName?: string | null;
+  nickname?: string | null;
+  label?: string | null;
   /** 等级字典 code（隐含 type code = member_grade），可空 */
   gradeCode: string | null;
   /** 在队 / 离队 */
@@ -43,7 +44,7 @@ export type MemberListQuery = {
   memberNo?: string;
   gradeCode?: string;
   status?: MemberStatus;
-  /** 模糊搜索（契约：跨字段命中 displayName + memberNo，contains + insensitive） */
+  /** 模糊搜索（契约：跨字段命中 姓名、昵称和队员编号） */
   q?: string;
   /** 按是否已开通登录账号过滤（队员账号闭环；不传 = 不过滤） */
   hasAccount?: boolean;
@@ -62,23 +63,23 @@ export type MemberDetailResult = Envelope<MemberItem>;
 
 /**
  * 队员详情 `GET /api/admin/v1/members/{id}`（rbac: `member.read.record`）。
- * 返回 `MemberResponseDto`，与列表项同 shape（id / memberNo / displayName / gradeCode / status / 时间戳）。
+ * 返回 `MemberResponseDto`，与列表项同 shape（id / memberNo / realName / nickname / label / gradeCode / status / 时间戳）。
  */
 export const getMember = (id: string) =>
   http.request<MemberDetailResult>("get", `/api/admin/v1/members/${id}`);
 
 /* ----------------------------- 队员 写操作 ----------------------------- */
 
-/**
- * 创建队员入参（后端 `CreateMemberDto`；字段以 `/api/docs-json` 为准）。
- * 后端"不接收任何敏感字段"——仅以下三项。
- */
+/** 创建队员入参（后端 CreateMemberDto）。 */
 export type CreateMemberBody = {
-  /** 业务唯一编号（必填；trim 后保存，保留大小写；字母 / 数字 / 连字符；长度 1-32） */
+  /** 唯一编号，1–32 位字母、数字或连字符。 */
   memberNo: string;
-  /** 称呼 / 显示名（必填；≤ 100） */
-  displayName: string;
-  /** 等级字典 code（可选；提供时须在 type=member_grade 字典中存在且 ACTIVE；≤ 64） */
+  realName: string;
+  nickname?: string;
+  /** 发号日，YYYY-MM-DD。 */
+  memberSinceDate: string;
+  /** join_source 字典码。 */
+  memberOriginCode: string;
   gradeCode?: string;
 };
 

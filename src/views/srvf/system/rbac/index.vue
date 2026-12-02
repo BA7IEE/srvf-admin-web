@@ -17,17 +17,16 @@ defineOptions({
 
 const {
   canRead,
-  canReload,
+  refreshingPermissions,
   canCreate,
   canUpdate,
   canDelete,
-  canManagePermissions,
   loading,
   columns,
   dataList,
   pagination,
   onSearch,
-  handleReload,
+  refreshCurrentPermissions,
   handleSizeChange,
   handleCurrentChange,
   openDialog,
@@ -65,16 +64,15 @@ onMounted(() => {
         新建角色
       </el-button>
       <el-button
-        v-if="canReload"
+        :loading="refreshingPermissions"
         :icon="useRenderIcon(Refresh)"
-        @click="handleReload"
+        @click="refreshCurrentPermissions"
       >
-        使权限立即生效
+        刷新当前会话权限
       </el-button>
     </template>
     <template #operation="{ row, size }">
       <el-button
-        v-if="canManagePermissions"
         class="reset-margin"
         link
         :size="size"

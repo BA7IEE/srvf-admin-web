@@ -26,14 +26,14 @@ const newFormInline = ref(props.formInline);
 
 const rules: FormRules = {
   code: [
-    { required: true, message: "请输入类型 code", trigger: "blur" },
+    { required: true, message: "请输入系统编码", trigger: "blur" },
     {
       pattern: /^[a-z][a-z0-9_]*$/,
       message: "小写字母 / 数字 / 下划线，且字母开头",
       trigger: "blur"
     }
   ],
-  label: [{ required: true, message: "请输入显示名", trigger: "blur" }]
+  label: [{ required: true, message: "请输入页面显示名称", trigger: "blur" }]
 };
 
 function getRef() {
@@ -48,25 +48,25 @@ defineExpose({ getRef });
     ref="ruleFormRef"
     :model="newFormInline"
     :rules="rules"
-    label-width="82px"
+    label-position="top"
   >
     <el-row :gutter="30">
       <re-col>
-        <el-form-item label="类型 code" prop="code">
+        <el-form-item label="系统编码" prop="code">
           <el-input
             v-model="newFormInline.code"
             :disabled="newFormInline.isEdit"
             clearable
-            placeholder="全局唯一，如 activity_type"
+            placeholder="如 activity_type（全局唯一，创建后不可改）"
           />
         </el-form-item>
       </re-col>
       <re-col>
-        <el-form-item label="显示名" prop="label">
+        <el-form-item label="页面显示名称" prop="label">
           <el-input
             v-model="newFormInline.label"
             clearable
-            placeholder="请输入显示名"
+            placeholder="如「活动类型」（页面展示的名称）"
           />
         </el-form-item>
       </re-col>
