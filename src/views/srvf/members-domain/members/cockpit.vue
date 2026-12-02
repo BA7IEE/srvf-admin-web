@@ -387,6 +387,7 @@ const {
   qualCheckCode,
   qualCriterionOptions,
   qualCheckLoading,
+  qualCheckFailed,
   qualCheckResult,
   checkQualification
 } = useCertificates(memberId);
@@ -1032,7 +1033,7 @@ onMounted(() => {
         >
           <template v-if="paCanRead">
             <PureTableBar
-              title="任职历史（ACTIVE/ENDED/REVOKED 全量）"
+              title="任职记录"
               :columns="paColumns"
               @refresh="paOnSearch"
             >
@@ -1089,7 +1090,7 @@ onMounted(() => {
         >
           <template v-if="ssCanRead">
             <PureTableBar
-              title="分管范围（若无记录,说明该队员当前无分管职责）"
+              title="分管范围"
               :columns="ssColumns"
               @refresh="ssOnSearch"
             >
@@ -1144,24 +1145,31 @@ onMounted(() => {
           name="certificates"
         >
           <template v-if="certCanRead">
-            <el-card shadow="never" class="mb-4">
-              <template #header>资质核验</template>
+            <details class="qual-check">
+              <summary>核查证书是否有效</summary>
               <div class="qual-check-row">
-                <!-- 判据两段：先选按大类还是按具体标准，再选具体判据 -->
-                <el-select v-model="qualCheckType" class="w-32!">
-                  <el-option label="按大类" value="category" />
-                  <el-option label="按标准" value="standard" />
+                <el-select
+                  v-model="qualCheckType"
+                  aria-label="核查方式"
+                  class="qual-check-type"
+                  :disabled="qualCheckLoading"
+                >
+                  <el-option label="按证书类别" value="category" />
+                  <el-option label="按具体标准" value="standard" />
                 </el-select>
                 <el-select
                   v-model="qualCheckCode"
+                  aria-label="选择要核查的证书类别或标准"
                   filterable
                   clearable
+                  :disabled="qualCheckLoading"
                   :placeholder="
                     qualCheckType === 'category'
-                      ? '选择证书大类'
+                      ? '选择证书类别'
                       : '选择证书标准'
                   "
-                  class="w-64!"
+                  no-data-text="暂无可选项"
+                  class="qual-check-criterion"
                 >
                   <el-option
                     v-for="opt in qualCriterionOptions"
@@ -1176,29 +1184,34 @@ onMounted(() => {
                   :disabled="!qualCheckCode"
                   @click="checkQualification"
                 >
-                  核验
+                  核查
                 </el-button>
-                <template v-if="qualCheckResult">
-                  <el-tag
-                    :type="qualCheckResult.qualified ? 'success' : 'danger'"
-                    size="large"
-                  >
-                    {{ qualCheckResult.qualified ? "具备资质" : "不具备资质" }}
-                    <template v-if="qualCheckResult.qualified">
-                      （{{
-                        qualCheckResult.expiredAt
-                          ? `有效期至 ${qualCheckResult.expiredAt.slice(0, 10)}`
-                          : "终身有效"
-                      }}）
-                    </template>
-                  </el-tag>
+              </div>
+              <p
+                v-if="qualCheckFailed"
+                class="qual-check-feedback"
+                role="alert"
+              >
+                暂时无法核查。请确认所选类别或标准仍可用，再试一次。
+              </p>
+              <p
+                v-else-if="qualCheckResult"
+                class="qual-check-feedback"
+                role="status"
+              >
+                <template v-if="qualCheckResult.qualified">
+                  <strong>有符合条件的有效证书</strong>
+                  <span>
+                    {{
+                      qualCheckResult.expiredAt
+                        ? `有效期至 ${qualCheckResult.expiredAt.slice(0, 10)}`
+                        : "长期有效"
+                    }}
+                  </span>
                 </template>
-              </div>
-              <div class="qual-check-hint">
-                判定 = 已核验 + 未过期 +
-                未软删；只返回布尔结果，不代表队员没有该类型的其他证书记录（如待核验/已驳回）。
-              </div>
-            </el-card>
+                <strong v-else>未找到符合条件的有效证书</strong>
+              </p>
+            </details>
             <PureTableBar
               title="队员证书"
               :columns="certColumns"
@@ -1814,16 +1827,41 @@ onMounted(() => {
   margin: 24px 24px 0 !important;
 }
 
-.qual-check-row {
-  display: flex;
-  gap: 12px;
-  align-items: center;
+.qual-check {
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: var(--el-border-radius-base);
 }
 
-.qual-check-hint {
+.qual-check summary {
+  color: var(--el-color-primary);
+  cursor: pointer;
+}
+
+.qual-check-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.qual-check-type {
+  width: 136px;
+  max-width: 100%;
+}
+
+.qual-check-criterion {
+  width: 224px;
+  max-width: 100%;
+}
+
+.qual-check-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 8px;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
 }
 
 .cockpit-header__name {
