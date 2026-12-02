@@ -100,6 +100,7 @@ const RECENT_TYPE_LABEL: Record<SrvfRecentEntity["type"], string> = {
 };
 
 function openRecent(item: SrvfRecentEntity) {
+  if (!recents.contains(item)) return;
   if (item.routeName) {
     useMultiTagsStoreHook().handleTags("push", {
       path: item.path,

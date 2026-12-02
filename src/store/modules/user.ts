@@ -22,6 +22,8 @@ import {
   setToken,
   removeToken,
   userKey,
+  recentSessionEpoch,
+  suspendRecentSession,
   parseDurationMs
 } from "@/utils/auth";
 
@@ -77,11 +79,16 @@ export const useUserStore = defineStore("pure-user", {
      * 见 docs/srvf-api-integration-guide.md §4。
      */
     async loginByUsername(data): Promise<LoginResult> {
+      suspendRecentSession();
+      const sessionEpoch = recentSessionEpoch.value;
       try {
         const res = await getLogin(data); // POST /api/auth/v1/login
         // 业务失败是 HTTP 4xx，axios 已 reject 进 catch；此处再防御性校验
         if (res?.code !== 0) {
           return Promise.reject(res?.message ?? "登录失败");
+        }
+        if (recentSessionEpoch.value !== sessionEpoch) {
+          return Promise.reject("登录会话已变更");
         }
         const t = res.data;
         // gotcha B：expiresIn 是 "15m" 时长串，需现算 access 过期时间戳
@@ -98,6 +105,12 @@ export const useUserStore = defineStore("pure-user", {
           getAdminMe(), // GET /api/admin/v1/me
           getMyPermissions() // GET /api/system/v1/authz/me/effective-permissions
         ]);
+        if (
+          recentSessionEpoch.value !== sessionEpoch ||
+          getToken()?.refreshToken !== t.refreshToken
+        ) {
+          return Promise.reject("登录会话已变更");
+        }
         const me = meRes.data;
         const perm = permRes.data;
         // 组装进 user store 期望形状并持久化。
@@ -116,6 +129,8 @@ export const useUserStore = defineStore("pure-user", {
           refreshExpiresAt: t.refreshExpiresAt,
           avatar: me.avatarKey ?? "",
           username: me.username,
+          recentAccountId:
+            meRes.code === 0 && permRes.code === 0 ? me.userId : undefined,
           nickname: me.nickname ?? me.username,
           roles: [me.role],
           permissions: perm.permissions
@@ -124,12 +139,14 @@ export const useUserStore = defineStore("pure-user", {
       } catch (error: any) {
         // 登录后续任一步（/me、/permissions）失败都要清理已经落盘的半截 token，
         // 否则会残留"cookie 里 token 有效、但 username/roles/permissions 为空"的幽灵登录态。
-        this.username = "";
-        this.nickname = "";
-        this.avatar = "";
-        this.roles = [];
-        this.permissions = [];
-        removeToken();
+        if (recentSessionEpoch.value === sessionEpoch) {
+          this.username = "";
+          this.nickname = "";
+          this.avatar = "";
+          this.roles = [];
+          this.permissions = [];
+          removeToken();
+        }
         // gotcha A：业务体在 err.response.data.{code,message}
         return Promise.reject(
           error?.response?.data?.message ?? error?.message ?? error
@@ -162,12 +179,15 @@ export const useUserStore = defineStore("pure-user", {
           return Promise.reject(res?.message ?? "刷新失败");
         }
         const t = res.data;
-        setToken({
-          accessToken: t.accessToken,
-          refreshToken: t.refreshToken,
-          expires: Date.now() + parseDurationMs(t.expiresIn),
-          refreshExpiresAt: t.refreshExpiresAt
-        });
+        setToken(
+          {
+            accessToken: t.accessToken,
+            refreshToken: t.refreshToken,
+            expires: Date.now() + parseDurationMs(t.expiresIn),
+            refreshExpiresAt: t.refreshExpiresAt
+          },
+          data.refreshToken
+        );
         return res;
       } catch (error) {
         return Promise.reject(error);

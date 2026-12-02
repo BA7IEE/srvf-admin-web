@@ -1,4 +1,5 @@
 import Cookies from "js-cookie";
+import { ref } from "vue";
 import { useUserStoreHook } from "@/store/modules/user";
 import { storageLocal, isString, isIncludeAllChildren } from "@pureadmin/utils";
 
@@ -11,6 +12,8 @@ export interface DataInfo<T> {
   refreshToken: string;
   /** refresh token family 绝对死期（ISO8601 UTC）；到点须重新登录（guide §3 gotcha B） */
   refreshExpiresAt?: string;
+  /** 已由后台 /me 确认的系统账号 ID，仅用于最近访问 */
+  recentAccountId?: string;
   /** 头像 */
   avatar?: string;
   /** 用户名 */
@@ -33,6 +36,50 @@ export const TokenKey = "authorized-token";
  * */
 export const multipleTabsKey = "multiple-tabs";
 
+// A new session for the same account also invalidates outstanding search work.
+export const recentSessionEpoch = ref(0);
+let recentSessionSuspended = false;
+
+export function suspendRecentSession() {
+  recentSessionSuspended = true;
+  recentSessionEpoch.value++;
+}
+
+export function getRecentAccountId(): string | undefined {
+  if (recentSessionSuspended || !Cookies.get(multipleTabsKey)) return;
+  const profile = storageLocal().getItem<DataInfo<number>>(userKey);
+  if (
+    typeof profile?.recentAccountId === "string" &&
+    profile.recentAccountId.trim() &&
+    profile.refreshToken &&
+    profile.refreshToken === getToken()?.refreshToken
+  ) {
+    return profile.recentAccountId;
+  }
+}
+
+window.addEventListener("storage", event => {
+  if (event.storageArea !== localStorage) return;
+  if (event.key === null) suspendRecentSession();
+  if (event.key !== userKey) return;
+  // Another tab's new session or grants aren't paired with this tab's menus.
+  try {
+    const before = JSON.parse(event.oldValue ?? "null");
+    const after = JSON.parse(event.newValue ?? "null");
+    if (
+      !before?.recentAccountId ||
+      before.recentAccountId !== after?.recentAccountId ||
+      before.username !== after.username ||
+      JSON.stringify(before.roles) !== JSON.stringify(after.roles) ||
+      JSON.stringify(before.permissions) !== JSON.stringify(after.permissions)
+    ) {
+      suspendRecentSession();
+    }
+  } catch {
+    suspendRecentSession();
+  }
+});
+
 /** 获取`token` */
 export function getToken(): DataInfo<number> {
   // 此处与`TokenKey`相同，此写法解决初始化时`Cookies`中不存在`TokenKey`报错
@@ -47,7 +94,19 @@ export function getToken(): DataInfo<number> {
  * 将`accessToken`、`expires`、`refreshToken`、`refreshExpiresAt`这四条信息放在key值为authorized-token的cookie里（过期自动销毁）
  * 将`avatar`、`username`、`nickname`、`roles`、`permissions`、`refreshToken`、`expires`这些信息放在key值为`user-info`的localStorage里（利用`multipleTabsKey`当浏览器完全关闭后自动销毁）
  */
-export function setToken(data: DataInfo<Date | number>) {
+export function setToken(
+  data: DataInfo<Date | number>,
+  refreshedFrom?: string
+) {
+  const confirmedAccountId =
+    data.username && data.roles ? data.recentAccountId : undefined;
+  const refreshedAccountId =
+    refreshedFrom && refreshedFrom === getToken()?.refreshToken
+      ? getRecentAccountId()
+      : undefined;
+  if (!confirmedAccountId && !refreshedAccountId && !recentSessionSuspended) {
+    suspendRecentSession();
+  }
   let expires = 0;
   const { accessToken, refreshToken } = data;
   const { isRemembered, loginDay } = useUserStoreHook();
@@ -89,6 +148,7 @@ export function setToken(data: DataInfo<Date | number>) {
     storageLocal().setItem(userKey, {
       refreshToken,
       expires,
+      recentAccountId: confirmedAccountId ?? refreshedAccountId,
       avatar,
       username,
       nickname,
@@ -106,6 +166,10 @@ export function setToken(data: DataInfo<Date | number>) {
       roles,
       permissions: data?.permissions ?? []
     });
+    if (confirmedAccountId) {
+      recentSessionSuspended = false;
+      recentSessionEpoch.value++;
+    }
   } else {
     const existing = storageLocal().getItem<DataInfo<number>>(userKey);
     // 登录第一段只拿到 token，身份/权限还没取回；existing 为空说明是全新会话，
@@ -123,6 +187,7 @@ export function setToken(data: DataInfo<Date | number>) {
 
 /** 删除`token`以及key值为`user-info`的localStorage信息 */
 export function removeToken() {
+  suspendRecentSession();
   Cookies.remove(TokenKey);
   Cookies.remove(multipleTabsKey);
   storageLocal().removeItem(userKey);
