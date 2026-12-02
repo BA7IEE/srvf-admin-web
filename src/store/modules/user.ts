@@ -22,8 +22,12 @@ import {
   setToken,
   removeToken,
   userKey,
+  recentSessionEpoch,
+  suspendRecentSession,
   parseDurationMs
 } from "@/utils/auth";
+
+let pendingLogin: { epoch: number; refreshToken?: string } | undefined;
 
 export const useUserStore = defineStore("pure-user", {
   state: (): userType => ({
@@ -77,11 +81,18 @@ export const useUserStore = defineStore("pure-user", {
      * 见 docs/srvf-api-integration-guide.md §4。
      */
     async loginByUsername(data): Promise<LoginResult> {
+      suspendRecentSession();
+      const sessionEpoch = recentSessionEpoch.value;
+      const attempt: NonNullable<typeof pendingLogin> = { epoch: sessionEpoch };
+      pendingLogin = attempt;
       try {
         const res = await getLogin(data); // POST /api/auth/v1/login
         // 业务失败是 HTTP 4xx，axios 已 reject 进 catch；此处再防御性校验
         if (res?.code !== 0) {
           return Promise.reject(res?.message ?? "登录失败");
+        }
+        if (recentSessionEpoch.value !== sessionEpoch) {
+          return Promise.reject("登录会话已变更");
         }
         const t = res.data;
         // gotcha B：expiresIn 是 "15m" 时长串，需现算 access 过期时间戳
@@ -93,11 +104,20 @@ export const useUserStore = defineStore("pure-user", {
           expires,
           refreshExpiresAt: t.refreshExpiresAt
         });
+        attempt.refreshToken = t.refreshToken;
         // 身份 + 权限（两个 authed 端点并行取）
         const [meRes, permRes] = await Promise.all([
           getAdminMe(), // GET /api/admin/v1/me
           getMyPermissions() // GET /api/system/v1/authz/me/effective-permissions
         ]);
+        if (recentSessionEpoch.value !== sessionEpoch) {
+          return Promise.reject("登录会话已变更");
+        }
+        const current = getToken();
+        if (!current?.accessToken) throw new Error("登录凭证已失效");
+        if (current.refreshToken !== attempt.refreshToken) {
+          return Promise.reject("登录会话已变更");
+        }
         const me = meRes.data;
         const perm = permRes.data;
         // 组装进 user store 期望形状并持久化。
@@ -110,12 +130,14 @@ export const useUserStore = defineStore("pure-user", {
         // 与设置中心的 roles 判断取值只有 SUPER_ADMIN / ADMIN，本就来自 me.role；
         // 业务角色 code 过去只是附带进来在个人中心当标签展示。
         setToken({
-          accessToken: t.accessToken,
-          refreshToken: t.refreshToken,
-          expires,
-          refreshExpiresAt: t.refreshExpiresAt,
+          accessToken: current.accessToken,
+          refreshToken: current.refreshToken,
+          expires: current.expires,
+          refreshExpiresAt: current.refreshExpiresAt,
           avatar: me.avatarKey ?? "",
           username: me.username,
+          recentAccountId:
+            meRes.code === 0 && permRes.code === 0 ? me.userId : undefined,
           nickname: me.nickname ?? me.username,
           roles: [me.role],
           permissions: perm.permissions
@@ -124,16 +146,26 @@ export const useUserStore = defineStore("pure-user", {
       } catch (error: any) {
         // 登录后续任一步（/me、/permissions）失败都要清理已经落盘的半截 token，
         // 否则会残留"cookie 里 token 有效、但 username/roles/permissions 为空"的幽灵登录态。
-        this.username = "";
-        this.nickname = "";
-        this.avatar = "";
-        this.roles = [];
-        this.permissions = [];
-        removeToken();
+        const current = getToken();
+        if (
+          recentSessionEpoch.value === sessionEpoch &&
+          (!attempt.refreshToken ||
+            !current?.accessToken ||
+            current.refreshToken === attempt.refreshToken)
+        ) {
+          this.username = "";
+          this.nickname = "";
+          this.avatar = "";
+          this.roles = [];
+          this.permissions = [];
+          removeToken();
+        }
         // gotcha A：业务体在 err.response.data.{code,message}
         return Promise.reject(
           error?.response?.data?.message ?? error?.message ?? error
         );
+      } finally {
+        if (pendingLogin === attempt) pendingLogin = undefined;
       }
     },
     /**
@@ -155,23 +187,40 @@ export const useUserStore = defineStore("pure-user", {
       router.push("/login");
     },
     /** 刷新`token`（rotation：换发新 access + 新 refresh，并重算 expires） */
-    async handRefreshToken(data): Promise<LoginResult> {
-      try {
-        const res = await refreshTokenApi(data); // POST /api/auth/v1/refresh, data={refreshToken}
-        if (res?.code !== 0) {
-          return Promise.reject(res?.message ?? "刷新失败");
-        }
-        const t = res.data;
-        setToken({
+    async handRefreshToken(data: {
+      refreshToken: string;
+    }): Promise<LoginResult> {
+      const epoch = recentSessionEpoch.value;
+      const { refreshToken } = data;
+      if (!refreshToken || getToken()?.refreshToken !== refreshToken) {
+        throw new Error("登录会话已变更");
+      }
+      const res = await refreshTokenApi(data);
+      if (epoch !== recentSessionEpoch.value) {
+        throw new Error("登录会话已变更");
+      }
+      if (res?.code !== 0) {
+        throw new Error(res?.message ?? "刷新失败");
+      }
+      const t = res.data;
+      const committed = setToken(
+        {
           accessToken: t.accessToken,
           refreshToken: t.refreshToken,
           expires: Date.now() + parseDurationMs(t.expiresIn),
           refreshExpiresAt: t.refreshExpiresAt
-        });
-        return res;
-      } catch (error) {
-        return Promise.reject(error);
+        },
+        refreshToken
+      );
+      if (!committed) throw new Error("登录会话已变更");
+      // Keep the bootstrap bound to this attempt, not to another tab's cookie.
+      if (
+        pendingLogin?.epoch === epoch &&
+        pendingLogin.refreshToken === refreshToken
+      ) {
+        pendingLogin.refreshToken = t.refreshToken;
       }
+      return res;
     }
   }
 });
