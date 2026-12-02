@@ -77,8 +77,8 @@ function handleToggleStatus() {
   const next = cycle.value.statusCode === "open" ? "closed" : "open";
   const action = next === "open" ? "开启" : "关闭";
   ElMessageBox.confirm(
-    `确定要${action}招新轮次「${cycle.value.year} · ${cycle.value.name}」吗？`,
-    `${action}本轮`,
+    `确定${next === "open" ? "开放" : "关闭"}「${cycle.value.year} · ${cycle.value.name}」的报名入口吗？`,
+    next === "open" ? "开放报名" : "关闭报名",
     { confirmButtonText: "确定", cancelButtonText: "取消", type: "warning" }
   )
     .then(async () => {
@@ -204,11 +204,6 @@ async function openPublicity() {
   }
 }
 
-/* --------------- Tab：报名审核（按 cycleId 过滤，无轮次下拉） --------------- */
-// 显式锚定默认激活 tab：EP el-tabs 无 v-model/default-value 时 currentName 默认 "0"，
-// 与具名 tab-pane 不匹配 → 首屏 pane 被 v-show 隐藏；锚到唯一 tab「applications」即稳定落屏。
-const activeTab = ref<"applications">("applications");
-
 const {
   canRead: appCanRead,
   loading: appLoading,
@@ -285,35 +280,38 @@ onMounted(() => {
         >
           编辑
         </el-button>
-        <el-button
-          v-if="canUpdate"
-          :type="cycle.statusCode === 'open' ? 'warning' : 'success'"
-          @click="handleToggleStatus"
-        >
-          {{ cycle.statusCode === "open" ? "关闭本轮" : "开启本轮" }}
+        <el-button v-if="canUpdate" @click="handleToggleStatus">
+          {{ cycle.statusCode === "open" ? "关闭报名" : "开放报名" }}
         </el-button>
         <el-button v-if="canReadApp" @click="openPublicity">
           公示名单
         </el-button>
-        <el-button v-if="canPromote" type="primary" @click="openPrecheck">
-          发放队员编号
+        <el-button
+          v-if="canPromote"
+          :type="stats?.issuance.oneClickIssuable ? 'primary' : 'default'"
+          @click="openPrecheck"
+        >
+          发号预检
         </el-button>
       </template>
       <template #overview>
-        <el-descriptions :column="3" border class="mt-3">
-          <el-descriptions-item label="容量">
-            {{ cycle.capacity ?? "不限" }}
-          </el-descriptions-item>
-          <el-descriptions-item label="已发号">
-            {{ cycle.issuedCount }}
-          </el-descriptions-item>
-          <el-descriptions-item label="QQ 群">
-            {{ cycle.qqGroup || "—" }}
-          </el-descriptions-item>
-          <el-descriptions-item label="见面会" :span="3">
-            {{ cycle.meetingInfo || "—" }}
-          </el-descriptions-item>
-        </el-descriptions>
+        <details class="round-disclosure">
+          <summary>查看轮次资料</summary>
+          <el-descriptions :column="2" border class="mt-2">
+            <el-descriptions-item label="容量">
+              {{ cycle.capacity ?? "不限" }}
+            </el-descriptions-item>
+            <el-descriptions-item label="已发号">
+              {{ cycle.issuedCount }}
+            </el-descriptions-item>
+            <el-descriptions-item label="QQ 群">
+              {{ cycle.qqGroup || "—" }}
+            </el-descriptions-item>
+            <el-descriptions-item label="见面会" :span="2">
+              {{ cycle.meetingInfo || "—" }}
+            </el-descriptions-item>
+          </el-descriptions>
+        </details>
       </template>
 
       <!-- 工作台聚合 stats（今日/待处理/门槛/评定/发号 五组,纯读零写,同源业务态计数） -->
@@ -324,286 +322,304 @@ onMounted(() => {
         class="mb-2"
       >
         <template v-if="stats">
-          <div class="stats-grid">
-            <div class="stats-group">
-              <div class="stats-group__title">今日</div>
-              <div class="stats-group__row">
-                新报名 {{ stats.today.newApplications }} · 发临时号
-                {{ stats.today.tempNoIssued }} · 人工处理
-                {{ stats.today.manualProcessed }}
-              </div>
-            </div>
-            <div class="stats-group">
-              <div class="stats-group__title">待处理</div>
-              <div class="stats-group__row">
-                待人工 {{ stats.pending.manualTotal }}（普通
-                {{ stats.pending.manualNormal }} / 高风险
-                {{ stats.pending.manualHigh }} / 系统异常
-                {{ stats.pending.manualSystem }}）
-              </div>
-              <div class="stats-group__row">
-                待评定 {{ stats.pending.pendingEvaluation }} · 待发号
-                {{ stats.pending.pendingIssuance }}
-              </div>
-            </div>
-            <div class="stats-group">
-              <div class="stats-group__title">
-                门槛跟踪中 {{ stats.threshold.tracking }} 人
-              </div>
-              <div class="stats-group__row">
-                <span
-                  v-for="item in stats.threshold.byThreshold"
-                  :key="item.code"
-                  class="stats-group__pill"
-                >
-                  {{ item.name }} {{ item.completedCount }}
-                </span>
-              </div>
-            </div>
-            <div class="stats-group">
-              <div class="stats-group__title">综合评定</div>
-              <div class="stats-group__row">
-                待评定 {{ stats.evaluation.pending }} · 已通过
-                {{ stats.evaluation.passed }} · 淘汰
-                {{ stats.evaluation.eliminated }}
-              </div>
-            </div>
-            <div class="stats-group">
-              <div class="stats-group__title">公示发号</div>
-              <div class="stats-group__row">
-                公示中 {{ stats.issuance.inPublicity }} · 可直接发编号
-                {{ stats.issuance.oneClickIssuable }} · 需手动建档
-                {{ stats.issuance.needManualBuild }} · 已发号
-                {{ stats.issuance.promoted }}
-              </div>
-            </div>
+          <div class="pending-summary" aria-label="待办报名">
+            <span v-if="stats.pending.manualTotal"
+              >待人工 {{ stats.pending.manualTotal }} 人</span
+            >
+            <span v-if="stats.pending.pendingEvaluation"
+              >待评定 {{ stats.pending.pendingEvaluation }} 人</span
+            >
+            <span v-if="stats.pending.pendingIssuance"
+              >待发号 {{ stats.pending.pendingIssuance }} 人</span
+            >
+            <span
+              v-if="
+                !stats.pending.manualTotal &&
+                !stats.pending.pendingEvaluation &&
+                !stats.pending.pendingIssuance
+              "
+            >
+              暂无待处理报名
+            </span>
           </div>
+          <details class="round-disclosure">
+            <summary>查看轮次统计</summary>
+            <div class="stats-grid mt-2">
+              <div class="stats-group">
+                <div class="stats-group__title">今日</div>
+                <div class="stats-group__row">
+                  新报名 {{ stats.today.newApplications }} · 发临时号
+                  {{ stats.today.tempNoIssued }} · 人工处理
+                  {{ stats.today.manualProcessed }}
+                </div>
+              </div>
+              <div class="stats-group">
+                <div class="stats-group__title">待处理</div>
+                <div class="stats-group__row">
+                  待人工 {{ stats.pending.manualTotal }}（普通
+                  {{ stats.pending.manualNormal }} / 高风险
+                  {{ stats.pending.manualHigh }} / 系统异常
+                  {{ stats.pending.manualSystem }}）
+                </div>
+                <div class="stats-group__row">
+                  待评定 {{ stats.pending.pendingEvaluation }} · 待发号
+                  {{ stats.pending.pendingIssuance }}
+                </div>
+              </div>
+              <div class="stats-group">
+                <div class="stats-group__title">
+                  门槛跟踪中 {{ stats.threshold.tracking }} 人
+                </div>
+                <div class="stats-group__row">
+                  <span
+                    v-for="item in stats.threshold.byThreshold"
+                    :key="item.code"
+                    class="stats-group__pill"
+                  >
+                    {{ item.name }} {{ item.completedCount }}
+                  </span>
+                </div>
+              </div>
+              <div class="stats-group">
+                <div class="stats-group__title">综合评定</div>
+                <div class="stats-group__row">
+                  待评定 {{ stats.evaluation.pending }} · 已通过
+                  {{ stats.evaluation.passed }} · 淘汰
+                  {{ stats.evaluation.eliminated }}
+                </div>
+              </div>
+              <div class="stats-group">
+                <div class="stats-group__title">公示发号</div>
+                <div class="stats-group__row">
+                  公示中 {{ stats.issuance.inPublicity }} · 可直接发编号
+                  {{ stats.issuance.oneClickIssuable }} · 需手动建档
+                  {{ stats.issuance.needManualBuild }} · 已发号
+                  {{ stats.issuance.promoted }}
+                </div>
+              </div>
+            </div>
+          </details>
         </template>
-        <el-empty v-else-if="!statsLoading" description="暂无工作台数据" />
+        <p v-else-if="!statsLoading" class="m-0 text-sm">暂未取得轮次统计</p>
       </el-card>
 
-      <!-- Tab：报名审核 -->
-      <el-tabs v-model="activeTab" class="cockpit-tabs">
-        <el-tab-pane label="报名审核" name="applications">
-          <template v-if="appCanRead">
-            <PureTableBar
-              title="报名审核"
-              :columns="appColumns"
-              @refresh="appOnSearch"
+      <template v-if="appCanRead">
+        <PureTableBar
+          title="报名审核"
+          :columns="appColumns"
+          @refresh="appOnSearch"
+        >
+          <template #buttons>
+            <!-- 人工队列三栏：分诊用的内部标签，不对申请人暴露 -->
+            <el-radio-group
+              v-model="appRiskFilter"
+              class="mr-2!"
+              @change="appOnRiskChange"
             >
-              <template #buttons>
-                <!-- 人工队列三栏：分诊用的内部标签，不对申请人暴露 -->
-                <el-radio-group
-                  v-model="appRiskFilter"
-                  class="mr-2!"
-                  @change="appOnRiskChange"
-                >
-                  <el-radio-button
-                    v-for="opt in appRiskOptions"
+              <el-radio-button
+                v-for="opt in appRiskOptions"
+                :key="opt.value"
+                :value="opt.value"
+              >
+                {{ opt.label }}
+              </el-radio-button>
+            </el-radio-group>
+            <el-select
+              v-model="appReasonFilter"
+              class="w-44! mr-2!"
+              placeholder="按人工原因过滤"
+            >
+              <el-option
+                v-for="opt in appReasonOptions"
+                :key="opt.value"
+                :label="opt.label"
+                :value="opt.value"
+              />
+            </el-select>
+            <el-select
+              v-model="appStatusFilter"
+              class="w-40! mr-2!"
+              placeholder="按状态过滤"
+              @change="appOnFilterChange"
+            >
+              <el-option
+                v-for="opt in appStatusOptions"
+                :key="opt.value"
+                :label="opt.label"
+                :value="opt.value"
+              />
+            </el-select>
+            <el-button
+              v-if="toolsCanMarkThreshold"
+              :icon="useRenderIcon(CheckboxMultiple)"
+              @click="openBatchMark"
+            >
+              批量标门槛
+            </el-button>
+            <el-dropdown
+              v-if="toolsCanExport"
+              class="ml-2"
+              @command="handleExport"
+            >
+              <el-button
+                :icon="useRenderIcon(DownloadLine)"
+                :loading="exportLoading"
+              >
+                导出
+              </el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item
+                    v-for="opt in exportFilterOptions"
                     :key="opt.value"
-                    :value="opt.value"
+                    :command="opt.value"
                   >
                     {{ opt.label }}
-                  </el-radio-button>
-                </el-radio-group>
-                <el-select
-                  v-model="appReasonFilter"
-                  class="w-44! mr-2!"
-                  placeholder="按人工原因过滤"
-                >
-                  <el-option
-                    v-for="opt in appReasonOptions"
-                    :key="opt.value"
-                    :label="opt.label"
-                    :value="opt.value"
-                  />
-                </el-select>
-                <el-select
-                  v-model="appStatusFilter"
-                  class="w-40! mr-2!"
-                  placeholder="按状态过滤"
-                  @change="appOnFilterChange"
-                >
-                  <el-option
-                    v-for="opt in appStatusOptions"
-                    :key="opt.value"
-                    :label="opt.label"
-                    :value="opt.value"
-                  />
-                </el-select>
-                <el-button
-                  v-if="toolsCanMarkThreshold"
-                  :icon="useRenderIcon(CheckboxMultiple)"
-                  @click="openBatchMark"
-                >
-                  批量标门槛
-                </el-button>
-                <el-dropdown
-                  v-if="toolsCanExport"
-                  class="ml-2"
-                  @command="handleExport"
-                >
-                  <el-button
-                    :icon="useRenderIcon(DownloadLine)"
-                    :loading="exportLoading"
-                  >
-                    导出
-                  </el-button>
-                  <template #dropdown>
-                    <el-dropdown-menu>
-                      <el-dropdown-item
-                        v-for="opt in exportFilterOptions"
-                        :key="opt.value"
-                        :command="opt.value"
-                      >
-                        {{ opt.label }}
-                      </el-dropdown-item>
-                    </el-dropdown-menu>
-                  </template>
-                </el-dropdown>
+                  </el-dropdown-item>
+                </el-dropdown-menu>
               </template>
-              <template v-slot="{ size, dynamicColumns }">
-                <pure-table
-                  row-key="id"
-                  adaptive
-                  :adaptiveConfig="{ offsetBottom: 108 }"
-                  align-whole="center"
-                  table-layout="auto"
-                  :loading="appLoading"
-                  :size="size"
-                  :data="appDataList"
-                  :columns="dynamicColumns"
-                  :pagination="appPagination"
-                  :paginationSmall="size === 'small' ? true : false"
-                  :header-cell-style="{
-                    background: 'var(--el-fill-color-light)',
-                    color: 'var(--el-text-color-primary)'
-                  }"
-                  @page-size-change="appHandleSizeChange"
-                  @page-current-change="appHandleCurrentChange"
-                >
-                  <template #statusCode="{ row }">
-                    <SrvfStatusTag
-                      :value="row.statusCode"
-                      :label-dict="APP_STATUS_LABEL"
-                      :tag-dict="APP_STATUS_TAG"
-                    />
-                  </template>
-                  <template #riskLevel="{ row }">
-                    <el-tag
-                      v-if="appRiskMeta(row.riskLevel)"
-                      :type="appRiskMeta(row.riskLevel).type"
-                      effect="plain"
-                      size="small"
-                    >
-                      {{ appRiskMeta(row.riskLevel).text }}
-                    </el-tag>
-                    <span v-else>—</span>
-                  </template>
-                  <template #operation="{ row }">
-                    <el-button
-                      class="reset-margin"
-                      link
-                      :size="size"
-                      @click="appOpenDetail(row)"
-                    >
-                      详情
-                    </el-button>
-                    <el-button
-                      v-if="appCanDoUpdate(row)"
-                      class="reset-margin"
-                      link
-                      :size="size"
-                      @click="appOpenProfileForm(row.id)"
-                    >
-                      修改资料
-                    </el-button>
-                    <el-button
-                      v-if="appCanDoPromoteSingle(row)"
-                      class="reset-margin"
-                      link
-                      type="warning"
-                      :size="size"
-                      :loading="appPromotingId === row.id"
-                      @click="
-                        appHandlePromoteSingle(
-                          row.id,
-                          row.realName ?? row.tempNo ?? row.id
-                        )
-                      "
-                    >
-                      单人建档
-                    </el-button>
-                    <el-button
-                      v-if="row.hasIdCardImage && appCanReadSensitive"
-                      class="reset-margin"
-                      link
-                      :size="size"
-                      @click="appOpenIdCardImage(row)"
-                    >
-                      证件照
-                    </el-button>
-                    <el-button
-                      v-if="appCanDoEvaluate(row)"
-                      class="reset-margin"
-                      link
-                      type="success"
-                      :size="size"
-                      @click="appHandleEvaluate(row, true)"
-                    >
-                      评定通过
-                    </el-button>
-                    <el-button
-                      v-if="appCanDoEvaluate(row)"
-                      class="reset-margin"
-                      link
-                      type="danger"
-                      :size="size"
-                      @click="appHandleEvaluate(row, false)"
-                    >
-                      淘汰
-                    </el-button>
-                    <el-button
-                      v-if="appCanDoResolve(row)"
-                      class="reset-margin"
-                      link
-                      type="success"
-                      :size="size"
-                      @click="appHandleResolve(row, true)"
-                    >
-                      人工通过
-                    </el-button>
-                    <el-button
-                      v-if="appCanDoResolve(row)"
-                      class="reset-margin"
-                      link
-                      type="danger"
-                      :size="size"
-                      @click="appHandleResolve(row, false)"
-                    >
-                      人工驳回
-                    </el-button>
-                    <el-button
-                      v-if="row.promotedMemberId"
-                      class="reset-margin"
-                      link
-                      :size="size"
-                      @click="appGoMember(row)"
-                    >
-                      查看队员
-                    </el-button>
-                  </template>
-                </pure-table>
-              </template>
-            </PureTableBar>
+            </el-dropdown>
           </template>
-          <SrvfPermEmpty
-            v-else
-            action="查看招新报名"
-            code="recruitment-application.read.record"
-          />
-        </el-tab-pane>
-      </el-tabs>
+          <template v-slot="{ size, dynamicColumns }">
+            <pure-table
+              row-key="id"
+              adaptive
+              :adaptiveConfig="{ offsetBottom: 108 }"
+              align-whole="center"
+              table-layout="auto"
+              :loading="appLoading"
+              :size="size"
+              :data="appDataList"
+              :columns="dynamicColumns"
+              :pagination="appPagination"
+              :paginationSmall="size === 'small' ? true : false"
+              :header-cell-style="{
+                background: 'var(--el-fill-color-light)',
+                color: 'var(--el-text-color-primary)'
+              }"
+              @page-size-change="appHandleSizeChange"
+              @page-current-change="appHandleCurrentChange"
+            >
+              <template #statusCode="{ row }">
+                <SrvfStatusTag
+                  :value="row.statusCode"
+                  :label-dict="APP_STATUS_LABEL"
+                  :tag-dict="APP_STATUS_TAG"
+                />
+              </template>
+              <template #riskLevel="{ row }">
+                <el-tag
+                  v-if="appRiskMeta(row.riskLevel)"
+                  :type="appRiskMeta(row.riskLevel).type"
+                  effect="plain"
+                  size="small"
+                >
+                  {{ appRiskMeta(row.riskLevel).text }}
+                </el-tag>
+                <span v-else>—</span>
+              </template>
+              <template #operation="{ row }">
+                <el-button
+                  class="reset-margin"
+                  link
+                  :size="size"
+                  @click="appOpenDetail(row)"
+                >
+                  详情
+                </el-button>
+                <el-button
+                  v-if="appCanDoUpdate(row)"
+                  class="reset-margin"
+                  link
+                  :size="size"
+                  @click="appOpenProfileForm(row.id)"
+                >
+                  修改资料
+                </el-button>
+                <el-button
+                  v-if="appCanDoPromoteSingle(row)"
+                  class="reset-margin"
+                  link
+                  type="warning"
+                  :size="size"
+                  :loading="appPromotingId === row.id"
+                  @click="
+                    appHandlePromoteSingle(
+                      row.id,
+                      row.realName ?? row.tempNo ?? row.id
+                    )
+                  "
+                >
+                  单人建档
+                </el-button>
+                <el-button
+                  v-if="row.hasIdCardImage && appCanReadSensitive"
+                  class="reset-margin"
+                  link
+                  :size="size"
+                  @click="appOpenIdCardImage(row)"
+                >
+                  证件照
+                </el-button>
+                <el-button
+                  v-if="appCanDoEvaluate(row)"
+                  class="reset-margin"
+                  link
+                  type="success"
+                  :size="size"
+                  @click="appHandleEvaluate(row, true)"
+                >
+                  评定通过
+                </el-button>
+                <el-button
+                  v-if="appCanDoEvaluate(row)"
+                  class="reset-margin"
+                  link
+                  type="danger"
+                  :size="size"
+                  @click="appHandleEvaluate(row, false)"
+                >
+                  淘汰
+                </el-button>
+                <el-button
+                  v-if="appCanDoResolve(row)"
+                  class="reset-margin"
+                  link
+                  type="success"
+                  :size="size"
+                  @click="appHandleResolve(row, true)"
+                >
+                  人工通过
+                </el-button>
+                <el-button
+                  v-if="appCanDoResolve(row)"
+                  class="reset-margin"
+                  link
+                  type="danger"
+                  :size="size"
+                  @click="appHandleResolve(row, false)"
+                >
+                  人工驳回
+                </el-button>
+                <el-button
+                  v-if="row.promotedMemberId"
+                  class="reset-margin"
+                  link
+                  :size="size"
+                  @click="appGoMember(row)"
+                >
+                  查看队员
+                </el-button>
+              </template>
+            </pure-table>
+          </template>
+        </PureTableBar>
+      </template>
+      <SrvfPermEmpty
+        v-else
+        action="查看招新报名"
+        code="recruitment-application.read.record"
+      />
     </SrvfDetailShell>
 
     <!-- 报名详情 drawer（全 PII + 门槛开关；标门槛回调到 hook） -->
@@ -985,9 +1001,28 @@ onMounted(() => {
   color: var(--el-text-color-secondary);
 }
 
+.round-disclosure {
+  margin-top: 6px;
+
+  summary {
+    width: fit-content;
+    padding: 4px 0;
+    color: var(--el-text-color-regular);
+    cursor: pointer;
+  }
+}
+
+.pending-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-weight: 500;
+  color: var(--el-text-color-primary);
+}
+
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 12px;
 }
 
