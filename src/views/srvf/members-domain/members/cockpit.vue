@@ -15,7 +15,6 @@ import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 import { SrvfStatusTag, SrvfDetailShell, SrvfPermEmpty } from "@/srvf-kit";
 import GrantWizard from "@/views/srvf/components/grant-wizard.vue";
-import SrvfFormLabelTip from "@/views/srvf/components/form-label-tip.vue";
 import {
   MEMBERSHIP_STATUS_LABEL,
   MEMBERSHIP_STATUS_TAG,
@@ -668,7 +667,8 @@ const {
 const {
   canRead: contribCanRead,
   loading: contribLoading,
-  summary: contribSummary,
+  contributionPoints: contribPoints,
+  partialRead: contribPartialRead,
   participation: contribParticipation,
   onSearch: contribOnSearch
 } = useMemberContribution(memberId);
@@ -1628,7 +1628,7 @@ onMounted(() => {
           />
         </el-tab-pane>
 
-        <!-- Tab：贡献值（生涯累计 capped 总分,后端实时算,直接展示别再加） -->
+        <!-- Tab：贡献值与参与汇总 -->
         <el-tab-pane
           v-if="visibleTabs.includes('contribution')"
           label="贡献值"
@@ -1637,48 +1637,45 @@ onMounted(() => {
           <template v-if="contribCanRead">
             <el-card v-loading="contribLoading" shadow="never">
               <template #header>参与汇总</template>
-              <!-- 四个数都由后端按已终审单据算好,前端只展示不再加总 -->
-              <div class="participation-summary">
+              <div
+                v-if="contribPoints !== null || contribParticipation"
+                class="participation-summary"
+              >
                 <el-statistic
-                  :value="
-                    contribSummary
-                      ? Number(contribSummary.contributionPoints)
-                      : 0
-                  "
-                  :precision="2"
-                >
-                  <!--
-                    封顶规则放在数字旁边而不是只写在脚注里：看数的人会问
-                    「我干了一整天为什么只加 1.5」，答案要在他看数的地方。
-                  -->
-                  <template #title>
-                    <SrvfFormLabelTip
-                      label="生涯累计贡献值"
-                      tip="同一个北京日内，无论参加几场活动、干了多少小时，当天最多计 1.5 分。这里显示的是按此规则封顶后的累计值。"
-                    />
-                  </template>
-                </el-statistic>
-                <el-statistic
-                  title="生效时长（小时）"
-                  :value="
-                    contribParticipation
-                      ? Number(contribParticipation.totalServiceHours)
-                      : 0
-                  "
+                  v-if="contribPoints !== null"
+                  title="累计贡献值"
+                  :value="Number(contribPoints)"
                   :precision="2"
                 />
-                <el-statistic
-                  title="参与活动数"
-                  :value="contribParticipation?.activityCount ?? 0"
-                />
-                <el-statistic
-                  title="考勤记录数"
-                  :value="contribParticipation?.recordCount ?? 0"
-                />
+                <template v-if="contribParticipation">
+                  <el-statistic
+                    title="服务时长（小时）"
+                    :value="Number(contribParticipation.totalServiceHours)"
+                    :precision="2"
+                  />
+                  <el-statistic
+                    title="参与活动数"
+                    :value="contribParticipation.activityCount"
+                  />
+                  <el-statistic
+                    title="参与记录数"
+                    :value="contribParticipation.recordCount"
+                  />
+                </template>
               </div>
-              <div class="contribution-hint">
-                这几个数都只统计<strong>已终审</strong>的考勤单，由后端实时计算（贡献值按北京日封顶
-                1.5 计），前端直接展示、不再自行加总。
+              <div
+                v-if="!contribLoading && contribPartialRead"
+                class="contribution-hint"
+                role="alert"
+              >
+                {{
+                  contribPoints !== null
+                    ? "暂时读不到服务时长和参与记录。"
+                    : "暂时读不到参与汇总。"
+                }}
+                <el-button link type="primary" @click="contribOnSearch">
+                  重试
+                </el-button>
               </div>
             </el-card>
           </template>
@@ -1915,9 +1912,15 @@ onMounted(() => {
 }
 
 .participation-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 32px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (width <= 640px) {
+  .participation-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .offboard-block {
