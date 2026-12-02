@@ -104,13 +104,18 @@ onKeyStroke(e => {
 
 <template>
   <div>
-    <div
-      class="srvf-global-search-trigger w-10 h-12 flex-c cursor-pointer navbar-bg-hover hover:[&>svg]:animate-scale-bounce"
-      title="全局搜索（Ctrl/Cmd + K）"
+    <button
+      type="button"
+      class="srvf-global-search-trigger navbar-bg-hover flex-c h-12 w-10 gap-1.5 xl:w-auto xl:px-2"
+      title="搜业务记录（Ctrl/Cmd + K）"
+      aria-label="搜业务记录"
+      aria-haspopup="dialog"
+      :aria-expanded="show"
       @click="open"
     >
-      <IconifyIconOffline :icon="SearchIcon" />
-    </div>
+      <IconifyIconOffline :icon="SearchIcon" aria-hidden="true" />
+      <span class="hidden whitespace-nowrap text-xs xl:inline">搜业务记录</span>
+    </button>
 
     <el-dialog
       v-model="show"
