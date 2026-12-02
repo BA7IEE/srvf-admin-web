@@ -36,8 +36,10 @@ export type CoverageMember = {
   id: string;
   policyId: string;
   memberId: string;
-  memberNo: string;
-  memberDisplayName: string;
+  memberNo: string | null;
+  memberRealName?: string | null;
+  /** 旧版接口的同一姓名列；新投影使用 memberRealName。 */
+  memberDisplayName?: string | null;
   createdAt: string;
 };
 
