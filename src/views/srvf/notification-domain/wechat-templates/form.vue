@@ -34,19 +34,25 @@ defineExpose({ getRef });
 <template>
   <el-form ref="formRef" :model="model" label-width="100px">
     <el-form-item label="通知类型">
-      <el-input
-        :model-value="model.typeLabel || model.notificationTypeCode"
-        disabled
-      />
+      <div>
+        <span>{{ model.typeLabel }}</span>
+        <details class="text-sm text-(--el-text-color-regular)">
+          <summary class="cursor-pointer">查看类型代码</summary>
+          <code class="break-all">{{ model.notificationTypeCode }}</code>
+        </details>
+      </div>
     </el-form-item>
-    <el-form-item label="模板 ID">
+    <el-form-item label="微信模板 ID">
       <el-input
         v-model="model.templateId"
-        placeholder="小程序后台审批后的订阅消息模板 ID(留空 = 该类型不可发微信)"
+        placeholder="从微信小程序后台复制"
         clearable
       />
+      <p class="text-sm text-(--el-text-color-regular)">
+        留空时，这类通知无法通过微信发送。
+      </p>
     </el-form-item>
-    <el-form-item label="启用">
+    <el-form-item label="启用微信">
       <el-switch v-model="model.enabled" />
     </el-form-item>
     <el-form-item label="备注">
