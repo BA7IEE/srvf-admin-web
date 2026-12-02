@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useBoolean } from "../../hooks/useBoolean";
 import SearchModal from "./components/SearchModal.vue";
+import MenuSearchIcon from "~icons/ri/menu-search-line";
 
 const { bool: show, toggle } = useBoolean();
 function handleSearch() {
@@ -10,14 +11,18 @@ function handleSearch() {
 
 <template>
   <div>
-    <div
-      class="search-container w-10 h-12 flex-c cursor-pointer navbar-bg-hover hover:[&>svg]:animate-scale-bounce"
-      title="搜索菜单"
-      aria-label="搜索菜单"
+    <button
+      type="button"
+      class="search-container navbar-bg-hover flex-c h-12 w-10 gap-1.5 xl:w-auto xl:px-2"
+      title="找功能（搜索菜单）"
+      aria-label="找功能"
+      aria-haspopup="dialog"
+      :aria-expanded="show"
       @click="handleSearch"
     >
-      <IconifyIconOffline icon="ri/search-line" />
-    </div>
+      <IconifyIconOffline :icon="MenuSearchIcon" aria-hidden="true" />
+      <span class="hidden whitespace-nowrap text-xs xl:inline">找功能</span>
+    </button>
     <SearchModal v-model:value="show" />
   </div>
 </template>
