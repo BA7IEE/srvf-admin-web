@@ -131,6 +131,7 @@ const SECTIONS: SettingSection[] = [
         title: "审计日志",
         desc: "系统操作留痕，异常追溯用",
         path: "/srvf/system/audit-logs",
+        auths: ["audit-log.read.entry"],
         roles: ["SUPER_ADMIN"]
       },
       {
