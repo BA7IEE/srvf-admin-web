@@ -353,7 +353,8 @@ onMounted(() => {
       <h2 ref="taskQueue" class="summary-title" tabindex="-1">
         工作台待办列表
       </h2>
-      <div v-if="quickActions.length" class="summary-header-actions">
+      <div class="summary-header-actions">
+        <el-button link @click="router.push('/srvf/help')">使用手册</el-button>
         <el-button
           v-for="action in quickActions"
           :key="action.path"
@@ -699,9 +700,6 @@ onMounted(() => {
               @click="router.push('/srvf/activities-domain/participation')"
             >
               参与月报
-            </el-button>
-            <el-button link @click="router.push('/srvf/help')">
-              使用手册
             </el-button>
           </div>
         </div>
