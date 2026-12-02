@@ -319,6 +319,25 @@ const {
   onSearch: recOnSearch
 } = useActivityReconciliation(activityId);
 
+const durationBuckets = computed(() => {
+  const histogram = recSummary.value?.durationHistogram;
+  if (!histogram) return [];
+
+  const buckets = [
+    { label: "少于 2 小时", count: histogram.under2Hours },
+    { label: "2 至不足 4 小时", count: histogram.from2To4Hours },
+    { label: "4 至不足 8 小时", count: histogram.from4To8Hours },
+    { label: "8 小时及以上", count: histogram.atLeast8Hours }
+  ];
+  const total = buckets.reduce((sum, bucket) => sum + bucket.count, 0);
+  return total
+    ? buckets.map(bucket => ({
+        ...bucket,
+        share: (bucket.count / total) * 100
+      }))
+    : [];
+});
+
 /* --------------- Tab：GPS 打卡（证据只读 + 由打卡生成考勤草稿） --------------- */
 const {
   canRead: ciCanRead,
@@ -935,60 +954,70 @@ onMounted(async () => {
                 <el-tooltip placement="top">
                   <template #content>
                     <div class="rec-tip">
-                      未到场 =
-                      报名已通过、但这个活动下一条考勤记录都没有（不论单据是否已审）。<br />
+                      活动完结后，报名已通过且没有任何考勤记录的队员计为未到场。<br />
                       已取消的报名不计入未到场。<br />
-                      临时参加 = 没有报名记录、却有考勤记录的人。<br />
+                      没有报名记录但有考勤记录的队员计为临时参加。<br />
                       生效时长与贡献值只统计已终审的单据。
                     </div>
                   </template>
                   <el-icon class="rec-tip__icon"><InfoFilled /></el-icon>
                 </el-tooltip>
               </template>
-              <div class="fb-summary">
+              <div v-if="recSummary" class="fb-summary rec-summary">
                 <el-statistic
                   title="报名总数"
-                  :value="recSummary?.registrationCounts.total ?? 0"
+                  :value="recSummary.registrationCounts.total"
                 />
                 <el-statistic
                   title="已通过"
-                  :value="recSummary?.registrationCounts.pass ?? 0"
+                  :value="recSummary.registrationCounts.pass"
                 />
                 <el-statistic
                   title="候补中"
-                  :value="recSummary?.registrationCounts.waitlisted ?? 0"
+                  :value="recSummary.registrationCounts.waitlisted"
                 />
                 <el-statistic
                   title="实际到场"
-                  :value="recSummary?.attendeeCount ?? 0"
+                  :value="recSummary.attendeeCount"
                 />
-                <el-statistic
-                  title="未到场"
-                  :value="recSummary?.noShowCount ?? 0"
-                />
+                <el-statistic title="未到场" :value="recSummary.noShowCount" />
                 <el-statistic
                   title="到场率"
                   :value="recAttendanceRate"
                   suffix="%"
                 />
               </div>
-              <div v-if="recSummary" class="fb-bars">
-                <div class="fb-bar">
-                  <span class="fb-bar__label">生效时长</span>
-                  <span class="fb-bar__count">
-                    {{ recSummary.totalServiceHours }} 小时 · 贡献值
-                    {{ recSummary.totalContributionPoints }}
-                  </span>
+              <section
+                v-if="recSummary"
+                class="duration-summary"
+                aria-labelledby="approved-duration-heading"
+              >
+                <div class="duration-summary__heading">
+                  <h3 id="approved-duration-heading">已终审考勤时长</h3>
+                  <span>合计 {{ recSummary.totalServiceHours }} 小时</span>
+                  <span>贡献值 {{ recSummary.totalContributionPoints }}</span>
                 </div>
-                <div class="fb-bar">
-                  <span class="fb-bar__label">时长分布</span>
-                  <span class="fb-bar__count">
-                    2 小时内 {{ recSummary.durationHistogram.under2Hours }} ·
-                    2~4 小时 {{ recSummary.durationHistogram.from2To4Hours }} ·
-                    4~8 小时 {{ recSummary.durationHistogram.from4To8Hours }} ·
-                    8 小时以上 {{ recSummary.durationHistogram.atLeast8Hours }}
-                  </span>
-                </div>
+                <dl
+                  v-if="durationBuckets.length"
+                  class="duration-summary__buckets"
+                >
+                  <div v-for="bucket in durationBuckets" :key="bucket.label">
+                    <dt>{{ bucket.label }}</dt>
+                    <dd>{{ bucket.count }} 条</dd>
+                    <div class="duration-summary__track" aria-hidden="true">
+                      <span :style="{ width: bucket.share + '%' }" />
+                    </div>
+                  </div>
+                </dl>
+                <p v-else class="duration-summary__empty">
+                  暂无已终审考勤记录。
+                </p>
+              </section>
+              <div v-else-if="!recLoading" class="rec-retry" role="status">
+                <span>暂时读不到参与合计。</span>
+                <el-button link type="primary" @click="recOnSearch">
+                  重新加载
+                </el-button>
               </div>
             </el-card>
 
@@ -1040,19 +1069,9 @@ onMounted(async () => {
 
         <el-tab-pane label="GPS 打卡" name="checkins">
           <template v-if="ciCanRead">
-            <el-alert
-              class="mb-4"
-              type="info"
-              :closable="false"
-              show-icon
-              title="安全复核视图"
-            >
-              <span class="text-xs/5">
-                这里只显示队员打卡时「离活动地点多少米」，
-                <strong>不显示具体定位坐标</strong
-                >——这是有意的隐私设计，不是数据缺失。
-              </span>
-            </el-alert>
+            <p class="ci-privacy">
+              打卡记录显示队员与活动地点的距离，具体坐标受隐私保护。
+            </p>
 
             <PureTableBar
               title="打卡记录"
@@ -1423,6 +1442,86 @@ onMounted(async () => {
   margin-left: 6px;
   vertical-align: middle;
   color: var(--el-text-color-secondary);
+}
+
+.duration-summary {
+  display: grid;
+  gap: 12px;
+  padding-top: 12px;
+  margin-top: 16px;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.duration-summary__heading,
+.rec-retry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  align-items: baseline;
+  color: var(--el-text-color-secondary);
+}
+
+.duration-summary__heading h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+.duration-summary__buckets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 16px;
+  margin: 0;
+}
+
+.duration-summary__buckets dt {
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
+
+.duration-summary__buckets dd {
+  margin: 1px 0 5px;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.duration-summary__track {
+  height: 4px;
+  overflow: hidden;
+  background: var(--el-fill-color-light);
+  border-radius: 2px;
+}
+
+.duration-summary__track span {
+  display: block;
+  height: 100%;
+  background: var(--el-color-primary);
+}
+
+.duration-summary__empty,
+.ci-privacy {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--el-text-color-secondary);
+}
+
+.ci-privacy {
+  margin-bottom: 8px;
+}
+
+@media (width <= 760px) {
+  .rec-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .duration-summary__buckets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .ci-note {
