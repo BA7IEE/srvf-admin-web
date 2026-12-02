@@ -5,11 +5,11 @@
   "description": "SRVF admin web frontend based on u-admin-web-starter",
   "type": "module",
   "scripts": {
-    "dev": "NODE_OPTIONS=--max-old-space-size=4096 vite",
+    "dev": "node scripts/stage-vditor-assets.mjs && NODE_OPTIONS=--max-old-space-size=4096 vite",
     "serve": "pnpm dev",
-    "build": "rimraf dist && NODE_OPTIONS=--max-old-space-size=8192 vite build",
-    "build:staging": "rimraf dist && vite build --mode staging",
-    "report": "rimraf dist && vite build",
+    "build": "node scripts/stage-vditor-assets.mjs && rimraf dist && NODE_OPTIONS=--max-old-space-size=8192 vite build",
+    "build:staging": "node scripts/stage-vditor-assets.mjs && rimraf dist && vite build --mode staging",
+    "report": "node scripts/stage-vditor-assets.mjs && rimraf dist && vite build",
     "preview": "vite preview",
     "preview:build": "pnpm build && vite preview",
     "typecheck": "vue-tsc --noEmit --skipLibCheck",
@@ -153,6 +153,8 @@
       "typeit",
       "vue-demi"
     ],
-    "ignoredBuiltDependencies": ["@tailwindcss/oxide"]
+    "ignoredBuiltDependencies": [
+      "@tailwindcss/oxide"
+    ]
   }
 }
