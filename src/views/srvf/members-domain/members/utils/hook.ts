@@ -44,6 +44,7 @@ export function useMembers() {
   const gradeOptions = ref<MemberGradeOption[]>([]);
   let gradeResolved = false;
   let gradeOptionsRequest: Promise<void> | undefined;
+  let preparingDialog = false;
 
   /** 读权限（后端真实 RBAC 码）；无权限不请求、不渲染表格 */
   const canRead = hasPerms("member.read.record");
@@ -173,11 +174,17 @@ export function useMembers() {
 
   /** 新建 / 编辑弹窗（编辑时 memberNo 置灰只读，仅提交后端白名单 displayName / gradeCode） */
   async function openDialog(title: "新建" | "编辑", row?: MemberItem) {
+    if (preparingDialog) return;
+    preparingDialog = true;
     const isEdit = title === "编辑";
-    await Promise.all([
-      ensureGradeOptions(),
-      isEdit ? undefined : dict.ensureType("join_source")
-    ]);
+    try {
+      await Promise.all([
+        ensureGradeOptions(),
+        isEdit ? undefined : dict.ensureType("join_source")
+      ]);
+    } finally {
+      preparingDialog = false;
+    }
     addDialog({
       title: `${title}队员`,
       width: "42%",
