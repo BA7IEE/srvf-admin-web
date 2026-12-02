@@ -83,6 +83,7 @@ async function load() {
       .recent()
       .map(id => ({ id }));
   } catch (e) {
+    if (round !== generation) return;
     error.value =
       e instanceof DOMException
         ? "浏览器存储不可用，请检查设置后重试"
@@ -139,6 +140,7 @@ function accountChanged(e: StorageEvent) {
     generation++;
     userId.value = "";
     rows.value = [];
+    loading.value = false;
     error.value = "登录信息已改变，请刷新本人草稿入口";
   }
 }
@@ -181,6 +183,12 @@ defineExpose({ openCreate });
         最近打开的草稿
       </el-button>
     </div>
+    <div v-if="error" class="mt-2 flex flex-wrap items-center gap-2">
+      <p class="text-sm text-(--el-color-danger)" role="alert">
+        {{ error }}
+      </p>
+      <el-button link type="primary" @click="load">刷新草稿入口</el-button>
+    </div>
     <el-alert
       v-if="pending"
       class="mt-2"
@@ -198,6 +206,7 @@ defineExpose({ openCreate });
           仅显示此浏览器打开过的草稿。换设备时，可通过原详情链接继续。
         </p>
         <el-button
+          v-if="!error"
           link
           type="primary"
           :loading="loading"
@@ -206,19 +215,14 @@ defineExpose({ openCreate });
           >刷新最近草稿</el-button
         >
       </div>
-      <p
-        v-if="error"
-        class="mt-2 text-sm text-(--el-color-danger)"
-        role="alert"
-      >
-        {{ error }}
-      </p>
-      <p v-else-if="loading" class="mt-2 text-sm" role="status">
-        正在读取草稿记录…
-      </p>
-      <p v-else-if="!rows.length" class="mt-2 text-sm" role="status">
-        此浏览器还没有打开过的草稿。
-      </p>
+      <template v-if="!error">
+        <p v-if="loading" class="mt-2 text-sm" role="status">
+          正在读取草稿记录…
+        </p>
+        <p v-else-if="!rows.length" class="mt-2 text-sm" role="status">
+          此浏览器还没有打开过的草稿。
+        </p>
+      </template>
       <ul v-if="rows.length" class="mt-2 space-y-3">
         <li
           v-for="row in rows"
