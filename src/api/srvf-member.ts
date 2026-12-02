@@ -21,8 +21,9 @@ export type MemberItem = {
   id: string;
   /** 队员业务唯一编号 */
   memberNo: string;
-  /** 称呼 / 显示名 */
-  displayName: string;
+  realName?: string | null;
+  nickname?: string | null;
+  label?: string | null;
   /** 等级字典 code（隐含 type code = member_grade），可空 */
   gradeCode: string | null;
   /** 在队 / 离队 */
@@ -43,7 +44,7 @@ export type MemberListQuery = {
   memberNo?: string;
   gradeCode?: string;
   status?: MemberStatus;
-  /** 模糊搜索（契约：跨字段命中 displayName + memberNo，contains + insensitive） */
+  /** 模糊搜索（契约：跨字段命中 姓名、昵称和队员编号） */
   q?: string;
   /** 按是否已开通登录账号过滤（队员账号闭环；不传 = 不过滤） */
   hasAccount?: boolean;
@@ -62,7 +63,7 @@ export type MemberDetailResult = Envelope<MemberItem>;
 
 /**
  * 队员详情 `GET /api/admin/v1/members/{id}`（rbac: `member.read.record`）。
- * 返回 `MemberResponseDto`，与列表项同 shape（id / memberNo / displayName / gradeCode / status / 时间戳）。
+ * 返回 `MemberResponseDto`，与列表项同 shape（id / memberNo / realName / nickname / label / gradeCode / status / 时间戳）。
  */
 export const getMember = (id: string) =>
   http.request<MemberDetailResult>("get", `/api/admin/v1/members/${id}`);

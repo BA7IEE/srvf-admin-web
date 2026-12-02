@@ -8,6 +8,7 @@ import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { fetchAllPages } from "@/srvf-kit";
 import { addDialog } from "@/components/ReDialog";
+import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
 import { getMembers, type MemberItem } from "@/api/srvf-member";
 import {
   getActivityRegistrations,
@@ -376,7 +377,7 @@ export function useAttendances(externalActivityId: string) {
   }
 
   function memberLabel(member: MemberItem) {
-    return `${member.displayName}（${member.memberNo}）`;
+    return formatVisibleMember(member);
   }
 
   function registrationLabel(row: RegistrationItem) {

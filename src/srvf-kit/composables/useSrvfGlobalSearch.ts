@@ -9,6 +9,7 @@ import {
   useSrvfRecentsStoreHook,
   type SrvfRecentEntityType
 } from "@/store/modules/srvfRecents";
+import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
 import { getMembers } from "@/api/srvf-member";
 import { getActivities } from "@/api/srvf-activity";
 import { getOrgOptions } from "@/api/srvf-organization";
@@ -144,8 +145,7 @@ export function useSrvfGlobalSearch() {
         items: data.items.map(m => ({
           type: "member" as const,
           id: m.id,
-          title: m.displayName,
-          subtitle: m.memberNo,
+          title: formatVisibleMember(m),
           statusValue: m.status,
           routeName: "SrvfMemberCockpit",
           routeParams: { id: m.id },

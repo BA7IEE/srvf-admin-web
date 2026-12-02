@@ -1,3 +1,4 @@
+import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
 import { bizErrorMessage } from "@/api/srvf-error";
 import dayjs from "dayjs";
 import { h, ref } from "vue";
@@ -99,8 +100,7 @@ export function usePositionAssignmentList() {
       label: "队员",
       prop: "member",
       minWidth: 150,
-      formatter: ({ member, memberId }) =>
-        member ? `${member.displayName}（${member.memberNo}）` : memberId
+      formatter: ({ member }) => formatVisibleMember(member)
     },
     {
       label: "组织",
@@ -142,9 +142,7 @@ export function usePositionAssignmentList() {
   }
 
   function rowSubject(row: PositionAssignmentItem) {
-    return row.member
-      ? `${row.member.displayName}（${row.member.memberNo}）`
-      : row.memberId;
+    return formatVisibleMember(row.member);
   }
   function rowPosition(row: PositionAssignmentItem) {
     return row.position?.name ?? row.positionId;
