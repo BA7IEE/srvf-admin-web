@@ -286,6 +286,8 @@ export function useContents() {
       contentRenderer: () => h(ContentForm, { ref: formRef }),
       beforeSure: (done, { options, closeLoading }) => {
         const curData = options.props.formInline as ContentFormModel;
+        // Paste and toolbar actions can update Vditor before its input callback.
+        formRef.value.flushBody();
         formRef.value.getRef().validate(async (valid: boolean) => {
           if (!valid) {
             closeLoading();

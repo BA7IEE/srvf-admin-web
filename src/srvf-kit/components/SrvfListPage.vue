@@ -27,6 +27,8 @@ withDefaults(
     emptyCode?: string;
     /** 页头一句话说明（有值且有读权限时渲染 SrvfPageIntro） */
     intro?: string;
+    /** 窄屏让表格随内容展开，避免长页头把自适应表格压到不足一行。 */
+    flowOnNarrow?: boolean;
   }>(),
   { rowKey: "id", emptyCode: "", intro: "" }
 );
@@ -47,7 +49,7 @@ const columnSlotNames = computed(() =>
 </script>
 
 <template>
-  <div class="main">
+  <div class="main" :class="{ 'flow-on-narrow': flowOnNarrow }">
     <SrvfPageIntro v-if="intro && canRead" class="mb-2" :title="intro" />
     <template v-if="canRead">
       <slot name="banner" />
@@ -99,5 +101,13 @@ const columnSlotNames = computed(() =>
 <style scoped lang="scss">
 .main {
   margin: 24px 24px 0 !important;
+}
+
+/* 自适应表格用内联高度占满剩余视口。长页头在手机上可能让它不足一行；
+   覆盖高度而不重挂表格，避免旧实例的 resize 回调访问已卸载的表格。 */
+@media (width <= 760px) {
+  .flow-on-narrow :deep(.el-table) {
+    height: auto !important;
+  }
 }
 </style>

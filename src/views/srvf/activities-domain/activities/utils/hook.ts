@@ -1,5 +1,5 @@
 import { h, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import dayjs from "dayjs";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
@@ -17,7 +17,6 @@ import {
   createActivity,
   updateActivity,
   deleteActivity,
-  cancelActivity,
   activityBizErrorMessage,
   type ActivityItem,
   type ActivityListQuery,
@@ -27,7 +26,11 @@ import {
 import { getDictTypes, getDictItems } from "@/api/srvf-dict";
 import { getOrganizations } from "@/api/srvf-organization";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
-import { openPublishDialog, openCompleteDialog } from "./lifecycle";
+import {
+  openPublishDialog,
+  openCompleteDialog,
+  openCancelDialog
+} from "./lifecycle";
 
 /**
  * 活动状态 code → tag 颜色（仅展示色；状态文案改由 activity_status 字典提供，前端不臆造）。
@@ -64,6 +67,8 @@ const STATUS_LABEL_FALLBACK: Record<string, string> = {
 
 export function useActivities() {
   const router = useRouter();
+  const route = useRoute();
+  const publishedOnly = ref(route.query.statusCode === "published");
   /** 共享字典标签解析器：活动类型 / 活动状态 code → 中文 */
   const dict = useSrvfDictStoreHook();
   dict.ensureTypes(["activity_type", "activity_status"]);
@@ -100,7 +105,8 @@ export function useActivities() {
   } = useSrvfList<ActivityItem, ActivityListQuery>({
     fetch: getActivities,
     buildParams: () => ({
-      initiatedByMe: initiatedByMe.value || undefined
+      initiatedByMe: initiatedByMe.value || undefined,
+      statusCode: publishedOnly.value ? "published" : undefined
     }),
     errorMessage: "加载活动列表失败"
   });
@@ -133,7 +139,7 @@ export function useActivities() {
   });
 
   const columns: TableColumnList = [
-    { label: "标题", prop: "title", minWidth: 180 },
+    { label: "标题", prop: "title", minWidth: 180, slot: "detailEntry" },
     { label: "状态", prop: "statusCode", minWidth: 110, slot: "statusCode" },
     {
       label: "类型",
@@ -417,35 +423,8 @@ export function useActivities() {
     openCompleteDialog({ id: row.id, title: row.title }, onSearch);
   }
 
-  /** 取消（* → cancelled；弹原因输入，cancelReason 可空；后端拒绝时弹其 message） */
   function handleCancel(row: ActivityItem) {
-    ElMessageBox.prompt(
-      `确定要取消活动「${row.title}」吗？可填写取消原因（可空）。`,
-      "取消活动",
-      {
-        confirmButtonText: "确定取消",
-        cancelButtonText: "返回",
-        type: "warning",
-        inputType: "textarea",
-        inputPlaceholder: "取消原因（可空；≤ 500）",
-        inputValidator: (val: string) => {
-          if (val && val.length > 500) return "取消原因不能超过 500 字";
-          return true;
-        }
-      }
-    )
-      .then(async ({ value }) => {
-        try {
-          await cancelActivity(row.id, value ? { cancelReason: value } : {});
-          message("取消成功", { type: "success" });
-          onSearch();
-        } catch (error: any) {
-          message(activityBizErrorMessage(error, "取消失败"), {
-            type: "error"
-          });
-        }
-      })
-      .catch(() => {});
+    openCancelDialog(row, onSearch);
   }
 
   /** 进入活动作战室（实体详情页）：行内「管理」入口，router.push 带 activity id（非侧栏菜单）。
@@ -475,6 +454,7 @@ export function useActivities() {
     pagination,
     statusMeta,
     initiatedByMe,
+    publishedOnly,
     onSearch,
     onFilterChange,
     openDialog,

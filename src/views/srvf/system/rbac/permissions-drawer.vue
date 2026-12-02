@@ -1,169 +1,228 @@
 <script setup lang="ts">
 import { bizErrorMessage } from "@/api/srvf-error";
-import { SrvfPermEmpty } from "@/srvf-kit";
+import { ElMessageBox } from "element-plus";
 import { computed, ref, onMounted } from "vue";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
-import { getPermissions, type PermissionItem } from "@/api/srvf-permission";
+import { getPermissions } from "@/api/srvf-permission";
 import {
-  getRole,
-  assignRolePermissions,
-  revokeRolePermission,
+  getRolePermissionSet,
+  previewRolePermissionSet,
+  replaceRolePermissionSet,
   roleBizErrorMessage,
-  type RoleItem
+  ROLE_PERMISSION_WRITE_CODES,
+  type RoleItem,
+  type RolePermissionSet
 } from "@/api/srvf-role";
 
-defineOptions({
-  name: "SrvfRolePermissionsDrawer"
+defineOptions({ name: "SrvfRolePermissionsDrawer" });
+
+const props = defineProps<{ role: RoleItem }>();
+const loading = ref(false);
+const saving = ref(false);
+const snapshot = ref<RolePermissionSet>();
+const catalogCodes = ref<string[]>();
+const targetKeys = ref<string[]>([]);
+const canReadCatalog = computed(() => hasPerms("rbac.permission.read"));
+const mayEditRole = computed(
+  () =>
+    snapshot.value?.editPolicy.canEdit && hasPerms(ROLE_PERMISSION_WRITE_CODES)
+);
+const canEdit = computed(
+  () =>
+    mayEditRole.value &&
+    canReadCatalog.value &&
+    catalogCodes.value !== undefined
+);
+const readOnlyReason = computed(() => {
+  if (
+    snapshot.value?.editPolicy.readOnlyReason ===
+    "SYSTEM_ROLE_PERMISSION_SET_RELEASE_MANAGED"
+  ) {
+    return "内置角色的权限随版本发布维护，不可在此修改。";
+  }
+  if (!snapshot.value?.editPolicy.canEdit) return "该角色的权限集只读。";
+  if (!mayEditRole.value) return "修改须同时具备权限点分配和撤销权限。";
+  if (!canReadCatalog.value) return "无权读取权限点目录，仅可查看已分配权限。";
+  return "权限点目录加载失败，仅可查看已分配权限。请重新打开抽屉重试。";
 });
 
-/**
- * 角色 ↔ 权限点 绑定抽屉：el-transfer 双栏选人范式复用到"选权限点"。
- * 分配走批量 `permissionCodes[]`；撤销只能逐条 `DELETE .../{permissionId}`——
- * 保存时把 targetKeys 差集拆成"批量分配新增的" + "逐条撤销减少的"两路调用。
- */
-const props = defineProps<{ role: RoleItem | null }>();
-
-const canAssign = hasPerms("rbac.role-permission.create");
-const canRevoke = hasPerms("rbac.role-permission.delete");
-const canManage = canAssign || canRevoke;
-
-const loading = ref(false);
-const allPermissions = ref<PermissionItem[]>([]);
-const targetKeys = ref<string[]>([]);
-const originalKeys = ref<string[]>([]);
-
 const PAGE_SIZE = 100;
-const MAX_PAGES = 10;
+const MAX_TARGET_SIZE = 100;
 
-/** 拉全量权限点目录（分页硬上限 100，循环拼总量约 195 条；仅供本抽屉选择器渲染） */
-async function fetchAllPermissions() {
-  const items: PermissionItem[] = [];
-  for (let page = 1; page <= MAX_PAGES; page++) {
+async function fetchCatalogCodes() {
+  const codes: string[] = [];
+  for (let page = 1; ; page++) {
     const { code, data } = await getPermissions({ page, pageSize: PAGE_SIZE });
-    if (code !== 0) break;
-    items.push(...data.items);
-    if (data.items.length < PAGE_SIZE || items.length >= data.total) break;
+    if (code !== 0) throw new Error("读取权限点目录失败");
+    codes.push(...data.items.map(item => item.code));
+    if (data.items.length < PAGE_SIZE || codes.length >= data.total)
+      return codes;
   }
-  return items;
+}
+
+async function loadSnapshot() {
+  snapshot.value = undefined;
+  const result = await getRolePermissionSet(props.role.id);
+  if (result.code !== 0) throw new Error("读取角色权限集失败");
+  snapshot.value = result.data;
+  targetKeys.value = [...result.data.permissionCodes];
 }
 
 async function loadData() {
-  if (!props.role) return;
   loading.value = true;
   try {
-    const [permsRes, roleRes] = await Promise.all([
-      fetchAllPermissions(),
-      getRole(props.role.id)
-    ]);
-    allPermissions.value = permsRes;
-    if (roleRes.code === 0) {
-      const keys = roleRes.data.permissions.map(p => p.id);
-      targetKeys.value = keys;
-      originalKeys.value = keys;
+    await loadSnapshot();
+    if (mayEditRole.value && canReadCatalog.value) {
+      catalogCodes.value = await fetchCatalogCodes();
     }
-  } catch (error: any) {
-    message(bizErrorMessage(error, "加载权限点数据失败"), {
-      type: "error"
-    });
+  } catch (error) {
+    message(bizErrorMessage(error, "加载权限点数据失败"), { type: "error" });
   } finally {
     loading.value = false;
   }
 }
 
-/**
- * 已分配一侧（targetKeys 内）只能撤销、未分配一侧只能新增——按 canAssign/canRevoke
- * 分别禁用对应方向,而不是等保存时才静默丢弃对应半边改动。
- */
+// 现有权限即使不在目录中也不能被静默丢掉。
 const transferData = computed(() =>
-  allPermissions.value.map(p => ({
-    key: p.id,
-    label: p.code,
-    disabled: targetKeys.value.includes(p.id) ? !canRevoke : !canAssign
+  [
+    ...new Set([
+      ...(catalogCodes.value ?? []),
+      ...(snapshot.value?.permissionCodes ?? [])
+    ])
+  ].map(code => ({
+    key: code,
+    label: code,
+    disabled: loading.value || saving.value
   }))
 );
 
-/** `permissionCodes[]` 后端硬上限 100 项/次（同 DTO `maxItems`），批量分配需按此分片 */
-const ASSIGN_CHUNK_SIZE = 100;
-function chunk<T>(arr: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
-  return out;
-}
-
-/**
- * 供抽屉底部「确定」经 addDrawer beforeSure 调用（父 hook 持组件 ref）。
- * 无改动 → 直接 resolve（beforeSure done() 关闭）；真错误 → 弹提示后 throw
- * （beforeSure closeLoading，抽屉保持打开待重试）；成功/部分撤销失败 → resolve
- * （beforeSure done() + 刷新角色列表）。保存语义（差集分片分配 + 逐条 allSettled
- * 撤销 + revokeFailures 告警）与原 handleSave 逐字一致。
- */
-async function save() {
-  if (!props.role) return;
-  const added = targetKeys.value.filter(k => !originalKeys.value.includes(k));
-  const removed = originalKeys.value.filter(k => !targetKeys.value.includes(k));
-  if (added.length === 0 && removed.length === 0) return;
-  let revokeFailures = 0;
-  try {
-    const byId = new Map(allPermissions.value.map(p => [p.id, p.code]));
-    if (added.length > 0 && canAssign) {
-      const codes = added.map(id => byId.get(id)).filter(Boolean) as string[];
-      for (const batch of chunk(codes, ASSIGN_CHUNK_SIZE)) {
-        await assignRolePermissions(props.role.id, batch);
-      }
-    }
-    if (removed.length > 0 && canRevoke) {
-      // allSettled：单条撤销失败(如并发编辑导致关系已不存在)不应吞掉其余已成功的撤销
-      const results = await Promise.allSettled(
-        removed.map(id => revokeRolePermission(props.role!.id, id))
-      );
-      revokeFailures = results.filter(r => r.status === "rejected").length;
-    }
-    if (revokeFailures > 0) {
+async function handleRejection(code: number | undefined, detail: string) {
+  if (code === 30111) {
+    try {
+      await loadSnapshot();
       message(
-        `已保存，但 ${revokeFailures}/${removed.length} 个权限点撤销失败，请重新打开核对`,
-        { type: "warning" }
+        "权限集发生版本冲突，已读取最新权限。请重新核对并选择后再提交。",
+        {
+          type: "warning"
+        }
       );
-    } else {
-      message("权限点已更新；如需立即生效，请回列表页点「使权限立即生效」", {
-        type: "success"
+    } catch {
+      message("权限集发生版本冲突，读取最新权限失败，请关闭抽屉后重新打开。", {
+        type: "error"
       });
     }
-  } catch (error: any) {
-    message(roleBizErrorMessage(error, "保存权限点失败"), { type: "error" });
-    throw error;
+    return;
+  }
+  message(
+    code === 30112
+      ? "此变更需要二次验证，当前抽屉无法完成验证，未提交。"
+      : detail,
+    { type: "error" }
+  );
+}
+
+/** true = 已保存，false = 无改动或只读，undefined = 保持抽屉打开。 */
+async function save(): Promise<boolean | undefined> {
+  const current = snapshot.value;
+  if (!current || loading.value || saving.value) return;
+  if (!canEdit.value) return false;
+
+  const permissionCodes = [...new Set(targetKeys.value)].sort();
+  if (
+    permissionCodes.length === current.permissionCodes.length &&
+    permissionCodes.every(code => current.permissionCodes.includes(code))
+  )
+    return false;
+  if (permissionCodes.length > MAX_TARGET_SIZE) {
+    message("目标权限集最多可包含 100 项，请调整后重试。", { type: "error" });
+    return;
+  }
+
+  const body = {
+    permissionCodes,
+    expectedRevision: current.permissionRevision
+  };
+  const roleId = props.role.id;
+  saving.value = true;
+  try {
+    const preview = await previewRolePermissionSet(roleId, body);
+    if (preview.code !== 0 || !preview.data.valid || !preview.data.outcome) {
+      const issue = preview.data?.blockingIssues?.[0];
+      await handleRejection(
+        issue?.bizCode ?? preview.code,
+        issue?.message ?? "权限变更预览失败"
+      );
+      return;
+    }
+    const { added, removed, impact } = preview.data.outcome;
+    const confirmed = await ElMessageBox.confirm(
+      [
+        `新增：${added.map(item => item.code).join("、") || "无"}`,
+        `撤销：${removed.map(item => item.code).join("、") || "无"}`,
+        `该角色当前有 ${impact.totalGrantCount} 条有效授予。`
+      ].join("\n"),
+      "确认权限变更",
+      {
+        confirmButtonText: "保存",
+        cancelButtonText: "取消",
+        type: "warning",
+        customStyle: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" }
+      }
+    ).then(
+      () => true,
+      () => false
+    );
+    if (!confirmed || !canEdit.value) return;
+
+    const result = await replaceRolePermissionSet(roleId, body);
+    if (result.code !== 0) {
+      await handleRejection(result.code, result.message);
+      return;
+    }
+    message("权限点已保存", { type: "success" });
+    return true;
+  } catch (error) {
+    const code = (error as { response?: { data?: { code?: number } } })
+      ?.response?.data?.code;
+    await handleRejection(code, roleBizErrorMessage(error, "保存权限点失败"));
+  } finally {
+    saving.value = false;
   }
 }
 
-defineExpose({ save });
+defineExpose({ save, saving });
 
 onMounted(loadData);
 </script>
 
 <template>
-  <div>
-    <template v-if="canManage">
+  <div v-loading="loading || saving">
+    <template v-if="snapshot">
       <el-alert
+        v-if="!canEdit && !loading"
         class="mb-3"
         type="info"
         show-icon
         :closable="false"
-        description="左侧为未分配的权限点，右侧为已分配。保存后即写入该角色；勾选较多时保存需要几秒钟，请等待完成提示。"
+        :description="readOnlyReason"
       />
       <el-transfer
+        v-if="canEdit"
         v-model="targetKeys"
-        v-loading="loading"
         :data="transferData"
         :titles="['未分配', '已分配']"
         filterable
         filter-placeholder="搜索权限标识"
-        :props="{ key: 'key', label: 'label' }"
       />
+      <template v-else>
+        <ul v-if="snapshot.permissionCodes.length">
+          <li v-for="code in snapshot.permissionCodes" :key="code">
+            {{ code }}
+          </li>
+        </ul>
+        <p v-else>未分配权限点</p>
+      </template>
     </template>
-    <SrvfPermEmpty
-      v-else
-      action="分配权限点"
-      code="rbac.role-permission.create / .delete"
-    />
   </div>
 </template>
