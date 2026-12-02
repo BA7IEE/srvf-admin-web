@@ -9,6 +9,7 @@ import PublishConfirm, {
 import {
   publishActivity,
   completeActivity,
+  cancelActivity,
   activityBizErrorMessage
 } from "@/api/srvf-activity";
 
@@ -124,6 +125,48 @@ export function openCompleteDialog(
           { type: "error" }
         );
         onDone();
+      }
+    })
+    .catch(() => {});
+}
+
+/** 列表和详情共用；退出弹窗不发送请求。 */
+export function openCancelDialog(
+  target: Pick<ActivityLifecycleTarget, "id" | "title">,
+  onDone: () => void
+) {
+  const { id, title } = target;
+  ElMessageBox.prompt(
+    h("div", { class: "leading-6" }, [
+      h("p", `即将取消活动「${title}」。`),
+      h(
+        "p",
+        "确认后，活动状态将变为「已取消」，报名将关闭。已有报名可能被取消，报名者可能收到活动取消通知。原因可不填。"
+      )
+    ]),
+    "取消这场活动",
+    {
+      confirmButtonText: "确认取消活动",
+      cancelButtonText: "返回，不取消",
+      confirmButtonClass: "el-button--danger",
+      autofocus: false,
+      closeOnClickModal: false,
+      type: "warning",
+      inputType: "textarea",
+      inputPlaceholder: "取消原因（选填，最多 500 字）",
+      inputValidator: (value: string) =>
+        !value || value.length <= 500 || "取消原因不能超过 500 字"
+    }
+  )
+    .then(async ({ value }) => {
+      try {
+        await cancelActivity(id, value ? { cancelReason: value } : {});
+        message("活动已取消", { type: "success" });
+        onDone();
+      } catch (error: unknown) {
+        message(activityBizErrorMessage(error, "取消活动失败"), {
+          type: "error"
+        });
       }
     })
     .catch(() => {});

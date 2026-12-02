@@ -141,11 +141,14 @@ export function useApprovalRegistrations() {
     };
   }
 
+  let latestRead = 0;
+
   async function onSearch() {
     if (!canRead) {
       dataList.value = [];
       return;
     }
+    const read = ++latestRead;
     loading.value = true;
     try {
       const { code, data } = await getAllRegistrations({
@@ -154,23 +157,27 @@ export function useApprovalRegistrations() {
         ...(statusFilter.value ? { statusCode: statusFilter.value } : {}),
         ...(keyword.value.trim() ? { q: keyword.value.trim() } : {})
       });
+      if (read !== latestRead) return;
       if (code === 0) {
         dataList.value = data.items;
         pagination.total = data.total;
         pagination.pageSize = data.pageSize;
         pagination.currentPage = data.page;
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
+      if (read !== latestRead) return;
       message(bizErrorMessage(error, "加载待审报名失败"), {
         type: "error"
       });
     } finally {
-      loading.value = false;
+      if (read === latestRead) loading.value = false;
     }
   }
 
   /** 切换状态过滤 → 回到第 1 页重查 */
   function onFilterChange() {
+    dataList.value = [];
+    pagination.total = 0;
     pagination.currentPage = 1;
     onSearch();
   }
@@ -424,11 +431,14 @@ export function useApprovalAttendance() {
     };
   }
 
+  let latestRead = 0;
+
   async function onSearch() {
     if (!canRead) {
       dataList.value = [];
       return;
     }
+    const read = ++latestRead;
     loading.value = true;
     try {
       const { code, data } = await getAllAttendanceSheets({
@@ -437,6 +447,7 @@ export function useApprovalAttendance() {
         ...(statusFilter.value ? { statusCode: statusFilter.value } : {}),
         ...(keyword.value.trim() ? { q: keyword.value.trim() } : {})
       });
+      if (read !== latestRead) return;
       if (code === 0) {
         dataList.value = data.items;
         pagination.total = data.total;
@@ -446,21 +457,25 @@ export function useApprovalAttendance() {
           "user",
           data.items.map(i => i.submitterUserId)
         );
+        if (read !== latestRead) return;
         submitterLabels.value = { ...submitterLabels.value, ...resolved };
         // 一次问清这一页按钮该亮该灰：hasPerms 答不了 scope 与状态机两件事，
         // 由后端逐条裁决。失败/查不到一律降级为「不拦」，见 useActionStates 注释。
         loadActionStates(data.items.map(i => i.id));
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
+      if (read !== latestRead) return;
       message(bizErrorMessage(error, "加载待审考勤失败"), {
         type: "error"
       });
     } finally {
-      loading.value = false;
+      if (read === latestRead) loading.value = false;
     }
   }
 
   function onFilterChange() {
+    dataList.value = [];
+    pagination.total = 0;
     pagination.currentPage = 1;
     onSearch();
   }

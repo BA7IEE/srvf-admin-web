@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { bizErrorMessage } from "@/api/srvf-error";
 import { SrvfPermEmpty } from "@/srvf-kit";
-import { computed, ref, watch, onMounted } from "vue";
+import { computed, nextTick, ref, watch, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { dayjs } from "element-plus";
 import { PureTableBar } from "@/components/RePureTableBar";
@@ -186,7 +186,7 @@ const summaryCards = computed<SummaryCard[]>(() => {
         key: "attendanceSheets.pendingFirstReview",
         title: "待我一级审核",
         value: current.attendanceSheets.pendingFirstReview,
-        desc: "在我审核范围内的考勤单，点击处理",
+        desc: "数量按我的审核范围统计；入口打开全部可见的一审待办",
         accent: "var(--srvf-status-standby)"
       });
     }
@@ -202,16 +202,16 @@ const summaryCards = computed<SummaryCard[]>(() => {
   if (current.activities) {
     cards.push({
       key: "activities.published",
-      title: "进行中活动",
+      title: "已发布活动",
       value: current.activities.published,
-      desc: "已发布、进行中的活动，点击查看",
+      desc: "打开已发布活动列表",
       accent: "var(--srvf-status-active)"
     });
     cards.push({
       key: "activities.pendingCompletion",
       title: "待完结活动",
       value: current.activities.pendingCompletion,
-      desc: "已结束但还没点完结的活动，点击处理",
+      desc: "查看已发布、已结束但尚未完结的活动",
       accent: "var(--srvf-status-alert)"
     });
   }
@@ -291,52 +291,34 @@ const {
   handleCurrentChange: attHandleCurrentChange
 } = useApprovalAttendance();
 
-/**
- * 摘要卡下钻：点卡片 → 切到对应 tab 并预置 statusCode 重查；
- * "进行中活动"卡跳活动列表（工作台无活动 tab）。
- * key 与 dashboard-summary 的块结构一一对应（后端按权限裁剪出块）。
- */
-function onCardClick(key: string) {
+const taskQueue = ref<HTMLElement>();
+const ACTIVITY_LIST = "/srvf/activities-domain/activities";
+
+async function onCardClick(key: string) {
   switch (key) {
     case "registrations.pending":
+    case "registrations.waitlisted":
       activeTab.value = "registrations";
-      regStatusFilter.value = "pending";
+      regStatusFilter.value =
+        key === "registrations.pending" ? "pending" : "waitlisted";
+      regKeyword.value = "";
       regOnFilterChange();
       break;
     case "attendanceSheets.pending":
-      activeTab.value = "attendances";
-      attStatusFilter.value = "pending";
-      attOnFilterChange();
-      break;
+    case "attendanceSheets.pendingFirstReview":
     case "attendanceSheets.pendingFinalReview":
       activeTab.value = "attendances";
-      attStatusFilter.value = "pending_final_review";
+      attStatusFilter.value =
+        key === "attendanceSheets.pendingFinalReview"
+          ? "pending_final_review"
+          : "pending";
+      attKeyword.value = "";
       attOnFilterChange();
-      break;
-    case "registrations.waitlisted":
-      activeTab.value = "registrations";
-      regStatusFilter.value = "waitlisted";
-      regOnFilterChange();
-      break;
-    case "attendanceSheets.pendingFirstReview":
-      // 与「考勤待一级审核」落同一处：范围差异由后端统计口径体现，
-      // 列表本身没有「只看我能审的」这个筛选项，不假装有
-      activeTab.value = "attendances";
-      attStatusFilter.value = "pending";
-      attOnFilterChange();
-      break;
-    case "activities.published":
-      router.push("/srvf/activities-domain/activities");
-      break;
-    case "activities.pendingCompletion":
-      // 待完结 = published 且已结束；活动列表按 published 预筛，
-      // 结束与否由列表的生命周期列自己显示
-      router.push({
-        path: "/srvf/activities-domain/activities",
-        query: { statusCode: "published" }
-      });
       break;
   }
+  await nextTick();
+  taskQueue.value?.focus({ preventScroll: true });
+  taskQueue.value?.scrollIntoView({ block: "start" });
 }
 
 onMounted(() => {
@@ -418,18 +400,38 @@ onMounted(() => {
           </div>
           <div class="summary-item-desc">开始时间在本月内的活动数</div>
         </div>
-        <div
-          v-for="card in summaryCards"
-          :key="card.key"
-          class="summary-item summary-item-clickable"
-          :style="{ '--card-accent': card.accent }"
-          title="点击查看对应列表"
-          @click="onCardClick(card.key)"
-        >
-          <div class="summary-item-title">{{ card.title }}</div>
-          <div class="summary-item-value">{{ card.value }}</div>
-          <div class="summary-item-desc">{{ card.desc }}</div>
-        </div>
+        <template v-for="card in summaryCards" :key="card.key">
+          <RouterLink
+            v-if="card.key.startsWith('activities.')"
+            :to="{
+              path: ACTIVITY_LIST,
+              query: {
+                statusCode: 'published',
+                phase:
+                  card.key === 'activities.pendingCompletion'
+                    ? 'ended'
+                    : undefined
+              }
+            }"
+            class="summary-item summary-item-clickable"
+            :style="{ '--card-accent': card.accent }"
+          >
+            <span class="summary-item-title">{{ card.title }}</span>
+            <span class="summary-item-value">{{ card.value }}</span>
+            <span class="summary-item-desc">{{ card.desc }}</span>
+          </RouterLink>
+          <button
+            v-else
+            type="button"
+            class="summary-item summary-item-clickable"
+            :style="{ '--card-accent': card.accent }"
+            @click="onCardClick(card.key)"
+          >
+            <span class="summary-item-title">{{ card.title }}</span>
+            <span class="summary-item-value">{{ card.value }}</span>
+            <span class="summary-item-desc">{{ card.desc }}</span>
+          </button>
+        </template>
       </div>
       <el-empty
         v-else-if="!summaryLoading"
@@ -491,6 +493,9 @@ onMounted(() => {
       </el-card>
     </div>
 
+    <h2 ref="taskQueue" class="task-queue summary-title" tabindex="-1">
+      工作台待办列表
+    </h2>
     <el-tabs v-model="activeTab" class="workbench-tabs">
       <el-tab-pane
         v-if="canReadPublishReviews"
@@ -669,10 +674,10 @@ onMounted(() => {
                 </template>
                 <template #operation="{ row }">
                   <!--
-                    按钮态由后端逐条裁决：明确被拒才置灰并给出原因
-                    （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
-                    绝不因为这个增强接口挂了把按钮全灰掉。
-                  -->
+                  按钮态由后端逐条裁决：明确被拒才置灰并给出原因
+                  （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
+                  绝不因为这个增强接口挂了把按钮全灰掉。
+                -->
                   <el-tooltip
                     v-if="attCanApprove && row.statusCode === 'pending'"
                     :content="attStateTip(row.id, 'attendance.approve.sheet')"
@@ -696,10 +701,10 @@ onMounted(() => {
                     </span>
                   </el-tooltip>
                   <!--
-                    按钮态由后端逐条裁决：明确被拒才置灰并给出原因
-                    （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
-                    绝不因为这个增强接口挂了把按钮全灰掉。
-                  -->
+                  按钮态由后端逐条裁决：明确被拒才置灰并给出原因
+                  （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
+                  绝不因为这个增强接口挂了把按钮全灰掉。
+                -->
                   <el-tooltip
                     v-if="attCanReject && row.statusCode === 'pending'"
                     :content="attStateTip(row.id, 'attendance.reject.sheet')"
@@ -723,10 +728,10 @@ onMounted(() => {
                     </span>
                   </el-tooltip>
                   <!--
-                    按钮态由后端逐条裁决：明确被拒才置灰并给出原因
-                    （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
-                    绝不因为这个增强接口挂了把按钮全灰掉。
-                  -->
+                  按钮态由后端逐条裁决：明确被拒才置灰并给出原因
+                  （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
+                  绝不因为这个增强接口挂了把按钮全灰掉。
+                -->
                   <el-tooltip
                     v-if="
                       attCanFinalApprove &&
@@ -758,10 +763,10 @@ onMounted(() => {
                     </span>
                   </el-tooltip>
                   <!--
-                    按钮态由后端逐条裁决：明确被拒才置灰并给出原因
-                    （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
-                    绝不因为这个增强接口挂了把按钮全灰掉。
-                  -->
+                  按钮态由后端逐条裁决：明确被拒才置灰并给出原因
+                  （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
+                  绝不因为这个增强接口挂了把按钮全灰掉。
+                -->
                   <el-tooltip
                     v-if="
                       attCanFinalReject &&
@@ -898,10 +903,27 @@ onMounted(() => {
 }
 
 .summary-item-clickable {
+  display: block;
+  text-align: left;
   cursor: pointer;
   transition:
     box-shadow 0.2s,
     transform 0.2s;
+}
+
+.summary-item-clickable > span {
+  display: block;
+}
+
+.summary-item-clickable:focus-visible,
+.task-queue:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 2px;
+}
+
+.task-queue {
+  margin-bottom: 8px;
+  scroll-margin-top: 96px;
 }
 
 .summary-item-clickable:hover {

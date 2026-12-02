@@ -3,19 +3,18 @@ import { bizErrorMessage } from "@/api/srvf-error";
 import { ref, computed, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import dayjs from "dayjs";
-import { ElMessageBox } from "element-plus";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { PureTableBar } from "@/components/RePureTableBar";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 import { SrvfDetailShell, SrvfFlowSteps, SrvfPermEmpty } from "@/srvf-kit";
+import { getActivity, type ActivityDetail } from "@/api/srvf-activity";
 import {
-  getActivity,
-  cancelActivity,
-  type ActivityDetail
-} from "@/api/srvf-activity";
-import { openPublishDialog, openCompleteDialog } from "./utils/lifecycle";
+  openPublishDialog,
+  openCompleteDialog,
+  openCancelDialog
+} from "./utils/lifecycle";
 import { useRegistrations } from "../registrations/utils/hook";
 import { useAttendances } from "../attendances/utils/hook";
 import { useActivityPositions } from "./positions/utils/hook";
@@ -171,36 +170,9 @@ function handleComplete() {
   );
 }
 
-/** 取消（* → cancelled；照活动列表 hook 写法：prompt 原因可空 + 复用 cancelActivity；成功后重拉详情） */
 function handleCancel() {
   if (!detail.value) return;
-  ElMessageBox.prompt(
-    `确定要取消活动「${detail.value.title}」吗？可填写取消原因（可空）。`,
-    "取消活动",
-    {
-      confirmButtonText: "确定取消",
-      cancelButtonText: "返回",
-      type: "warning",
-      inputType: "textarea",
-      inputPlaceholder: "取消原因（可空；≤ 500）",
-      inputValidator: (val: string) => {
-        if (val && val.length > 500) return "取消原因不能超过 500 字";
-        return true;
-      }
-    }
-  )
-    .then(async ({ value }) => {
-      try {
-        await cancelActivity(activityId, value ? { cancelReason: value } : {});
-        message("取消成功", { type: "success" });
-        fetchDetail();
-      } catch (error: any) {
-        message(bizErrorMessage(error, "取消失败"), {
-          type: "error"
-        });
-      }
-    })
-    .catch(() => {});
+  openCancelDialog({ id: activityId, title: detail.value.title }, fetchDetail);
 }
 
 /* --------------- Tab：报名 / 考勤（复用既有 hook，activityId 由路由参数注入；无活动下拉） --------------- */
@@ -398,7 +370,7 @@ onMounted(async () => {
           type="warning"
           @click="handleCancel"
         >
-          取消活动
+          取消这场活动
         </el-button>
       </template>
       <template #overview>

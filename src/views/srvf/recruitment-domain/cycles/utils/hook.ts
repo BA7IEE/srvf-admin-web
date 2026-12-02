@@ -42,8 +42,8 @@ export function useRecruitmentCycles() {
   });
 
   const columns: TableColumnList = [
+    { label: "轮次名称", prop: "name", minWidth: 180, slot: "detailEntry" },
     { label: "年度", prop: "year", minWidth: 90 },
-    { label: "轮次名称", prop: "name", minWidth: 180 },
     { label: "状态", prop: "statusCode", minWidth: 100, slot: "statusCode" },
     {
       label: "容量",
