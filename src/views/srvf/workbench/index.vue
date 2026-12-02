@@ -3,6 +3,7 @@ import { bizErrorMessage } from "@/api/srvf-error";
 import { computed, ref, watch, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { dayjs } from "element-plus";
+import { useMediaQuery } from "@vueuse/core";
 import { PureTableBar } from "@/components/RePureTableBar";
 import { hasPerms } from "@/utils/auth";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
@@ -32,6 +33,7 @@ defineOptions({
 dayjs.locale("zh-cn", { weekStart: 1 });
 
 const router = useRouter();
+const narrowRegistrationQueue = useMediaQuery("(max-width: 640px)");
 const queues = computed(visibleApprovalQueues);
 // The layout keys each workbench instance by fullPath. Bind its queue to
 // that URL so the outgoing instance never reads (or focuses) the new queue.
@@ -246,6 +248,7 @@ const {
   keyword: regKeyword,
   statusOptions: regStatusOptions,
   columns: regColumns,
+  compactColumns: regCompactColumns,
   dataList: regDataList,
   pagination: regPagination,
   statusMeta: regStatusMeta,
@@ -386,8 +389,11 @@ onMounted(() => {
     <PendingPublishReviews v-if="activeQueue?.kind === 'publish'" />
     <PureTableBar
       v-else-if="activeQueue?.kind === 'registrations'"
+      :key="
+        narrowRegistrationQueue ? 'registration-compact' : 'registration-wide'
+      "
       title="报名审批"
-      :columns="regColumns"
+      :columns="narrowRegistrationQueue ? regCompactColumns : regColumns"
       @refresh="regOnSearch"
     >
       <template #buttons>
@@ -447,48 +453,80 @@ onMounted(() => {
               {{ regStatusMeta(row.statusCode).text }}
             </el-tag>
           </template>
-          <template #operation="{ row }">
+          <template #registrationActivity="{ row }">
             <el-button
-              v-if="regCanApprove && row.statusCode === 'pending'"
-              class="reset-margin"
+              class="registration-activity"
               link
-              type="success"
-              :size="size"
-              @click="regHandleApprove(row)"
-            >
-              审核通过
-            </el-button>
-            <el-button
-              v-if="regCanReject && row.statusCode === 'pending'"
-              class="reset-margin"
-              link
-              type="danger"
-              :size="size"
-              @click="regHandleReject(row)"
-            >
-              审核拒绝
-            </el-button>
-            <el-button
-              v-if="
-                regCanCancel &&
-                (row.statusCode === 'pending' || row.statusCode === 'pass')
-              "
-              class="reset-margin"
-              link
-              type="warning"
-              :size="size"
-              @click="regHandleCancel(row)"
-            >
-              代取消
-            </el-button>
-            <el-button
-              class="reset-margin"
-              link
+              type="primary"
               :size="size"
               @click="regGoCockpit(row)"
             >
-              活动详情
+              {{ row.activityTitle?.trim() || "活动详情" }}
             </el-button>
+            <div v-if="narrowRegistrationQueue" class="registration-summary">
+              <div>{{ row.memberDisplayName ?? row.memberNo ?? "队员" }}</div>
+              <div
+                v-if="
+                  row.memberNo &&
+                  row.memberNo !== row.memberDisplayName &&
+                  row.memberDisplayName
+                "
+              >
+                {{ row.memberNo }}
+              </div>
+              <div class="registration-meta">
+                <el-tag :type="regStatusMeta(row.statusCode).type" size="small">
+                  {{ regStatusMeta(row.statusCode).text }}
+                </el-tag>
+                <time v-if="row.registeredAt" :datetime="row.registeredAt">
+                  {{ dayjs(row.registeredAt).format("YYYY-MM-DD HH:mm") }}
+                </time>
+              </div>
+            </div>
+          </template>
+          <template #operation="{ row }">
+            <div class="registration-actions">
+              <el-button
+                v-if="regCanApprove && row.statusCode === 'pending'"
+                link
+                type="primary"
+                :size="size"
+                @click="regHandleApprove(row)"
+              >
+                审核通过
+              </el-button>
+              <el-dropdown
+                v-if="
+                  (regCanReject && row.statusCode === 'pending') ||
+                  (regCanCancel &&
+                    (row.statusCode === 'pending' || row.statusCode === 'pass'))
+                "
+                trigger="click"
+              >
+                <el-button link :size="size">更多</el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item
+                      v-if="regCanReject && row.statusCode === 'pending'"
+                      @click="regHandleReject(row)"
+                    >
+                      审核拒绝
+                    </el-dropdown-item>
+                    <el-dropdown-item
+                      v-if="
+                        regCanCancel &&
+                        (row.statusCode === 'pending' ||
+                          row.statusCode === 'pass')
+                      "
+                      :divided="regCanReject && row.statusCode === 'pending'"
+                      @click="regHandleCancel(row)"
+                    >
+                      代队员取消报名
+                    </el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
           </template>
         </pure-table>
       </template>
@@ -950,6 +988,38 @@ onMounted(() => {
   :deep(.el-button + .el-button) {
     margin-left: 0;
   }
+}
+
+.registration-activity {
+  max-width: 100%;
+  height: auto;
+  min-height: 24px;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.registration-summary {
+  display: grid;
+  gap: 3px;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.registration-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  color: var(--el-text-color-secondary);
+}
+
+.registration-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
 }
 
 .queue-feedback {
