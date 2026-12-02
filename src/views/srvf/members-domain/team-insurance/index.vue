@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted } from "vue";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
-import { useTeamInsurancePolicies } from "./utils/hook";
+import { coverageName, useTeamInsurancePolicies } from "./utils/hook";
 
 import AddFill from "~icons/ri/add-circle-line";
 import { SrvfListPage } from "@/srvf-kit";
@@ -17,6 +17,7 @@ const {
   canDelete,
   canAddMember,
   canRemoveMember,
+  canReadMember,
   loading,
   columns,
   dataList,
@@ -31,6 +32,7 @@ const {
   coveragePolicy,
   coverageList,
   coverageLoading,
+  coverageError,
   coveragePagination,
   coverageSearch,
   coverageSizeChange,
@@ -71,15 +73,12 @@ onMounted(() => {
           新建保单
         </el-button>
       </template>
-      <template #operation="{ row, size }">
-        <el-button
-          class="reset-margin"
-          link
-          :size="size"
-          @click="openCoverage(row)"
-        >
-          覆盖名单
+      <template #policyNumber="{ row, size }">
+        <el-button link type="primary" :size="size" @click="openCoverage(row)">
+          {{ row.policyNumber || "覆盖名单" }}
         </el-button>
+      </template>
+      <template #operation="{ row, size }">
         <el-button
           v-if="canUpdate"
           class="reset-margin"
@@ -110,37 +109,53 @@ onMounted(() => {
           ? `覆盖名单 · ${coveragePolicy.insurerName} ${coveragePolicy.policyNumber}`
           : '覆盖名单'
       "
-      size="56%"
+      size="min(100%, max(56vw, 38rem))"
       destroy-on-close
     >
       <div class="coverage-actions">
         <el-button
-          v-if="canAddMember"
+          v-if="canAddMember && !coverageError"
           type="primary"
+          :disabled="coverageLoading"
           :icon="useRenderIcon(AddFill)"
           @click="handleAddMember"
         >
           单加队员
         </el-button>
-        <el-button v-if="canAddMember" @click="handleAddAll">
-          全体在册一键加
-        </el-button>
         <el-button @click="coverageSearch">刷新</el-button>
       </div>
+      <el-alert v-if="coverageError" :closable="false" type="error" show-icon>
+        {{ coverageError }}
+      </el-alert>
       <el-table
+        v-else
         v-loading="coverageLoading"
         :data="coverageList"
         border
         size="small"
         row-key="id"
       >
-        <el-table-column label="队员编号" prop="memberNo" min-width="140" />
-        <el-table-column
-          label="姓名"
-          prop="memberDisplayName"
-          min-width="140"
-        />
-        <el-table-column label="加入时间" min-width="160">
+        <el-table-column label="队员编号" min-width="115">
+          <template #default="{ row }">
+            <router-link
+              v-if="row.memberNo?.trim() && row.memberId && canReadMember"
+              class="member-number"
+              :to="{ name: 'SrvfMemberCockpit', params: { id: row.memberId } }"
+              @click="coverageVisible = false"
+            >
+              {{ row.memberNo }}
+            </router-link>
+            <span v-else>{{
+              row.memberNo?.trim() ? row.memberNo : "编号不可用"
+            }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="姓名" min-width="115">
+          <template #default="{ row }">
+            {{ coverageName(row) || "姓名不可用" }}
+          </template>
+        </el-table-column>
+        <el-table-column label="加入时间" min-width="105">
           <template #default="{ row }">
             {{ row.createdAt ? row.createdAt.slice(0, 10) : "—" }}
           </template>
@@ -149,7 +164,7 @@ onMounted(() => {
           v-if="canRemoveMember"
           label="操作"
           fixed="right"
-          width="100"
+          width="68"
         >
           <template #default="{ row }">
             <el-button
@@ -164,6 +179,7 @@ onMounted(() => {
         </el-table-column>
       </el-table>
       <el-pagination
+        v-if="!coverageError"
         class="coverage-pager"
         background
         layout="prev, pager, next"
@@ -173,6 +189,17 @@ onMounted(() => {
         @size-change="coverageSizeChange"
         @current-change="coverageCurrentChange"
       />
+      <section v-if="canAddMember && !coverageError" class="bulk-actions">
+        <h3>批量加入</h3>
+        <el-button
+          plain
+          type="warning"
+          :disabled="coverageLoading"
+          @click="handleAddAll"
+        >
+          全体在册一键加
+        </el-button>
+      </section>
     </el-drawer>
   </div>
 </template>
@@ -187,5 +214,21 @@ onMounted(() => {
 .coverage-pager {
   justify-content: flex-end;
   margin-top: 12px;
+}
+
+.member-number {
+  color: var(--el-color-primary);
+  text-decoration: underline;
+}
+
+.bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 12px;
+  margin-top: 16px;
+  border-top: 1px solid var(--el-border-color);
 }
 </style>
