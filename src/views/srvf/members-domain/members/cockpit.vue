@@ -122,6 +122,27 @@ const activeTab = ref<CockpitTab>(
     ? (queryTab as CockpitTab)
     : "overview"
 );
+const { membershipListSource, selectedMembershipId } =
+  router.options.history.state;
+
+function returnFromCockpit() {
+  if (membershipListSource !== true) {
+    return router.push("/srvf/members-domain/members");
+  }
+  const previousRoute = router.options.history.state.back;
+  if (
+    typeof previousRoute === "string" &&
+    router.resolve(previousRoute).name === "SrvfMemberships"
+  ) {
+    router.back();
+    return;
+  }
+  return router.push({ name: "SrvfMemberships" });
+}
+
+function membershipRowClass({ row }: { row: { id: string } }) {
+  return row.id === selectedMembershipId ? "selected-membership-row" : "";
+}
 
 /* ----------------------------- 头部：队员基本信息 ----------------------------- */
 const detail = ref<MemberItem | null>(null);
@@ -749,9 +770,9 @@ onMounted(() => {
       :loading="detailLoading"
       :found="!!detail"
       not-found-text="未找到该队员或无权查看"
-      back-text="返回队员列表"
+      :back-text="membershipListSource ? '返回归属总表' : '返回队员列表'"
       wrap
-      @back="router.push('/srvf/members-domain/members')"
+      @back="returnFromCockpit"
     >
       <template #title>
         <span class="cockpit-header__name">{{
@@ -935,6 +956,7 @@ onMounted(() => {
                   :size="size"
                   :data="msDataList"
                   :columns="dynamicColumns"
+                  :row-class-name="membershipRowClass"
                   :header-cell-style="{
                     background: 'var(--el-fill-color-light)',
                     color: 'var(--el-text-color-primary)'
@@ -1787,6 +1809,10 @@ onMounted(() => {
 </template>
 
 <style scoped lang="scss">
+:deep(.selected-membership-row) {
+  --el-table-tr-bg-color: var(--el-color-primary-light-9);
+}
+
 .main {
   margin: 24px 24px 0 !important;
 }

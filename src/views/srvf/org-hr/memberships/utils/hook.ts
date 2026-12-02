@@ -1,6 +1,6 @@
 import dayjs from "dayjs";
 import { ref } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { hasPerms } from "@/utils/auth";
 import { useSrvfList } from "@/srvf-kit";
 import {
@@ -11,7 +11,6 @@ import {
   type MembershipItem,
   type MembershipListQuery
 } from "@/api/srvf-membership";
-import { formatMembershipMember } from "@/views/srvf/org-hr/memberships/utils/member-label";
 
 /**
  * 会籍总表（跨队员跨组织横扫,F4「D组」,只读）。
@@ -21,12 +20,34 @@ import { formatMembershipMember } from "@/views/srvf/org-hr/memberships/utils/me
  * orgId 精确过滤场景在组织架构页「成员」面板承载）。
  */
 export function useMembershipList() {
+  const route = useRoute();
   const router = useRouter();
   const canRead = hasPerms("membership.list.record");
+  const canReadMember = hasPerms("member.read.record");
 
-  const statusFilter = ref<string>("ACTIVE");
-  const typeFilter = ref<string>("");
-  const keyword = ref<string>("");
+  const historyState = router.options.history.state.membershipListState;
+  const saved =
+    historyState &&
+    typeof historyState === "object" &&
+    !Array.isArray(historyState)
+      ? historyState
+      : {};
+  const initialStatus = saved.status;
+  const initialType = saved.membershipType;
+  const statusFilter = ref(
+    typeof initialStatus === "string" &&
+      (initialStatus === "" ||
+        Object.hasOwn(MEMBERSHIP_STATUS_LABEL, initialStatus))
+      ? initialStatus
+      : "ACTIVE"
+  );
+  const typeFilter = ref(
+    typeof initialType === "string" &&
+      Object.hasOwn(MEMBERSHIP_TYPE_LABEL, initialType)
+      ? initialType
+      : ""
+  );
+  const keyword = ref(typeof saved.keyword === "string" ? saved.keyword : "");
 
   const {
     dataList,
@@ -48,6 +69,15 @@ export function useMembershipList() {
     canRead
   });
 
+  const initialPage = Number(saved.page);
+  if (Number.isSafeInteger(initialPage) && initialPage > 0) {
+    pagination.currentPage = initialPage;
+  }
+  const initialSize = Number(saved.pageSize);
+  if (Number.isInteger(initialSize) && initialSize > 0 && initialSize <= 100) {
+    pagination.pageSize = initialSize;
+  }
+
   const statusOptions = [
     { value: "", label: "全部（含历史）" },
     ...Object.keys(MEMBERSHIP_STATUS_LABEL).map(code => ({
@@ -68,12 +98,14 @@ export function useMembershipList() {
       label: "队员",
       prop: "member",
       minWidth: 160,
-      formatter: formatMembershipMember
+      align: "left",
+      slot: "member"
     },
     {
       label: "组织",
       prop: "organization",
       minWidth: 180,
+      align: "left",
       formatter: ({ organization, organizationId }) =>
         organization?.name ?? organizationId
     },
@@ -87,14 +119,16 @@ export function useMembershipList() {
     {
       label: "起始",
       prop: "startedAt",
-      minWidth: 110,
+      width: 112,
+      align: "left",
       formatter: ({ startedAt }) =>
         startedAt ? dayjs(startedAt).format("YYYY-MM-DD") : "—"
     },
     {
       label: "结束",
       prop: "endedAt",
-      minWidth: 110,
+      width: 112,
+      align: "left",
       formatter: ({ endedAt }) =>
         endedAt ? dayjs(endedAt).format("YYYY-MM-DD") : "—"
     },
@@ -102,9 +136,10 @@ export function useMembershipList() {
       label: "原因",
       prop: "reason",
       minWidth: 150,
+      align: "left",
+      showOverflowTooltip: true,
       formatter: ({ reason }) => reason ?? "—"
-    },
-    { label: "操作", fixed: "right" as const, width: 120, slot: "operation" }
+    }
   ];
 
   function typeLabel(code: string) {
@@ -117,9 +152,27 @@ export function useMembershipList() {
     };
   }
 
-  /** 跳队员档案（跨轴横扫 → 沿队员轴下钻） */
-  function goMember(row: MembershipItem) {
-    router.push(`/srvf/members-domain/members/${row.memberId}`);
+  async function goMember(row: MembershipItem) {
+    if (!canReadMember) return;
+    await router.replace({
+      force: true,
+      state: {
+        membershipListState: {
+          keyword: keyword.value,
+          status: statusFilter.value,
+          membershipType: typeFilter.value,
+          page: pagination.currentPage,
+          pageSize: pagination.pageSize
+        }
+      }
+    });
+    if (route.name !== "SrvfMemberships") return;
+    await router.push({
+      name: "SrvfMemberCockpit",
+      params: { id: row.memberId },
+      query: { tab: "memberships" },
+      state: { membershipListSource: true, selectedMembershipId: row.id }
+    });
   }
   /** 跳归属体检页 */
   function goConflicts() {
@@ -128,6 +181,7 @@ export function useMembershipList() {
 
   return {
     canRead,
+    canReadMember,
     loading,
     statusFilter,
     statusOptions,

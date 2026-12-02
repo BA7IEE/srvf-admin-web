@@ -6,6 +6,7 @@ import {
   MEMBERSHIP_STATUS_TAG
 } from "@/api/srvf-labels";
 import { useMembershipList } from "./utils/hook";
+import { formatMembershipMember } from "./utils/member-label";
 
 defineOptions({
   name: "SrvfMemberships"
@@ -13,6 +14,7 @@ defineOptions({
 
 const {
   canRead,
+  canReadMember,
   loading,
   statusFilter,
   statusOptions,
@@ -39,8 +41,7 @@ onMounted(() => {
 <template>
   <SrvfListPage
     :can-read="canRead"
-    title="归属总表（跨队员跨组织）"
-    intro="跨队员查看全部部门归属记录；给某位队员调整归属，请在其档案的「组织归属」页操作。"
+    title="归属总表"
     :columns="columns"
     :loading="loading"
     :data-list="dataList"
@@ -55,11 +56,14 @@ onMounted(() => {
       <el-input
         v-model="keyword"
         class="w-48! mr-2!"
-        placeholder="搜队员/组织（回车）"
+        placeholder="搜索队员或组织"
         clearable
         @keyup.enter="onFilterChange"
         @clear="onFilterChange"
       />
+      <el-button class="mr-2!" type="primary" @click="onFilterChange">
+        查询
+      </el-button>
       <el-select
         v-model="typeFilter"
         class="w-32! mr-2!"
@@ -90,6 +94,17 @@ onMounted(() => {
         检查部门归属冲突
       </el-button>
     </template>
+    <template #member="{ row }">
+      <el-button
+        v-if="canReadMember"
+        type="primary"
+        link
+        @click="goMember(row)"
+      >
+        {{ formatMembershipMember(row) }}
+      </el-button>
+      <span v-else>{{ formatMembershipMember(row) }}</span>
+    </template>
     <template #membershipType="{ row }">
       <el-tag :type="row.membershipType === 'PRIMARY' ? 'primary' : 'info'">
         {{ typeLabel(row.membershipType) }}
@@ -101,11 +116,6 @@ onMounted(() => {
         :label-dict="MEMBERSHIP_STATUS_LABEL"
         :tag-dict="MEMBERSHIP_STATUS_TAG"
       />
-    </template>
-    <template #operation="{ row, size }">
-      <el-button class="reset-margin" link :size="size" @click="goMember(row)">
-        队员档案
-      </el-button>
     </template>
   </SrvfListPage>
 </template>
