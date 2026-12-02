@@ -1,6 +1,7 @@
 import { bizErrorMessage } from "@/api/srvf-error";
 import { h, ref } from "vue";
 import { useRouter } from "vue-router";
+import { openRecruitmentCycle, recruitmentSourceAt } from "./navigation";
 import dayjs from "dayjs";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
@@ -40,6 +41,12 @@ export function useRecruitmentCycles() {
     errorMessage: "加载招新轮次失败",
     canRead
   });
+
+  const source = recruitmentSourceAt(router);
+  if (source?.kind === "list") {
+    pagination.currentPage = source.page;
+    pagination.pageSize = source.pageSize;
+  }
 
   const columns: TableColumnList = [
     { label: "轮次名称", prop: "name", minWidth: 180, slot: "detailEntry" },
@@ -163,7 +170,12 @@ export function useRecruitmentCycles() {
       params: { id: row.id },
       meta: { title: `招新 · ${row.name}` }
     });
-    router.push(`/srvf/recruitment-domain/cycles/${row.id}`);
+    openRecruitmentCycle(router, {
+      kind: "list",
+      cycleId: row.id,
+      page: pagination.currentPage ?? 1,
+      pageSize: pagination.pageSize ?? 10
+    });
   }
 
   return {
