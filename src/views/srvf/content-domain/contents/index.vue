@@ -44,7 +44,7 @@ onMounted(() => {
   <SrvfListPage
     :can-read="canRead"
     title="内容发布"
-    intro="面向队内或公众的图文内容：先保存为草稿，点「发布」上线，可随时撤回或归档。"
+    intro="管理面向队员或公众的内容。"
     :columns="columns"
     :loading="loading"
     :data-list="dataList"
@@ -78,7 +78,7 @@ onMounted(() => {
         @keyup.enter="onFilterChange"
         @clear="onFilterChange"
       />
-      <el-button type="primary" @click="onFilterChange">搜索</el-button>
+      <el-button @click="onFilterChange">搜索</el-button>
       <el-button
         v-if="canCreate"
         type="primary"
@@ -106,54 +106,59 @@ onMounted(() => {
         编辑
       </el-button>
       <el-button
-        v-if="canUpdate"
+        v-else-if="canPublish && row.statusCode === 'draft'"
         class="reset-margin"
         link
-        :size="size"
-        @click="openMedia(row)"
-      >
-        封面/附件
-      </el-button>
-      <el-button
-        v-if="canPublish && row.statusCode === 'draft'"
-        class="reset-margin"
-        link
-        type="success"
+        type="primary"
         :size="size"
         @click="runStateAction(row, 'publish')"
       >
         发布
       </el-button>
-      <el-button
-        v-if="canPublish && row.statusCode === 'published'"
-        class="reset-margin"
-        link
-        type="warning"
-        :size="size"
-        @click="runStateAction(row, 'unpublish')"
+      <el-dropdown
+        v-if="
+          canUpdate ||
+          canDelete ||
+          (canPublish && row.statusCode === 'published')
+        "
+        trigger="click"
+        class="ml-2"
       >
-        撤回
-      </el-button>
-      <el-button
-        v-if="canPublish && row.statusCode === 'published'"
-        class="reset-margin"
-        link
-        type="info"
-        :size="size"
-        @click="runStateAction(row, 'archive')"
-      >
-        归档
-      </el-button>
-      <el-button
-        v-if="canDelete"
-        class="reset-margin"
-        link
-        type="danger"
-        :size="size"
-        @click="handleDelete(row)"
-      >
-        删除
-      </el-button>
+        <el-button link :size="size" :aria-label="`更多操作：${row.title}`">
+          更多
+        </el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item v-if="canUpdate" @click="openMedia(row)">
+              封面和附件
+            </el-dropdown-item>
+            <el-dropdown-item
+              v-if="canUpdate && canPublish && row.statusCode === 'draft'"
+              @click="runStateAction(row, 'publish')"
+            >
+              发布
+            </el-dropdown-item>
+            <template v-if="canPublish && row.statusCode === 'published'">
+              <el-dropdown-item @click="runStateAction(row, 'unpublish')">
+                撤回
+              </el-dropdown-item>
+              <el-dropdown-item @click="runStateAction(row, 'archive')">
+                归档
+              </el-dropdown-item>
+            </template>
+            <el-dropdown-item
+              v-if="canDelete"
+              :divided="
+                canUpdate || (canPublish && row.statusCode === 'published')
+              "
+              class="text-danger"
+              @click="handleDelete(row)"
+            >
+              删除
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
     </template>
   </SrvfListPage>
 </template>
