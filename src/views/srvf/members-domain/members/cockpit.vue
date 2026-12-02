@@ -6,6 +6,7 @@ import { useRoute, useRouter } from "vue-router";
 import dayjs from "dayjs";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
+import { useMediaQuery } from "@vueuse/core";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
@@ -64,6 +65,7 @@ defineOptions({
 const route = useRoute();
 const router = useRouter();
 const memberId = route.params.id as string;
+const narrow = useMediaQuery("(max-width: 640px)");
 
 /** 共享字典：队员等级 member_grade code → 中文（证书 tab 的 cert_status 由 useCertificates 预热同一 store） */
 const dict = useSrvfDictStoreHook();
@@ -76,6 +78,7 @@ dict.ensureTypes(["member_grade"]);
  * 故必须显式给一个真实存在的 tab 名才能稳定落屏。
  */
 type CockpitTab =
+  | "overview"
   | "certificates"
   | "insurances"
   | "emergency-contacts"
@@ -88,18 +91,25 @@ type CockpitTab =
   | "attendance-records"
   | "contribution";
 
-const COCKPIT_TABS: CockpitTab[] = [
-  "certificates",
-  "insurances",
-  "emergency-contacts",
-  "memberships",
-  "position-assignments",
-  "supervision-scope",
-  "profile",
-  "account",
-  "registrations-history",
-  "attendance-records",
-  "contribution"
+type CockpitGroup = { label: string; tabs: CockpitTab[] };
+
+const cockpitGroups: CockpitGroup[] = [
+  { label: "队员资料", tabs: ["overview", "profile", "emergency-contacts"] },
+  {
+    label: "组织与任职",
+    tabs: ["memberships", "position-assignments", "supervision-scope"]
+  },
+  {
+    label: "活动与资质",
+    tabs: [
+      "registrations-history",
+      "attendance-records",
+      "contribution",
+      "certificates",
+      "insurances"
+    ]
+  },
+  { label: "账号", tabs: ["account"] }
 ];
 
 /**
@@ -108,9 +118,9 @@ const COCKPIT_TABS: CockpitTab[] = [
  */
 const queryTab = route.query.tab as string | undefined;
 const activeTab = ref<CockpitTab>(
-  COCKPIT_TABS.includes(queryTab as CockpitTab)
+  cockpitGroups.some(group => group.tabs.includes(queryTab as CockpitTab))
     ? (queryTab as CockpitTab)
-    : "profile"
+    : "overview"
 );
 
 /* ----------------------------- 头部：队员基本信息 ----------------------------- */
@@ -175,6 +185,23 @@ const canManageAccountInCurrentState = computed(
 );
 
 const accountFormRef = ref();
+
+async function copyAccountId() {
+  const accountId = detail.value?.userId;
+  if (!accountId) return;
+  try {
+    await navigator.clipboard.writeText(accountId);
+    message("已复制账号标识", { type: "success" });
+  } catch {
+    message("无法复制账号标识，请检查浏览器剪贴板权限", { type: "warning" });
+  }
+}
+
+function handleAccountCommand(command: "toggle" | "reopen" | "unbind") {
+  if (command === "toggle") handleToggleAccountStatus();
+  if (command === "reopen") handleReopenAccount();
+  if (command === "unbind") handleUnbindAccount();
+}
 
 /** 开通账号 / 退号重开共用的手机号输入弹窗（11 位手机号校验规则、错误文案统一在此维护） */
 function promptForPhone(title: string, tip: string): Promise<string | null> {
@@ -243,9 +270,9 @@ function openBindAccountDialog() {
 /** 解绑账号（只断链，账号回落悬空 ACTIVE，不顺手停用/删除） */
 function handleUnbindAccount() {
   ElMessageBox.confirm(
-    "解绑后该账号将不再关联任何队员（账号本身不会停用或删除），确定解绑吗？",
+    `解绑后，账号将解除与「${formatVisibleMember(detail.value)}」的关联，账号仍保留原状态。`,
     "解绑账号",
-    { confirmButtonText: "确定", cancelButtonText: "取消", type: "warning" }
+    { confirmButtonText: "确认解绑", cancelButtonText: "取消", type: "warning" }
   )
     .then(async () => {
       try {
@@ -263,7 +290,7 @@ function handleUnbindAccount() {
 async function handleReopenAccount() {
   const phone = await promptForPhone(
     "作废旧账号并重新开通",
-    "旧账号将被作废，请输入新手机号重新开通（须与原手机号不同）："
+    `「${formatVisibleMember(detail.value)}」的旧账号将作废。请输入用于重新开通的新手机号（须与原手机号不同）。`
   );
   if (!phone) return;
   try {
@@ -280,11 +307,17 @@ function handleToggleAccountStatus() {
   if (!detail.value) return;
   const next = detail.value.accountStatus === "ACTIVE" ? "DISABLED" : "ACTIVE";
   const action = next === "ACTIVE" ? "启用" : "停用";
-  ElMessageBox.confirm(`确定要${action}该队员的登录账号吗？`, "系统提示", {
-    confirmButtonText: "确定",
-    cancelButtonText: "取消",
-    type: "warning"
-  })
+  const member = formatVisibleMember(detail.value);
+  const effect = next === "ACTIVE" ? "可以重新登录" : "将无法登录";
+  ElMessageBox.confirm(
+    `确认${action}「${member}」的账号？${action}后，该队员${effect}。`,
+    `${action}账号`,
+    {
+      confirmButtonText: `确认${action}`,
+      cancelButtonText: "取消",
+      type: "warning"
+    }
+  )
     .then(async () => {
       try {
         await updateMemberAccountStatus(memberId, next);
@@ -619,6 +652,63 @@ const {
   onSearch: contribOnSearch
 } = useMemberContribution(memberId);
 
+const tabAccess: Record<CockpitTab, boolean> = {
+  overview: true,
+  profile: profileCanRead,
+  "emergency-contacts": ecCanRead,
+  memberships: msCanRead,
+  "position-assignments": paCanRead,
+  "supervision-scope": ssCanRead,
+  "registrations-history": regCanRead,
+  "attendance-records": arecCanRead,
+  contribution: contribCanRead,
+  certificates: certCanRead,
+  insurances: insCanRead,
+  account: true
+};
+const visibleGroups = computed(() =>
+  cockpitGroups.filter(group =>
+    group.tabs.some(tab => tabAccess[tab] || tab === activeTab.value)
+  )
+);
+const activeGroup = computed(() =>
+  cockpitGroups.find(group => group.tabs.includes(activeTab.value))
+);
+const visibleTabs = computed(
+  () =>
+    activeGroup.value?.tabs.filter(
+      tab => tabAccess[tab] || tab === activeTab.value
+    ) ?? []
+);
+
+function openGroup(group: CockpitGroup) {
+  const tab = group.tabs.find(item => tabAccess[item]);
+  if (tab && group !== activeGroup.value) activeTab.value = tab;
+}
+
+function editProfile() {
+  if (profileData.value) {
+    profileOpenDialog("编辑", profileData.value);
+  } else {
+    profileOpenDialog("新建");
+  }
+}
+
+function handleMemberCommand(command: "grant" | "offboard") {
+  if (command === "grant") grantWizardVisible.value = true;
+  if (command === "offboard") handleOffboard();
+}
+
+const canSeeMemberActions = computed(
+  () => canOpenGrantWizard || (canOffboard && detail.value?.status === "ACTIVE")
+);
+const canChangeLinkedAccount = computed(
+  () =>
+    canUpdateAccountStatus ||
+    canBindAccount ||
+    (canGrantAccount && detail.value?.status === "ACTIVE")
+);
+
 /** 头部概览：主属部门 / 在任职务（复用组织归属、任职两 tab 已加载的数据与标签解析,零额外请求） */
 const primaryOrgName = computed(() => {
   const hit = msDataList.value.find(
@@ -660,6 +750,7 @@ onMounted(() => {
       :found="!!detail"
       not-found-text="未找到该队员或无权查看"
       back-text="返回队员列表"
+      wrap
       @back="router.push('/srvf/members-domain/members')"
     >
       <template #title>
@@ -682,52 +773,90 @@ onMounted(() => {
       </template>
       <template #actions>
         <el-button
-          v-if="canOpenGrantWizard"
+          v-if="
+            profileCanRead &&
+            !profileLoading &&
+            (profileData ? profileCanUpdate : profileCanCreate)
+          "
           type="primary"
-          plain
-          @click="grantWizardVisible = true"
+          @click="editProfile"
         >
-          授权
+          {{ profileData ? "编辑档案" : "完善档案" }}
         </el-button>
-        <!-- 危险区:一键离队(单独码门);预检与后果清单都在弹窗里 -->
-        <el-button
-          v-if="canOffboard && detail.status === 'ACTIVE'"
-          type="danger"
-          plain
-          :loading="offboarding"
-          @click="handleOffboard"
+        <el-dropdown
+          v-if="canSeeMemberActions"
+          trigger="click"
+          @command="handleMemberCommand"
         >
-          一键离队
-        </el-button>
-      </template>
-      <template #overview>
-        <el-descriptions :column="3" border class="mt-3">
-          <el-descriptions-item label="队员编号">
-            {{ detail.memberNo }}
-          </el-descriptions-item>
-          <el-descriptions-item label="等级">
-            {{ dict.label("member_grade", detail.gradeCode) }}
-          </el-descriptions-item>
-          <el-descriptions-item label="创建时间">
-            {{
-              detail.createdAt
-                ? dayjs(detail.createdAt).format("YYYY-MM-DD HH:mm")
-                : "—"
-            }}
-          </el-descriptions-item>
-          <el-descriptions-item label="主属部门">
-            {{ primaryOrgName || "—" }}
-          </el-descriptions-item>
-          <el-descriptions-item label="在任职务" :span="2">
-            {{ activePositionsText || "—" }}
-          </el-descriptions-item>
-        </el-descriptions>
+          <el-button :loading="offboarding">更多操作</el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-if="canOpenGrantWizard" command="grant">
+                授权
+              </el-dropdown-item>
+              <el-dropdown-item
+                v-if="canOffboard && detail.status === 'ACTIVE'"
+                :divided="canOpenGrantWizard"
+                command="offboard"
+              >
+                办理离队
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
       </template>
 
-      <!-- Tab：证书（复用证书 list hook，无需再选队员） -->
-      <el-tabs v-model="activeTab" class="cockpit-tabs">
+      <nav aria-label="队员档案分类" class="cockpit-groups">
+        <el-button
+          v-for="group in visibleGroups"
+          :key="group.label"
+          :type="group === activeGroup ? 'primary' : 'default'"
+          :aria-pressed="group === activeGroup"
+          text
+          :bg="group === activeGroup"
+          @click="openGroup(group)"
+        >
+          {{ group.label }}
+        </el-button>
+      </nav>
+      <el-tabs
+        v-model="activeTab"
+        class="cockpit-tabs"
+        :class="{ 'cockpit-tabs--single': visibleTabs.length === 1 }"
+      >
+        <el-tab-pane
+          v-if="visibleTabs.includes('overview')"
+          label="概览"
+          name="overview"
+        >
+          <el-descriptions :column="narrow ? 2 : 3" border class="mt-3">
+            <el-descriptions-item label="队员编号">
+              {{ detail.memberNo }}
+            </el-descriptions-item>
+            <el-descriptions-item label="等级">
+              {{ dict.label("member_grade", detail.gradeCode) }}
+            </el-descriptions-item>
+            <el-descriptions-item label="创建时间">
+              {{
+                detail.createdAt
+                  ? dayjs(detail.createdAt).format("YYYY-MM-DD HH:mm")
+                  : "—"
+              }}
+            </el-descriptions-item>
+            <el-descriptions-item label="主属部门">
+              {{ primaryOrgName || "—" }}
+            </el-descriptions-item>
+            <el-descriptions-item label="在任职务" :span="2">
+              {{ activePositionsText || "—" }}
+            </el-descriptions-item>
+          </el-descriptions>
+        </el-tab-pane>
         <!-- Tab：档案（1:1 扩展档案，读 + 新建/编辑；字典字段已翻中文；无档案 → 空态 + 新建） -->
-        <el-tab-pane label="档案" name="profile">
+        <el-tab-pane
+          v-if="visibleTabs.includes('profile')"
+          label="档案"
+          name="profile"
+        >
           <template v-if="profileCanRead">
             <el-card v-loading="profileLoading" shadow="never">
               <template v-if="profileData">
@@ -774,7 +903,11 @@ onMounted(() => {
         </el-tab-pane>
 
         <!-- Tab：组织归属（memberships 多归属;组织名经 resolveLabels 解析；新增/编辑/结束/迁移写操作） -->
-        <el-tab-pane label="组织归属" name="memberships">
+        <el-tab-pane
+          v-if="visibleTabs.includes('memberships')"
+          label="组织归属"
+          name="memberships"
+        >
           <template v-if="msCanRead">
             <PureTableBar
               title="组织归属（多归属）"
@@ -870,7 +1003,11 @@ onMounted(() => {
         </el-tab-pane>
 
         <!-- Tab：任职（队员轴,只读全历史;任命/撤销在组织架构页「在任职务」面板） -->
-        <el-tab-pane label="任职" name="position-assignments">
+        <el-tab-pane
+          v-if="visibleTabs.includes('position-assignments')"
+          label="任职"
+          name="position-assignments"
+        >
           <template v-if="paCanRead">
             <PureTableBar
               title="任职历史（ACTIVE/ENDED/REVOKED 全量）"
@@ -923,7 +1060,11 @@ onMounted(() => {
         </el-tab-pane>
 
         <!-- Tab：分管范围（该队员若是分管人,只读;新建/撤销在分管总表页） -->
-        <el-tab-pane label="分管范围" name="supervision-scope">
+        <el-tab-pane
+          v-if="visibleTabs.includes('supervision-scope')"
+          label="分管范围"
+          name="supervision-scope"
+        >
           <template v-if="ssCanRead">
             <PureTableBar
               title="分管范围（若无记录,说明该队员当前无分管职责）"
@@ -975,7 +1116,11 @@ onMounted(() => {
           />
         </el-tab-pane>
 
-        <el-tab-pane label="证书" name="certificates">
+        <el-tab-pane
+          v-if="visibleTabs.includes('certificates')"
+          label="证书"
+          name="certificates"
+        >
           <template v-if="certCanRead">
             <el-card shadow="never" class="mb-4">
               <template #header>资质核验</template>
@@ -1123,7 +1268,11 @@ onMounted(() => {
         </el-tab-pane>
 
         <!-- Tab：保险（主源=统一概览：自购可审 + 队内覆盖只读投影） -->
-        <el-tab-pane label="保险" name="insurances">
+        <el-tab-pane
+          v-if="visibleTabs.includes('insurances')"
+          label="保险"
+          name="insurances"
+        >
           <template v-if="insCanRead">
             <el-card v-loading="insLoading" shadow="never" class="mb-4">
               <template #header>
@@ -1281,7 +1430,11 @@ onMounted(() => {
         </el-tab-pane>
 
         <!-- Tab：紧急联系人（CRUD，复用 list hook，无需再选队员） -->
-        <el-tab-pane label="紧急联系人" name="emergency-contacts">
+        <el-tab-pane
+          v-if="visibleTabs.includes('emergency-contacts')"
+          label="紧急联系人"
+          name="emergency-contacts"
+        >
           <template v-if="ecCanRead">
             <PureTableBar
               title="紧急联系人"
@@ -1349,7 +1502,11 @@ onMounted(() => {
         </el-tab-pane>
 
         <!-- Tab：活动履历（队员跨活动报名,只读;状态可过滤） -->
-        <el-tab-pane label="活动履历" name="registrations-history">
+        <el-tab-pane
+          v-if="visibleTabs.includes('registrations-history')"
+          label="活动履历"
+          name="registrations-history"
+        >
           <template v-if="regCanRead">
             <PureTableBar
               title="活动履历"
@@ -1408,7 +1565,11 @@ onMounted(() => {
         </el-tab-pane>
 
         <!-- Tab：考勤记录（仅 approved sheet 内已生效 records,只读） -->
-        <el-tab-pane label="考勤记录" name="attendance-records">
+        <el-tab-pane
+          v-if="visibleTabs.includes('attendance-records')"
+          label="考勤记录"
+          name="attendance-records"
+        >
           <template v-if="arecCanRead">
             <PureTableBar
               title="考勤记录（仅已生效）"
@@ -1446,7 +1607,11 @@ onMounted(() => {
         </el-tab-pane>
 
         <!-- Tab：贡献值（生涯累计 capped 总分,后端实时算,直接展示别再加） -->
-        <el-tab-pane label="贡献值" name="contribution">
+        <el-tab-pane
+          v-if="visibleTabs.includes('contribution')"
+          label="贡献值"
+          name="contribution"
+        >
           <template v-if="contribCanRead">
             <el-card v-loading="contribLoading" shadow="never">
               <template #header>参与汇总</template>
@@ -1503,7 +1668,11 @@ onMounted(() => {
         </el-tab-pane>
 
         <!-- Tab：账号（队员账号闭环；字段随头部详情一并到手，开号/绑定归 ops-admin，启停复用用户管理码） -->
-        <el-tab-pane label="账号" name="account">
+        <el-tab-pane
+          v-if="visibleTabs.includes('account')"
+          label="账号"
+          name="account"
+        >
           <el-card v-loading="detailLoading" shadow="never">
             <template v-if="detail">
               <el-descriptions :column="1" border>
@@ -1522,7 +1691,9 @@ onMounted(() => {
                     }}
                   </el-tag>
                   <span v-if="detail.userId" class="account-id-caption">
-                    账号 ID：{{ detail.userId }}
+                    <el-button link type="primary" @click="copyAccountId">
+                      复制账号标识
+                    </el-button>
                   </span>
                 </el-descriptions-item>
                 <el-descriptions-item
@@ -1552,42 +1723,50 @@ onMounted(() => {
                 </template>
                 <template v-else>
                   <el-button
-                    v-if="canUpdateAccountStatus"
-                    :type="
-                      detail.accountStatus === 'ACTIVE' ? 'warning' : 'success'
-                    "
-                    @click="handleToggleAccountStatus"
-                  >
-                    {{
-                      detail.accountStatus === "ACTIVE"
-                        ? "停用账号"
-                        : "启用账号"
-                    }}
-                  </el-button>
-                  <el-button
-                    v-if="canGrantAccount && detail.status === 'ACTIVE'"
-                    @click="handleReopenAccount"
-                  >
-                    作废并重新开通
-                  </el-button>
-                  <el-button
-                    v-if="canBindAccount"
-                    type="danger"
-                    @click="handleUnbindAccount"
-                  >
-                    解绑账号
-                  </el-button>
-                  <el-button
                     v-if="canViewAccountAuthz"
-                    link
+                    type="primary"
+                    plain
                     @click="goAccountAuthz"
                   >
                     查看授权
                   </el-button>
+                  <el-dropdown
+                    v-if="canChangeLinkedAccount"
+                    trigger="click"
+                    @command="handleAccountCommand"
+                  >
+                    <el-button>账号操作</el-button>
+                    <template #dropdown>
+                      <el-dropdown-menu>
+                        <el-dropdown-item
+                          v-if="canUpdateAccountStatus"
+                          command="toggle"
+                        >
+                          {{
+                            detail.accountStatus === "ACTIVE"
+                              ? "停用账号"
+                              : "启用账号"
+                          }}
+                        </el-dropdown-item>
+                        <el-dropdown-item
+                          v-if="canGrantAccount && detail.status === 'ACTIVE'"
+                          command="reopen"
+                        >
+                          作废并重新开通
+                        </el-dropdown-item>
+                        <el-dropdown-item
+                          v-if="canBindAccount"
+                          command="unbind"
+                        >
+                          解绑账号
+                        </el-dropdown-item>
+                      </el-dropdown-menu>
+                    </template>
+                  </el-dropdown>
                 </template>
               </div>
               <p v-if="!canManageAccountInCurrentState" class="account-hint">
-                账号操作需要账号管理权限（开号/绑定归系统管理员），如需操作请联系拥有相应权限的管理员。
+                如需办理账号变更，请联系账号管理员。
               </p>
             </template>
             <el-empty
@@ -1629,14 +1808,39 @@ onMounted(() => {
   font-weight: 600;
 }
 
+@media (width <= 640px) {
+  :deep(.cockpit-header__title) {
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+}
+
 .profile-pane__actions {
   display: flex;
   justify-content: flex-end;
   margin-bottom: 16px;
 }
 
+.cockpit-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+
+  .el-button + .el-button {
+    margin-left: 0;
+  }
+}
+
+.cockpit-tabs--single :deep(.el-tabs__header) {
+  display: none;
+}
+
 .account-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   margin-top: 16px;
 }
