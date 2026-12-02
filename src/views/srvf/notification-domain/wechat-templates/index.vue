@@ -2,7 +2,7 @@
 import { onMounted } from "vue";
 import { PureTableBar } from "@/components/RePureTableBar";
 import { useWechatTemplates } from "./utils/hook";
-import { SrvfPageIntro, SrvfPermEmpty } from "@/srvf-kit";
+import { SrvfPermEmpty } from "@/srvf-kit";
 
 defineOptions({
   name: "SrvfNotificationWechatTemplates"
@@ -18,29 +18,15 @@ onMounted(() => {
 
 <template>
   <div class="main">
-    <SrvfPageIntro
-      class="mb-2"
-      title="配置各类通知对应的微信模板，启用后发布通知时会向已订阅微信的队员推送。"
-    />
     <template v-if="canRead">
-      <PureTableBar
-        title="微信订阅模板配置"
-        :columns="columns"
-        @refresh="onSearch"
-      >
-        <template #buttons>
-          <span class="text-xs text-gray-400">
-            各通知类型 → 小程序订阅消息模板 ID + 启用态;留空模板 ID =
-            该类型不可发微信。
-          </span>
-        </template>
+      <PureTableBar title="微信通知模板" :columns="columns" @refresh="onSearch">
         <template v-slot="{ size, dynamicColumns }">
           <pure-table
             row-key="notificationTypeCode"
             adaptive
             :adaptiveConfig="{ offsetBottom: 108 }"
-            align-whole="center"
-            table-layout="auto"
+            align-whole="left"
+            table-layout="fixed"
             :loading="loading"
             :size="size"
             :data="dataList"
@@ -51,8 +37,9 @@ onMounted(() => {
             }"
           >
             <template #enabled="{ row }">
-              <el-tag :type="row.enabled ? 'success' : 'info'">
-                {{ row.enabled ? "启用" : "停用" }}
+              <el-tag v-if="!row.templateId" type="info">未配置</el-tag>
+              <el-tag v-else :type="row.enabled ? 'success' : 'info'">
+                {{ row.enabled ? "已启用" : "已停用" }}
               </el-tag>
             </template>
             <template #operation="{ row }">
@@ -63,7 +50,7 @@ onMounted(() => {
                 :size="size"
                 @click="openDialog(row)"
               >
-                配置
+                编辑模板
               </el-button>
               <span v-else class="text-xs text-gray-400">只读</span>
             </template>
