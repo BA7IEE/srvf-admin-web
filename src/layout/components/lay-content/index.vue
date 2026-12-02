@@ -2,6 +2,9 @@
 import LayFrame from "../lay-frame/index.vue";
 import LayFooter from "../lay-footer/index.vue";
 import { useTags } from "@/layout/hooks/useTag";
+import { useAppStoreHook } from "@/store/modules/app";
+import { useSettingStoreHook } from "@/store/modules/settings";
+import SrvfSettingsLocation from "@/views/srvf/settings-center/location.vue";
 import { useGlobal, isNumber } from "@pureadmin/utils";
 import BackTopIcon from "@/assets/svg/back_top.svg?component";
 import { h, computed, Transition, defineComponent } from "vue";
@@ -13,6 +16,15 @@ const props = defineProps({
 
 const { tagsStyle } = useTags();
 const { $storage, $config } = useGlobal<GlobalPropertiesApi>();
+const appStore = useAppStoreHook();
+const settingsStore = useSettingStoreHook();
+
+const settingsLocationInContent = computed(
+  () =>
+    appStore.device === "mobile" ||
+    settingsStore.hiddenSideBar ||
+    ["mix", "horizontal"].includes($storage.layout?.layout)
+);
 
 const isKeepAlive = computed(() => {
   return $config?.KeepAlive;
@@ -121,6 +133,13 @@ const transitionMain = defineComponent({
   >
     <router-view>
       <template #default="{ Component, route }">
+        <SrvfSettingsLocation
+          v-if="
+            settingsLocationInContent &&
+            route.meta.activePath === '/srvf/settings-center'
+          "
+          compact
+        />
         <LayFrame :currComp="Component" :currRoute="route">
           <template #default="{ Comp, fullPath, frameInfo }">
             <el-scrollbar
