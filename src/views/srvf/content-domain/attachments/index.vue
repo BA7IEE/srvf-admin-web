@@ -3,6 +3,7 @@ import { onMounted } from "vue";
 import { useAttachments, canViewAttachmentLibrary } from "./utils/hook";
 import { ACCESS_LEVEL_LABEL } from "@/api/srvf-attachment";
 import { SrvfListPage } from "@/srvf-kit";
+import AttachmentFilters from "./filters.vue";
 
 defineOptions({
   name: "SrvfAttachments"
@@ -25,6 +26,7 @@ const {
   resetFilters,
   handleSizeChange,
   handleCurrentChange,
+  canView: canViewOwner,
   canUpload,
   canUpdate,
   canDelete,
@@ -57,60 +59,26 @@ onMounted(() => {
     <SrvfListPage
       :can-read="canView"
       title="附件库"
-      intro="全站上传文件的总台账（按归属对象管理）；日常上传请优先在对应业务页（如内容编辑）内进行。"
       :columns="columns"
       :loading="loading"
       :data-list="dataList"
       :pagination="pagination"
+      flow-on-narrow
       empty-action="查看附件库"
       @refresh="onSearch"
       @page-size-change="handleSizeChange"
       @page-current-change="handleCurrentChange"
     >
+      <template #banner>
+        <AttachmentFilters
+          :model-value="filters"
+          :type-configs="typeConfigs"
+          :can-view-owner="canViewOwner"
+          @search="onFilterChange"
+          @reset="resetFilters"
+        />
+      </template>
       <template #buttons>
-        <el-input
-          v-model="filters.ownerType"
-          class="w-32!"
-          placeholder="归属类型"
-          clearable
-          @keyup.enter="onFilterChange"
-        />
-        <el-input
-          v-model="filters.ownerId"
-          class="w-44!"
-          placeholder="归属对象 id"
-          clearable
-          @keyup.enter="onFilterChange"
-        />
-        <el-input
-          v-model="filters.uploadedBy"
-          class="w-40!"
-          placeholder="上传人 id"
-          clearable
-          @keyup.enter="onFilterChange"
-        />
-        <el-input
-          v-model="filters.mime"
-          class="w-36!"
-          placeholder="MIME"
-          clearable
-          @keyup.enter="onFilterChange"
-        />
-        <el-select
-          v-model="filters.accessLevel"
-          class="w-28!"
-          placeholder="访问级别"
-          clearable
-        >
-          <el-option
-            v-for="opt in accessLevelOptions"
-            :key="opt.value"
-            :label="opt.label"
-            :value="opt.value"
-          />
-        </el-select>
-        <el-button type="primary" @click="onFilterChange">查询</el-button>
-        <el-button @click="resetFilters">重置</el-button>
         <el-button type="success" @click="openUpload">上传附件</el-button>
       </template>
       <template #accessLevel="{ row }">
@@ -124,6 +92,7 @@ onMounted(() => {
           :href="row.accessUrl"
           target="_blank"
           type="primary"
+          size="small"
           class="mr-2"
         >
           预览
