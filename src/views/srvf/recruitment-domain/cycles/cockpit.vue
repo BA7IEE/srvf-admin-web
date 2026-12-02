@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { bizErrorMessage } from "@/api/srvf-error";
-import { h, ref, onMounted } from "vue";
+import { computed, h, ref, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
@@ -24,6 +24,7 @@ import CycleForm, { type CycleFormModel } from "./form.vue";
 import { useRecruitmentApplications } from "../applications/utils/hook";
 import ApplicationDetail from "../applications/detail.vue";
 import { useRecruitmentTools } from "./utils/tools-hook";
+import { recruitmentReturnSource } from "./utils/navigation";
 
 import EditPen from "~icons/ep/edit-pen";
 import DownloadLine from "~icons/ri/download-2-line";
@@ -36,6 +37,12 @@ defineOptions({
 const route = useRoute();
 const router = useRouter();
 const cycleId = route.params.id as string;
+const returnSource = computed(() => recruitmentReturnSource(router));
+
+function returnFromCockpit() {
+  if (returnSource.value) router.back();
+  else router.replace({ name: "SrvfRecruitmentCycles" });
+}
 
 /* ----------------------------- 头部：轮次信息 + 动作 ----------------------------- */
 const cycle = ref<RecruitmentCycle | null>(null);
@@ -256,9 +263,11 @@ onMounted(() => {
       :loading="cycleLoading"
       :found="!!cycle"
       not-found-text="未找到该轮次或无权查看"
-      back-text="返回招新轮次"
+      :back-text="
+        returnSource?.kind === 'overview' ? '返回招新总览' : '返回招新轮次列表'
+      "
       wrap
-      @back="router.push('/srvf/recruitment-domain/cycles')"
+      @back="returnFromCockpit"
     >
       <template #title>
         <span class="cockpit-header__name">

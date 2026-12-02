@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { bizErrorMessage } from "@/api/srvf-error";
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, nextTick, onMounted } from "vue";
 import { useRouter } from "vue-router";
+import type { ElButton } from "element-plus";
+import {
+  openRecruitmentCycle,
+  recruitmentSourceAt
+} from "../cycles/utils/navigation";
 import { hasPerms } from "@/utils/auth";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import { SrvfPageIntro, SrvfPermEmpty } from "@/srvf-kit";
@@ -30,6 +35,9 @@ defineOptions({
  * (后端 handoff 明示 team-join 计数「可用各列表分页 total 自拼」),不发明统计端点。
  */
 const router = useRouter();
+const source = recruitmentSourceAt(router);
+const restoredCycleId = source?.kind === "overview" ? source.cycleId : "";
+const recEntry = ref<InstanceType<typeof ElButton>>();
 
 const canReadRecruitment = hasPerms("recruitment-application.read.record");
 const canReadTeamJoin = hasPerms("team-join-application.read.record");
@@ -78,8 +86,17 @@ async function loadRecCycles() {
       return;
     }
     recCycles.value = data.items;
-    recCycleId.value = data.items[0]?.id ?? "";
-    if (recCycleId.value) await loadRecStats();
+    recCycleId.value = data.items.some(c => c.id === restoredCycleId)
+      ? restoredCycleId
+      : (data.items[0]?.id ?? "");
+    if (recCycleId.value) {
+      const stats = loadRecStats();
+      if (recCycleId.value === restoredCycleId) {
+        await nextTick();
+        recEntry.value?.ref?.focus();
+      }
+      await stats;
+    }
   } catch (error: unknown) {
     recError.value = bizErrorMessage(error, "未能取得招新轮次");
   } finally {
@@ -116,7 +133,7 @@ function goRecCockpit() {
     params: { id: cycle.id },
     meta: { title: `招新 · ${cycle.name}` }
   });
-  router.push(`/srvf/recruitment-domain/cycles/${cycle.id}`);
+  openRecruitmentCycle(router, { kind: "overview", cycleId: cycle.id });
 }
 
 /* ----------------------------- 门二 · 入队 ----------------------------- */
@@ -212,7 +229,7 @@ onMounted(() => {
   <div class="main">
     <SrvfPageIntro
       class="mb-2"
-      title="两道门总览：第一道门「招新」把报名者变成持编号的志愿者，第二道门「入队」把志愿者变成正式队员。选择轮次查看各阶段人数，点「去处理」进入对应详情页操作。"
+      title="两道门总览：第一道门「招新」把报名者变成持编号的志愿者，第二道门「入队」把志愿者变成正式队员。选择轮次查看各阶段人数，点「查看招新轮次」或「查看入队轮次」进入对应详情。"
     />
 
     <!-- 门一 · 招新 -->
@@ -237,11 +254,12 @@ onMounted(() => {
               />
             </el-select>
             <el-button
+              ref="recEntry"
               size="small"
               :disabled="!recCycleId"
               @click="goRecCockpit"
             >
-              去处理
+              查看招新轮次
             </el-button>
           </div>
         </div>
@@ -304,7 +322,7 @@ onMounted(() => {
               />
             </el-select>
             <el-button size="small" :disabled="!tjCycleId" @click="goTjCockpit">
-              去处理
+              查看入队轮次
             </el-button>
           </div>
         </div>
