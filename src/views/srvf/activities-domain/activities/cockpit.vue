@@ -2,6 +2,7 @@
 import { bizErrorMessage } from "@/api/srvf-error";
 import { ref, computed, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { activityListPath, activityListQuery } from "./utils/list-context";
 import dayjs from "dayjs";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
@@ -346,7 +347,12 @@ onMounted(async () => {
       :found="!!detail"
       not-found-text="未找到该活动或无权查看"
       back-text="返回活动列表"
-      @back="router.push('/srvf/activities-domain/activities')"
+      @back="
+        router.push({
+          path: activityListPath,
+          query: activityListQuery(route.query)
+        })
+      "
     >
       <template #title>
         <span class="cockpit-header__name">{{ detail.title }}</span>

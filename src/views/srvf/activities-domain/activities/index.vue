@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { computed, onMounted } from "vue";
+import { useRoute } from "vue-router";
 import { useActivities } from "./utils/hook";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 
@@ -14,24 +14,14 @@ defineOptions({
 });
 
 const route = useRoute();
-const router = useRouter();
-const quickCreate = route.query.create === "1";
-const pendingCompletion = computed(
-  () => route.query.statusCode === "published" && route.query.phase === "ended"
-);
+const quickCreate =
+  route.query.create === "1" &&
+  !window.history.state?.srvfActivityCreateConsumed;
 const phaseLabels: Record<string, string> = {
   upcoming: "未开始",
   ongoing: "进行中",
   ended: "已结束"
 };
-
-/** 快捷发起交由本人单场次入口；创建成功直接读取 simple-draft。 */
-function consumeQuickCreate() {
-  if (route.query.create !== "1") return;
-  const query = { ...route.query };
-  delete query.create;
-  router.replace({ path: route.path, query });
-}
 
 const {
   canUpdate,
@@ -47,7 +37,15 @@ const {
   pagination,
   statusMeta,
   initiatedByMe,
-  publishedOnly,
+  nameDraft,
+  statusCode,
+  statusOptions,
+  restricted,
+  pendingCompletion,
+  loadFailed,
+  retryFailedLoad,
+  submitName,
+  clearFilters,
   onSearch,
   onFilterChange,
   openDialog,
@@ -61,20 +59,20 @@ const {
 } = useActivities();
 
 const visibleActivities = computed(() =>
-  pendingCompletion.value
+  pendingCompletion
     ? dataList.value.filter(
         row => row.statusCode === "published" && row.phase === "ended"
       )
     : dataList.value
 );
 
-watch([() => route.query.statusCode, pendingCompletion], ([status]) => {
-  publishedOnly.value = status === "published";
-  onFilterChange();
-});
-
 onMounted(() => {
-  consumeQuickCreate();
+  if (quickCreate) {
+    window.history.replaceState(
+      { ...window.history.state, srvfActivityCreateConsumed: true },
+      ""
+    );
+  }
   onSearch();
 });
 </script>
@@ -103,22 +101,44 @@ onMounted(() => {
         :closable="false"
       />
       <SimpleEntry :quick-create="quickCreate" />
-    </template>
-    <template #buttons>
-      <el-checkbox
-        v-model="publishedOnly"
-        :disabled="loading || pendingCompletion"
-        @change="onFilterChange"
+      <form
+        class="mb-3 flex flex-wrap items-end gap-2"
+        @submit.prevent="submitName"
       >
-        仅已发布
-      </el-checkbox>
-      <el-checkbox
-        v-model="initiatedByMe"
-        :disabled="loading"
-        @change="onFilterChange"
-      >
-        我发起的
-      </el-checkbox>
+        <label class="flex flex-col gap-1">
+          活动名称
+          <el-input v-model="nameDraft" maxlength="200" />
+        </label>
+        <label class="flex flex-col gap-1">
+          业务状态
+          <el-select
+            v-model="statusCode"
+            aria-label="业务状态"
+            placeholder="全部可见状态"
+            class="w-36!"
+            :disabled="restricted || pendingCompletion"
+            @change="onFilterChange"
+          >
+            <el-option label="全部可见状态" value="" />
+            <el-option
+              v-for="option in statusOptions"
+              :key="option.code"
+              :label="option.text"
+              :value="option.code"
+            />
+          </el-select>
+        </label>
+        <el-checkbox v-model="initiatedByMe" @change="onFilterChange">
+          我发起的
+        </el-checkbox>
+        <div>
+          <el-button native-type="submit" type="primary">查询</el-button>
+          <el-button @click="clearFilters">清除筛选</el-button>
+        </div>
+      </form>
+      <p v-if="restricted" class="mb-2">
+        当前角色只能查看已发布和已完结活动，不能按业务状态筛选。
+      </p>
       <RouterLink
         v-if="pendingCompletion"
         :to="{ path: route.path, query: { statusCode: 'published' } }"
@@ -127,8 +147,14 @@ onMounted(() => {
         查看全部已发布活动
       </RouterLink>
     </template>
-    <template v-if="pendingCompletion" #empty>
-      <span v-if="!loading">本页未显示待完结活动</span>
+    <template #empty>
+      <div v-if="loadFailed" role="alert">
+        加载活动列表失败
+        <el-button link type="primary" @click="retryFailedLoad">重试</el-button>
+      </div>
+      <span v-else-if="!loading">
+        {{ pendingCompletion ? "本页未显示待完结活动" : "没有符合条件的活动" }}
+      </span>
     </template>
     <template #statusCode="{ row }">
       <el-tag :type="statusMeta(row.statusCode).type">
@@ -144,7 +170,16 @@ onMounted(() => {
       </el-tag>
     </template>
     <template #detailEntry="{ row, size }">
-      <div class="break-all">{{ row.title }}</div>
+      <el-button
+        link
+        type="primary"
+        class="activity-name"
+        :size="size"
+        @click="openCockpit(row)"
+      >
+        {{ row.title }}
+      </el-button>
+      <br />
       <el-button
         link
         type="primary"
@@ -237,3 +272,12 @@ onMounted(() => {
     </template>
   </SrvfListPage>
 </template>
+
+<style scoped>
+.activity-name {
+  max-width: 100%;
+  height: auto;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+</style>
