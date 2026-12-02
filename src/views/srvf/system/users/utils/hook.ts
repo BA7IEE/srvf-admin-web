@@ -9,6 +9,7 @@ import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
 import { addDrawer } from "@/components/ReDrawer";
 import { useSrvfList } from "@/srvf-kit";
+import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import RbacRolesDrawer from "../rbac-roles-drawer.vue";
 import RoleForm, { type RoleFormModel } from "../role-form.vue";
@@ -55,6 +56,7 @@ export function useUserAccounts() {
   });
   /** 读权限（后端真实 RBAC 码）；无权限不请求、不渲染表格 */
   const canRead = hasPerms("user.read.account");
+  const canReadMember = hasPerms("member.read.record");
   const canCreate = hasPerms("user.create.account");
   const canUpdateAccount = hasPerms("user.update.account");
   const canResetPassword = hasPerms("user.reset.password");
@@ -99,20 +101,28 @@ export function useUserAccounts() {
   });
 
   const columns: TableColumnList = [
-    { label: "用户名", prop: "username", minWidth: 140 },
+    { label: "用户名", prop: "username", minWidth: 140, align: "left" },
     {
       label: "昵称",
       prop: "nickname",
       minWidth: 120,
+      align: "left",
       formatter: ({ nickname }) => nickname ?? "—"
     },
     { label: "系统角色", prop: "role", minWidth: 120, slot: "role" },
     { label: "状态", prop: "status", minWidth: 100, slot: "status" },
-    { label: "所属队员", prop: "member", minWidth: 160, slot: "member" },
+    {
+      label: "关联队员",
+      prop: "member",
+      minWidth: 180,
+      align: "left",
+      slot: "member"
+    },
     {
       label: "最近登录",
       prop: "lastLoginAt",
       minWidth: 170,
+      align: "left",
       formatter: ({ lastLoginAt }) =>
         lastLoginAt ? dayjs(lastLoginAt).format("YYYY-MM-DD HH:mm:ss") : "—"
     },
@@ -120,6 +130,7 @@ export function useUserAccounts() {
       label: "创建时间",
       prop: "createdAt",
       minWidth: 170,
+      align: "left",
       formatter: ({ createdAt }) =>
         dayjs(createdAt).format("YYYY-MM-DD HH:mm:ss")
     },
@@ -128,7 +139,7 @@ export function useUserAccounts() {
           {
             label: "操作",
             fixed: "right" as const,
-            width: 190,
+            width: 132,
             slot: "operation"
           }
         ]
@@ -225,12 +236,13 @@ export function useUserAccounts() {
   /** 启用 / 禁用（status ACTIVE↔DISABLED；后端拒绝弹其 message） */
   function handleToggleStatus(row: UserAccountItem) {
     const next = row.status === "ACTIVE" ? "DISABLED" : "ACTIVE";
-    const action = next === "ACTIVE" ? "启用" : "禁用";
+    const action = next === "ACTIVE" ? "启用" : "停用";
+    const effect = next === "ACTIVE" ? "可以重新登录" : "将无法登录";
     ElMessageBox.confirm(
-      `确定要${action}用户「${row.username}」吗？`,
-      "系统提示",
+      `${action}后，账号「${row.username}」${effect}。`,
+      `${action}账号`,
       {
-        confirmButtonText: "确定",
+        confirmButtonText: `确认${action}`,
         cancelButtonText: "取消",
         type: "warning"
       }
@@ -356,16 +368,26 @@ export function useUserAccounts() {
     });
   }
 
-  /** 所属队员反查：跳队员详情页（沿用队员列表「档案」入口同款 tag 注册，行内 memberId 已由用户接口 additive 暴露） */
+  function linkedMemberLabel(row: UserAccountItem) {
+    if (row.member) {
+      return formatVisibleMember({
+        nickname: row.member.displayName,
+        memberNo: row.member.memberNo
+      });
+    }
+    return row.memberId ? "已关联队员" : "未关联队员";
+  }
+
   function goMemberProfile(row: UserAccountItem) {
-    if (!row.memberId) return;
+    if (!canReadMember || !row.memberId) return;
+    const path = `/srvf/members-domain/members/${row.memberId}`;
     useMultiTagsStoreHook().handleTags("push", {
-      path: `/srvf/members-domain/members/${row.memberId}`,
+      path,
       name: "SrvfMemberCockpit",
       params: { id: row.memberId },
-      meta: { title: `队员 · ${row.member?.displayName ?? row.memberId}` }
+      meta: { title: linkedMemberLabel(row) }
     });
-    router.push(`/srvf/members-domain/members/${row.memberId}`);
+    router.push(path);
   }
 
   /**
@@ -388,6 +410,7 @@ export function useUserAccounts() {
 
   return {
     canRead,
+    canReadMember,
     canCreate,
     canUpdateAccount,
     canResetPassword,
@@ -405,6 +428,7 @@ export function useUserAccounts() {
     roleMeta,
     onSearch,
     onFilterChange,
+    linkedMemberLabel,
     goMemberProfile,
     goUserAuthz,
     openDialog,
