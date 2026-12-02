@@ -4,6 +4,7 @@ import {
   VISIBILITY_OPTIONS,
   CHANNEL_OPTIONS,
   type NotificationVisibility,
+  type WechatTemplate,
   type NotificationChannel
 } from "@/api/srvf-notification";
 
@@ -24,6 +25,11 @@ const props = withDefaults(
     formInline?: NotificationFormModel;
     typeOptions?: Option[];
     orgOptions?: Option[];
+    typeStatus?: "idle" | "loading" | "ready" | "failed";
+    templates?: WechatTemplate[];
+    wecomStatus?: string;
+    smsStatus?: string;
+    published?: boolean;
   }>(),
   {
     formInline: () => ({
@@ -39,16 +45,32 @@ const props = withDefaults(
     orgOptions: () => []
   }
 );
+const emit = defineEmits<{ retryTypes: [] }>();
 const model = ref(props.formInline);
 const formRef = ref();
 
 const isDept = computed(() => model.value.visibilityCode === "department");
+const wechatStatus = computed(() => {
+  const code = model.value.notificationTypeCode;
+  if (!code || !props.templates) return "模板状态未知";
+  const template = props.templates.find(
+    item => item.notificationTypeCode === code
+  );
+  if (!template?.enabled || !template.templateId)
+    return "该类型没有启用的可用模板，不会发送小程序提醒";
+  return "该类型的模板已启用，不代表提醒会送达";
+});
 
 const rules = {
   title: [{ required: true, message: "请填写标题", trigger: "blur" }],
   body: [{ required: true, message: "请填写正文", trigger: "blur" }],
   notificationTypeCode: [
-    { required: true, message: "请选择通知类型", trigger: "change" }
+    {
+      required: true,
+      message: "请选择通知类型或输入已知编码",
+      trigger: "change"
+    },
+    { max: 64, message: "通知类型编码不能超过 64 个字符", trigger: "change" }
   ],
   visibilityCode: [
     { required: true, message: "请选择可见性", trigger: "change" }
@@ -62,17 +84,35 @@ defineExpose({ getRef });
 </script>
 
 <template>
+  <p class="mb-3 text-sm">
+    <template v-if="published">
+      保存修改不发送提醒。更改内容、类型、可见范围或渠道后会退回草稿，仅改置顶不会。
+    </template>
+    <template v-else
+      >保存草稿不会发送提醒。要让目标受众看到通知，请保存后在列表发布。</template
+    >
+  </p>
   <el-form ref="formRef" :model="model" :rules="rules" label-width="88px">
     <el-form-item label="标题" prop="title">
       <el-input v-model="model.title" maxlength="200" />
     </el-form-item>
-    <el-form-item label="类型" prop="notificationTypeCode">
+    <el-form-item label="通知类型" prop="notificationTypeCode">
+      <el-input
+        v-if="typeStatus === 'failed'"
+        key="type-code"
+        v-model="model.notificationTypeCode"
+        maxlength="64"
+        placeholder="输入已知的启用编码"
+      />
       <el-select
+        v-else
+        key="type-select"
         v-model="model.notificationTypeCode"
         filterable
+        :loading="typeStatus === 'loading'"
         allow-create
         default-first-option
-        placeholder="notification_type 字典(查不到可手填码)"
+        placeholder="选择或输入编码"
         class="w-full!"
       >
         <el-option
@@ -82,8 +122,20 @@ defineExpose({ getRef });
           :value="o.value"
         />
       </el-select>
+      <div
+        v-if="typeStatus === 'failed'"
+        class="mt-1 w-full text-xs leading-relaxed"
+      >
+        <span role="status">未能加载通知类型。</span>
+        <el-button link type="primary" @click="emit('retryTypes')"
+          >重试加载类型</el-button
+        >
+      </div>
+      <p class="mt-1 w-full text-xs leading-relaxed">
+        可补录已知的启用编码，保存时由系统校验。
+      </p>
     </el-form-item>
-    <el-form-item label="可见性" prop="visibilityCode">
+    <el-form-item label="目标受众" prop="visibilityCode">
       <el-select v-model="model.visibilityCode" class="w-full!">
         <el-option
           v-for="o in VISIBILITY_OPTIONS"
@@ -123,29 +175,44 @@ defineExpose({ getRef });
         v-model="model.channels"
         multiple
         class="w-full!"
-        placeholder="站内恒发;可加微信小程序 / 企业微信 / 短信"
+        placeholder="可选其他提醒渠道"
       >
         <el-option
           v-for="o in CHANNEL_OPTIONS"
           :key="o.value"
-          :label="o.label"
+          :label="o.value === 'in-app' ? '站内（发布后可见）' : o.label"
           :value="o.value"
         />
       </el-select>
-      <div class="mt-1 text-xs text-gray-400">
-        站内恒发(后端强制含 in-app)。勾「微信小程序」→
-        发布时向已订阅会员机会式推送;勾「企业微信」→
-        发布时向已绑定企业微信的队员推送——两者是**互相独立的两条通道**,同一个人可能同时收到两条,
-        需要哪条勾哪条。勾「短信」仅声明可兜底
-        ——短信**永不随发布自动发**,需在列表「发送短信」显式发起并二次确认计费。
-      </div>
-      <div class="mt-1 text-xs text-orange-400">
-        ⚠️ 企业微信通道目前是**关着的**(后端出厂默认关闭),勾上也不会真的投递
-        ——这是刻意的,等企业微信正式接通后自动生效,届时无需回来改这里。
-      </div>
+      <ul class="mt-2 space-y-1 text-xs leading-relaxed">
+        <li><strong>站内：</strong>发布后对目标受众可见，始终包含。</li>
+        <li>
+          <strong>微信小程序：</strong>发布时尝试提醒可见且有订阅额度的队员。{{
+            wechatStatus
+          }}。
+        </li>
+        <li>
+          <strong>企业微信：</strong
+          >启用时才在发布时尝试提醒可见且已绑定的队员。{{ wecomStatus }}。
+        </li>
+        <li>
+          <strong>短信：</strong
+          >不随发布发送。选中后可在发布后的列表中手动发起，面向可见且有手机号的队员，按条计费并需确认。{{
+            smsStatus
+          }}。
+        </li>
+        <li>两种微信提醒独立，发布成功不代表提醒已送达。</li>
+      </ul>
     </el-form-item>
     <el-form-item label="置顶">
       <el-switch v-model="model.pinned" />
     </el-form-item>
   </el-form>
 </template>
+
+<style>
+.srvf-notification-form-body {
+  max-height: calc(90dvh - 110px);
+  overflow-y: auto;
+}
+</style>

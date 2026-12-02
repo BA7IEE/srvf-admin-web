@@ -62,7 +62,7 @@ onMounted(() => {
   <SrvfListPage
     :can-read="canRead"
     title="通知管理"
-    intro="向队员发布通知：站内消息随发布送达；勾选短信的通知可在发布后手动发送短信（按条计费，需二次确认）。"
+    intro="保存草稿不发送。发布后通知在站内可见；短信只能在发布后手动发起，按条计费。"
     :columns="columns"
     :loading="loading"
     :data-list="dataList"

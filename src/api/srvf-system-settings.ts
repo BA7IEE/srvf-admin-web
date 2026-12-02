@@ -82,6 +82,7 @@ export type SmsSettings = SettingsBase & {
   region: string | null;
   templateIdVerifyCode: string | null;
   templateIdBirthday: string | null;
+  templateIdNotification: string | null;
 };
 export type UpdateSmsSettingsBody = {
   providerType?: string;
