@@ -276,6 +276,7 @@ export function useContents() {
       fullscreen: deviceDetection(),
       fullscreenIcon: true,
       closeOnClickModal: false,
+      confirmButtonText: isEdit ? "保存修改" : "保存草稿",
       sureBtnLoading: true,
       props: {
         formInline: initial,
