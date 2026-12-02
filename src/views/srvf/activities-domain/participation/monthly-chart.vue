@@ -21,7 +21,11 @@ let chart: echarts.ECharts | null = null;
 let resizeObserver: ResizeObserver | null = null;
 
 function render() {
-  if (!chart) return;
+  if (!chart || !chartRef.value) return;
+  // Canvas needs the resolved color token for both the series and its legend.
+  const activityColor =
+    getComputedStyle(chartRef.value).getPropertyValue("--srvf-navy").trim() ||
+    "#1f3a68";
   chart.setOption(
     {
       tooltip: {
@@ -52,7 +56,7 @@ function render() {
           type: "bar",
           data: props.activityCounts,
           barMaxWidth: 24,
-          itemStyle: { color: "var(--srvf-navy, #1f3a68)" }
+          itemStyle: { color: activityColor }
         },
         {
           name: "参与人次",
