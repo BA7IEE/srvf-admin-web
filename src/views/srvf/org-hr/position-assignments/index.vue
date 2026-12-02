@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
+import { computed, h, onMounted } from "vue";
+import { addDrawer } from "@/components/ReDrawer";
+import { hasPerms } from "@/utils/auth";
+import AssignmentsDrawer from "@/views/srvf/base-data/organizations/assignments-drawer.vue";
 import { usePositionAssignmentList } from "./utils/hook";
 import { SrvfListPage, SrvfStatusTag } from "@/srvf-kit";
 import {
@@ -36,6 +39,29 @@ const {
   handleCurrentChange
 } = usePositionAssignmentList();
 
+const canAppoint = hasPerms("position-assignment.create.record");
+const selectedOrganization = computed(() =>
+  orgOptions.value.find(option => option.id === orgFilter.value)
+);
+
+function openOrganizationAppointments(orgId: string, orgName: string) {
+  if (!canAppoint || !orgId || !orgName) return;
+  addDrawer({
+    title: `${orgName} · 在任职务`,
+    size: "min(100vw, max(520px, 58vw))",
+    hideFooter: true,
+    contentRenderer: () =>
+      h(AssignmentsDrawer, { orgId, orgName, onAssigned: onSearch })
+  });
+}
+
+function openFilteredOrganization() {
+  const organization = selectedOrganization.value;
+  if (organization) {
+    openOrganizationAppointments(organization.id, organization.label);
+  }
+}
+
 onMounted(() => {
   onSearch();
 });
@@ -44,8 +70,8 @@ onMounted(() => {
 <template>
   <SrvfListPage
     :can-read="canRead"
-    title="任命记录（跨组织跨队员）"
-    intro="跨组织查看全部职务任命记录；新的任命在「组织架构」页对应节点的「在任职务」里发起。"
+    title="任命记录"
+    flow-on-narrow
     :columns="columns"
     :loading="loading"
     :data-list="dataList"
@@ -116,6 +142,32 @@ onMounted(() => {
           :value="opt.value"
         />
       </el-select>
+      <el-button
+        v-if="canAppoint"
+        type="primary"
+        :disabled="!selectedOrganization"
+        @click="openFilteredOrganization"
+      >
+        {{ selectedOrganization ? "去任命" : "选组织后任命" }}
+      </el-button>
+    </template>
+    <template #organization="{ row, size }">
+      <el-button
+        v-if="canAppoint && row.organization?.name"
+        link
+        type="primary"
+        :size="size"
+        :aria-label="`前往${row.organization.name}办理任命`"
+        @click="
+          openOrganizationAppointments(
+            row.organizationId,
+            row.organization.name
+          )
+        "
+      >
+        {{ row.organization.name }}
+      </el-button>
+      <span v-else>{{ row.organization?.name ?? "—" }}</span>
     </template>
     <template #status="{ row }">
       <SrvfStatusTag
