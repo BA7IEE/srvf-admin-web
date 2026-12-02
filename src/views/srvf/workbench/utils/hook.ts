@@ -31,37 +31,40 @@ import {
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 import { resolveLabelMap } from "@/api/srvf-meta";
 
-/**
- * 报名状态 code → tag 颜色（仅展示色；文案查 registration_status 字典,前端不臆造）。
- * code 取自契约 registration_status 闭集（pending / pass / reject / cancelled）。
- */
-const REG_STATUS_TAG: Record<
-  string,
-  "primary" | "success" | "info" | "warning" | "danger"
-> = {
-  pending: "warning",
-  pass: "success",
-  reject: "danger",
-  cancelled: "info",
-  // 候补态（与活动轴报名表同色板）。工作台「候补中」卡下钻要落到这一项，
-  // 少了它下拉框会显示成空值、看着像筛坏了。
-  waitlisted: "primary"
+type QueueStatus = {
+  text: string;
+  type: "primary" | "success" | "info" | "warning" | "danger";
 };
 
-/**
- * 考勤单据审核状态 code → tag 颜色（仅展示色；文案查 attendance_sheet_status 字典）。
- * code 取自契约 attendance_sheet_status 5 态闭集（approved 语义为终审通过）。
- */
-const ATT_STATUS_TAG: Record<
-  string,
-  "primary" | "success" | "info" | "warning" | "danger"
-> = {
-  pending: "warning",
-  pending_final_review: "warning",
-  approved: "success",
-  rejected: "danger",
-  final_rejected: "danger"
+// 仅供审批队列在字典缺项或不可读时使用；状态码与读请求不变。
+const REG_STATUSES: Record<string, QueueStatus> = {
+  pending: { text: "待审核", type: "warning" },
+  pass: { text: "审核通过", type: "success" },
+  reject: { text: "审核未通过", type: "danger" },
+  cancelled: { text: "已取消", type: "info" },
+  waitlisted: { text: "候补中", type: "primary" }
 };
+
+const ATT_STATUSES: Record<string, QueueStatus> = {
+  pending: { text: "待一级审核", type: "warning" },
+  pending_final_review: { text: "待终审", type: "warning" },
+  approved: { text: "终审通过", type: "success" },
+  rejected: { text: "一级审核退回", type: "danger" },
+  final_rejected: { text: "终审退回", type: "danger" }
+};
+
+function queueStatusMeta(
+  statuses: Record<string, QueueStatus>,
+  code: string,
+  dictionaryLabel: string
+): QueueStatus {
+  if (!Object.hasOwn(statuses, code)) {
+    return { text: "未知状态", type: "info" };
+  }
+  const fallback = statuses[code];
+  const label = dictionaryLabel?.trim();
+  return label && label !== code ? { ...fallback, text: label } : fallback;
+}
 
 /* ============================================================================
  * 审批工作台 · 报名横扫（跨所有活动按 statusCode 横扫"待我处理"）
@@ -82,6 +85,7 @@ export function useApprovalRegistrations() {
 
   const dataList = ref<AdminRegistrationItem[]>([]);
   const loading = ref(false);
+  const error = ref("");
   /** statusCode 横扫过滤（默认 pending = 待审；空串 = 全部状态） */
   const statusFilter = ref<string>("pending");
   /** q 综合关键词（契约 F2；空串不传参） */
@@ -93,12 +97,18 @@ export function useApprovalRegistrations() {
     background: true
   });
 
-  /** 状态下拉项：契约闭集 code + 字典文案 + 全部 */
+  const statusMeta = (code: string) =>
+    queueStatusMeta(
+      REG_STATUSES,
+      code,
+      dict.label("registration_status", code)
+    );
+
   const statusOptions = computed(() => [
     { value: "", label: "全部状态" },
-    ...Object.keys(REG_STATUS_TAG).map(code => ({
+    ...Object.keys(REG_STATUSES).map(code => ({
       value: code,
-      label: dict.label("registration_status", code)
+      label: statusMeta(code).text
     }))
   ]);
 
@@ -133,14 +143,6 @@ export function useApprovalRegistrations() {
     { label: "操作", fixed: "right" as const, width: 280, slot: "operation" }
   ];
 
-  /** 状态 code → 展示元数据：文案查字典,颜色按 code 给展示色（未知 → 原 code + info 灰） */
-  function statusMeta(code: string) {
-    return {
-      text: dict.label("registration_status", code),
-      type: REG_STATUS_TAG[code] ?? ("info" as const)
-    };
-  }
-
   let latestRead = 0;
 
   async function onSearch() {
@@ -150,6 +152,8 @@ export function useApprovalRegistrations() {
     }
     const read = ++latestRead;
     loading.value = true;
+    error.value = "";
+    dataList.value = [];
     try {
       const { code, data } = await getAllRegistrations({
         page: pagination.currentPage,
@@ -158,17 +162,19 @@ export function useApprovalRegistrations() {
         ...(keyword.value.trim() ? { q: keyword.value.trim() } : {})
       });
       if (read !== latestRead) return;
-      if (code === 0) {
-        dataList.value = data.items;
-        pagination.total = data.total;
-        pagination.pageSize = data.pageSize;
-        pagination.currentPage = data.page;
+      if (code !== 0 || !Array.isArray(data?.items)) {
+        throw new Error("未取得有效审批列表");
       }
-    } catch (error: unknown) {
+      dataList.value = data.items;
+      pagination.total = data.total;
+      pagination.pageSize = data.pageSize;
+      pagination.currentPage = data.page;
+    } catch (cause: unknown) {
       if (read !== latestRead) return;
-      message(bizErrorMessage(error, "加载待审报名失败"), {
-        type: "error"
-      });
+      dataList.value = [];
+      // 读取失败未改变已知页数；清零会让分页控件自动跳回首页。
+      error.value = bizErrorMessage(cause, "加载待审报名失败");
+      message(error.value, { type: "error" });
     } finally {
       if (read === latestRead) loading.value = false;
     }
@@ -320,6 +326,7 @@ export function useApprovalRegistrations() {
     canReject,
     canCancel,
     loading,
+    error,
     statusFilter,
     keyword,
     statusOptions,
@@ -377,6 +384,7 @@ export function useApprovalAttendance() {
 
   const dataList = ref<AdminAttendanceSheetItem[]>([]);
   const loading = ref(false);
+  const error = ref("");
   /** 提交人 User.id → 展示名（resolve-labels 批量解析；未命中回落原 id） */
   const submitterLabels = ref<Record<string, string>>({});
   const submitterName = (row: AdminAttendanceSheetItem) =>
@@ -392,11 +400,18 @@ export function useApprovalAttendance() {
     background: true
   });
 
+  const statusMeta = (code: string) =>
+    queueStatusMeta(
+      ATT_STATUSES,
+      code,
+      dict.label("attendance_sheet_status", code)
+    );
+
   const statusOptions = computed(() => [
     { value: "", label: "全部状态" },
-    ...Object.keys(ATT_STATUS_TAG).map(code => ({
+    ...Object.keys(ATT_STATUSES).map(code => ({
       value: code,
-      label: dict.label("attendance_sheet_status", code)
+      label: statusMeta(code).text
     }))
   ]);
 
@@ -424,13 +439,6 @@ export function useApprovalAttendance() {
     { label: "操作", fixed: "right" as const, width: 300, slot: "operation" }
   ];
 
-  function statusMeta(code: string) {
-    return {
-      text: dict.label("attendance_sheet_status", code),
-      type: ATT_STATUS_TAG[code] ?? ("info" as const)
-    };
-  }
-
   let latestRead = 0;
 
   async function onSearch() {
@@ -440,6 +448,8 @@ export function useApprovalAttendance() {
     }
     const read = ++latestRead;
     loading.value = true;
+    error.value = "";
+    dataList.value = [];
     try {
       const { code, data } = await getAllAttendanceSheets({
         page: pagination.currentPage,
@@ -448,26 +458,28 @@ export function useApprovalAttendance() {
         ...(keyword.value.trim() ? { q: keyword.value.trim() } : {})
       });
       if (read !== latestRead) return;
-      if (code === 0) {
-        dataList.value = data.items;
-        pagination.total = data.total;
-        pagination.pageSize = data.pageSize;
-        pagination.currentPage = data.page;
-        const resolved = await resolveLabelMap(
-          "user",
-          data.items.map(i => i.submitterUserId)
-        );
-        if (read !== latestRead) return;
-        submitterLabels.value = { ...submitterLabels.value, ...resolved };
-        // 一次问清这一页按钮该亮该灰：hasPerms 答不了 scope 与状态机两件事，
-        // 由后端逐条裁决。失败/查不到一律降级为「不拦」，见 useActionStates 注释。
-        loadActionStates(data.items.map(i => i.id));
+      if (code !== 0 || !Array.isArray(data?.items)) {
+        throw new Error("未取得有效审批列表");
       }
-    } catch (error: unknown) {
+      dataList.value = data.items;
+      pagination.total = data.total;
+      pagination.pageSize = data.pageSize;
+      pagination.currentPage = data.page;
+      const resolved = await resolveLabelMap(
+        "user",
+        data.items.map(i => i.submitterUserId)
+      );
       if (read !== latestRead) return;
-      message(bizErrorMessage(error, "加载待审考勤失败"), {
-        type: "error"
-      });
+      submitterLabels.value = { ...submitterLabels.value, ...resolved };
+      // 一次问清这一页按钮该亮该灰：hasPerms 答不了 scope 与状态机两件事，
+      // 由后端逐条裁决。失败/查不到一律降级为「不拦」，见 useActionStates 注释。
+      loadActionStates(data.items.map(i => i.id));
+    } catch (cause: unknown) {
+      if (read !== latestRead) return;
+      dataList.value = [];
+      // 读取失败未改变已知页数；清零会让分页控件自动跳回首页。
+      error.value = bizErrorMessage(cause, "加载待审考勤失败");
+      message(error.value, { type: "error" });
     } finally {
       if (read === latestRead) loading.value = false;
     }
@@ -644,6 +656,7 @@ export function useApprovalAttendance() {
     stateBlocked,
     stateTip,
     loading,
+    error,
     statusFilter,
     keyword,
     statusOptions,

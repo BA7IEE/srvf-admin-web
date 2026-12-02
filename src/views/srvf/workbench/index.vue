@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { bizErrorMessage } from "@/api/srvf-error";
-import { SrvfPermEmpty } from "@/srvf-kit";
-import { computed, nextTick, ref, watch, onMounted } from "vue";
+import { computed, ref, watch, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { dayjs } from "element-plus";
 import { PureTableBar } from "@/components/RePureTableBar";
@@ -13,6 +12,11 @@ import {
 } from "@/store/modules/srvfRecents";
 import { getDashboardSummary, type DashboardSummary } from "@/api/srvf-meta";
 import { useApprovalRegistrations, useApprovalAttendance } from "./utils/hook";
+import {
+  APPROVALS_PATH,
+  visibleApprovalQueues,
+  type ApprovalTask
+} from "./utils/queues";
 import { useWorkbenchDashboard } from "./utils/dashboard-hook";
 import AttendanceTrendChart from "./attendance-trend-chart.vue";
 import SetupProgressCard from "./setup-progress-card.vue";
@@ -27,28 +31,18 @@ defineOptions({
 // https://github.com/element-plus/element-plus/issues/8007#issuecomment-2229946178
 dayjs.locale("zh-cn", { weekStart: 1 });
 
-/**
- * 审批工作台 = 跨轴横扫"待我处理"（脱离 :activityId,按 statusCode 横扫报名/考勤）。
- * 作为工作台落地页：顶部 dashboard-summary 做聚合摘要 + KPI 卡 + 出勤趋势 + 活动日历
- * （Phase 3 按设计稿升级新增），下面保留横扫列表。
- */
-const canReadPublishReviews = computed(() =>
-  hasPerms("activity-review.read.request")
-);
-const activeTab = ref<"registrations" | "attendances" | "publish">(
-  canReadPublishReviews.value && !hasPerms("activity-registration.read.record")
-    ? "publish"
-    : "registrations"
-);
 const router = useRouter();
-watch(
-  () => router.currentRoute.value.query.task,
-  task => {
-    if (task === "publish" && canReadPublishReviews.value)
-      activeTab.value = "publish";
-  },
-  { immediate: true }
-);
+const queues = computed(visibleApprovalQueues);
+// The layout keys each workbench instance by fullPath. Bind its queue to
+// that URL so the outgoing instance never reads (or focuses) the new queue.
+const instanceRoute = router.currentRoute.value;
+const activeQueue = computed(() => {
+  const task = instanceRoute.query.task;
+  return task === undefined
+    ? (queues.value.find(queue => queue.kind !== "attendances") ??
+        queues.value[0])
+    : queues.value.find(queue => queue.task === task);
+});
 
 const {
   canReadMembers,
@@ -154,7 +148,7 @@ const summaryCards = computed<SummaryCard[]>(() => {
 
   const cards: SummaryCard[] = [];
 
-  if (current.registrations) {
+  if (current.registrations && hasPerms("activity-registration.read.record")) {
     cards.push({
       key: "registrations.pending",
       title: "待审报名",
@@ -171,7 +165,7 @@ const summaryCards = computed<SummaryCard[]>(() => {
     });
   }
 
-  if (current.attendanceSheets) {
+  if (current.attendanceSheets && hasPerms("attendance.read.sheet")) {
     cards.push({
       key: "attendanceSheets.pending",
       title: "考勤待一级审核",
@@ -229,12 +223,12 @@ async function loadDashboardSummary() {
       return;
     }
     summary.value = null;
-    summaryError.value = "工作台摘要暂不可用，下方审批列表不受影响";
+    summaryError.value = "工作台摘要暂不可用，审批队列不受影响";
   } catch (error: any) {
     summary.value = null;
     summaryError.value = bizErrorMessage(
       error,
-      "工作台摘要加载失败，下方审批列表不受影响"
+      "工作台摘要加载失败，审批队列不受影响"
     );
   } finally {
     summaryLoading.value = false;
@@ -242,11 +236,11 @@ async function loadDashboardSummary() {
 }
 
 const {
-  canRead: regCanRead,
   canApprove: regCanApprove,
   canReject: regCanReject,
   canCancel: regCanCancel,
   loading: regLoading,
+  error: regError,
   statusFilter: regStatusFilter,
   keyword: regKeyword,
   statusOptions: regStatusOptions,
@@ -265,7 +259,6 @@ const {
 } = useApprovalRegistrations();
 
 const {
-  canRead: attCanRead,
   canApprove: attCanApprove,
   canReject: attCanReject,
   canFinalApprove: attCanFinalApprove,
@@ -273,6 +266,7 @@ const {
   stateBlocked: attStateBlocked,
   stateTip: attStateTip,
   loading: attLoading,
+  error: attError,
   statusFilter: attStatusFilter,
   keyword: attKeyword,
   statusOptions: attStatusOptions,
@@ -294,43 +288,392 @@ const {
 const taskQueue = ref<HTMLElement>();
 const ACTIVITY_LIST = "/srvf/activities-domain/activities";
 
-async function onCardClick(key: string) {
-  switch (key) {
-    case "registrations.pending":
-    case "registrations.waitlisted":
-      activeTab.value = "registrations";
-      regStatusFilter.value =
-        key === "registrations.pending" ? "pending" : "waitlisted";
-      regKeyword.value = "";
-      regOnFilterChange();
-      break;
-    case "attendanceSheets.pending":
-    case "attendanceSheets.pendingFirstReview":
-    case "attendanceSheets.pendingFinalReview":
-      activeTab.value = "attendances";
-      attStatusFilter.value =
-        key === "attendanceSheets.pendingFinalReview"
-          ? "pending_final_review"
-          : "pending";
-      attKeyword.value = "";
-      attOnFilterChange();
-      break;
-  }
-  await nextTick();
-  taskQueue.value?.focus({ preventScroll: true });
-  taskQueue.value?.scrollIntoView({ block: "start" });
+function openQueue(task: ApprovalTask, waitlisted = false) {
+  router.push({
+    path: APPROVALS_PATH,
+    query: { task, ...(waitlisted ? { status: "waitlisted" } : {}) },
+    force: true
+  });
 }
 
+function onCardClick(key: string) {
+  if (key.startsWith("registrations.")) {
+    openQueue("registrations", key === "registrations.waitlisted");
+  } else {
+    openQueue(
+      key === "attendanceSheets.pendingFinalReview"
+        ? "attendance-final"
+        : "attendance-first"
+    );
+  }
+}
+
+function loadQueue() {
+  const queue = activeQueue.value;
+  if (queue?.kind === "registrations") {
+    regStatusFilter.value =
+      instanceRoute.query.status === "waitlisted" ? "waitlisted" : queue.status;
+    regKeyword.value = "";
+    regOnFilterChange();
+  } else if (queue?.kind === "attendances") {
+    attStatusFilter.value = queue.status;
+    attKeyword.value = "";
+    attOnFilterChange();
+  }
+
+  if (instanceRoute.query.task !== undefined) {
+    taskQueue.value?.focus({ preventScroll: true });
+    taskQueue.value?.scrollIntoView({ block: "start" });
+  }
+}
+
+watch(
+  router.currentRoute,
+  (to, from) => {
+    if (
+      to.fullPath === instanceRoute.fullPath &&
+      to.fullPath === from.fullPath
+    ) {
+      loadQueue();
+    }
+  },
+  { flush: "post" }
+);
+
 onMounted(() => {
+  loadQueue();
   loadDashboardSummary();
-  // onSearch 自带 canRead 守卫；有读码即按默认 statusFilter=pending 横扫
-  regOnSearch();
-  attOnSearch();
 });
 </script>
 
 <template>
   <div class="main">
+    <div class="summary-header task-queue">
+      <h2 ref="taskQueue" class="summary-title" tabindex="-1">
+        工作台待办列表
+      </h2>
+      <div v-if="quickActions.length" class="summary-header-actions">
+        <el-button
+          v-for="action in quickActions"
+          :key="action.path"
+          type="primary"
+          plain
+          size="small"
+          @click="quickCreate(action)"
+        >
+          {{ action.label }}
+        </el-button>
+      </div>
+    </div>
+    <p v-if="!queues.length" class="queue-feedback">
+      当前账号没有可查看的审批队列。
+    </p>
+    <p v-else-if="!activeQueue" class="queue-feedback">
+      请选择要查看的审批队列。
+    </p>
+    <nav v-if="queues.length" class="queue-nav" aria-label="审批队列">
+      <el-button
+        v-for="queue in queues"
+        :key="queue.task"
+        :type="activeQueue?.task === queue.task ? 'primary' : 'default'"
+        :aria-current="activeQueue?.task === queue.task ? 'true' : undefined"
+        @click="openQueue(queue.task)"
+        >{{ queue.label }}</el-button
+      >
+    </nav>
+    <PendingPublishReviews v-if="activeQueue?.kind === 'publish'" />
+    <PureTableBar
+      v-else-if="activeQueue?.kind === 'registrations'"
+      title="报名审批"
+      :columns="regColumns"
+      @refresh="regOnSearch"
+    >
+      <template #buttons>
+        <el-input
+          v-model="regKeyword"
+          class="w-48! mr-2!"
+          placeholder="关键词搜索（回车）"
+          clearable
+          @keyup.enter="regOnFilterChange"
+          @clear="regOnFilterChange"
+        />
+        <el-select
+          v-model="regStatusFilter"
+          class="w-40!"
+          placeholder="按状态筛选"
+          @change="regOnFilterChange"
+        >
+          <el-option
+            v-for="opt in regStatusOptions"
+            :key="opt.value"
+            :label="opt.label"
+            :value="opt.value"
+          />
+        </el-select>
+      </template>
+      <template v-slot="{ size, dynamicColumns }">
+        <pure-table
+          row-key="id"
+          align-whole="center"
+          table-layout="auto"
+          :loading="regLoading"
+          :size="size"
+          :data="regDataList"
+          :columns="dynamicColumns"
+          :pagination="regPagination"
+          :paginationSmall="size === 'small' ? true : false"
+          :header-cell-style="{
+            background: 'var(--el-fill-color-light)',
+            color: 'var(--el-text-color-primary)'
+          }"
+          @page-size-change="regHandleSizeChange"
+          @page-current-change="regHandleCurrentChange"
+        >
+          <template #empty>
+            <div v-if="regError" class="queue-feedback" role="alert">
+              {{ regError }}
+              <el-button link type="primary" @click="regOnSearch"
+                >重试</el-button
+              >
+            </div>
+            <p v-else class="queue-feedback" role="status">
+              {{ regLoading ? "正在读取队列…" : "当前筛选没有报名记录" }}
+            </p>
+          </template>
+          <template #statusCode="{ row }">
+            <el-tag :type="regStatusMeta(row.statusCode).type">
+              {{ regStatusMeta(row.statusCode).text }}
+            </el-tag>
+          </template>
+          <template #operation="{ row }">
+            <el-button
+              v-if="regCanApprove && row.statusCode === 'pending'"
+              class="reset-margin"
+              link
+              type="success"
+              :size="size"
+              @click="regHandleApprove(row)"
+            >
+              审核通过
+            </el-button>
+            <el-button
+              v-if="regCanReject && row.statusCode === 'pending'"
+              class="reset-margin"
+              link
+              type="danger"
+              :size="size"
+              @click="regHandleReject(row)"
+            >
+              审核拒绝
+            </el-button>
+            <el-button
+              v-if="
+                regCanCancel &&
+                (row.statusCode === 'pending' || row.statusCode === 'pass')
+              "
+              class="reset-margin"
+              link
+              type="warning"
+              :size="size"
+              @click="regHandleCancel(row)"
+            >
+              代取消
+            </el-button>
+            <el-button
+              class="reset-margin"
+              link
+              :size="size"
+              @click="regGoCockpit(row)"
+            >
+              活动详情
+            </el-button>
+          </template>
+        </pure-table>
+      </template>
+    </PureTableBar>
+    <PureTableBar
+      v-else-if="activeQueue?.kind === 'attendances'"
+      title="考勤审批"
+      :columns="attColumns"
+      @refresh="attOnSearch"
+    >
+      <template #buttons>
+        <el-input
+          v-model="attKeyword"
+          class="w-48! mr-2!"
+          placeholder="关键词搜索（回车）"
+          clearable
+          @keyup.enter="attOnFilterChange"
+          @clear="attOnFilterChange"
+        />
+        <el-select
+          v-model="attStatusFilter"
+          class="w-40!"
+          placeholder="按状态筛选"
+          @change="attOnFilterChange"
+        >
+          <el-option
+            v-for="opt in attStatusOptions"
+            :key="opt.value"
+            :label="opt.label"
+            :value="opt.value"
+          />
+        </el-select>
+      </template>
+      <template v-slot="{ size, dynamicColumns }">
+        <pure-table
+          row-key="id"
+          align-whole="center"
+          table-layout="auto"
+          :loading="attLoading"
+          :size="size"
+          :data="attDataList"
+          :columns="dynamicColumns"
+          :pagination="attPagination"
+          :paginationSmall="size === 'small' ? true : false"
+          :header-cell-style="{
+            background: 'var(--el-fill-color-light)',
+            color: 'var(--el-text-color-primary)'
+          }"
+          @page-size-change="attHandleSizeChange"
+          @page-current-change="attHandleCurrentChange"
+        >
+          <template #empty>
+            <div v-if="attError" class="queue-feedback" role="alert">
+              {{ attError }}
+              <el-button link type="primary" @click="attOnSearch"
+                >重试</el-button
+              >
+            </div>
+            <p v-else class="queue-feedback" role="status">
+              {{ attLoading ? "正在读取队列…" : "当前筛选没有考勤单据" }}
+            </p>
+          </template>
+          <template #statusCode="{ row }">
+            <el-tag :type="attStatusMeta(row.statusCode).type">
+              {{ attStatusMeta(row.statusCode).text }}
+            </el-tag>
+          </template>
+          <template #operation="{ row }">
+            <!--
+                  按钮态由后端逐条裁决：明确被拒才置灰并给出原因
+                  （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
+                  绝不因为这个增强接口挂了把按钮全灰掉。
+                -->
+            <el-tooltip
+              v-if="attCanApprove && row.statusCode === 'pending'"
+              :content="attStateTip(row.id, 'attendance.approve.sheet')"
+              :disabled="!attStateBlocked(row.id, 'attendance.approve.sheet')"
+            >
+              <span class="inline-block">
+                <el-button
+                  class="reset-margin"
+                  link
+                  type="success"
+                  :size="size"
+                  :disabled="
+                    attStateBlocked(row.id, 'attendance.approve.sheet')
+                  "
+                  @click="attHandleApprove(row)"
+                >
+                  一级通过
+                </el-button>
+              </span>
+            </el-tooltip>
+            <!--
+                  按钮态由后端逐条裁决：明确被拒才置灰并给出原因
+                  （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
+                  绝不因为这个增强接口挂了把按钮全灰掉。
+                -->
+            <el-tooltip
+              v-if="attCanReject && row.statusCode === 'pending'"
+              :content="attStateTip(row.id, 'attendance.reject.sheet')"
+              :disabled="!attStateBlocked(row.id, 'attendance.reject.sheet')"
+            >
+              <span class="inline-block">
+                <el-button
+                  class="reset-margin"
+                  link
+                  type="danger"
+                  :size="size"
+                  :disabled="attStateBlocked(row.id, 'attendance.reject.sheet')"
+                  @click="attHandleReject(row)"
+                >
+                  一级驳回
+                </el-button>
+              </span>
+            </el-tooltip>
+            <!--
+                  按钮态由后端逐条裁决：明确被拒才置灰并给出原因
+                  （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
+                  绝不因为这个增强接口挂了把按钮全灰掉。
+                -->
+            <el-tooltip
+              v-if="
+                attCanFinalApprove && row.statusCode === 'pending_final_review'
+              "
+              :content="attStateTip(row.id, 'attendance.final-approve.sheet')"
+              :disabled="
+                !attStateBlocked(row.id, 'attendance.final-approve.sheet')
+              "
+            >
+              <span class="inline-block">
+                <el-button
+                  class="reset-margin"
+                  link
+                  type="success"
+                  :size="size"
+                  :disabled="
+                    attStateBlocked(row.id, 'attendance.final-approve.sheet')
+                  "
+                  @click="attHandleFinalApprove(row)"
+                >
+                  终审通过
+                </el-button>
+              </span>
+            </el-tooltip>
+            <!--
+                  按钮态由后端逐条裁决：明确被拒才置灰并给出原因
+                  （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
+                  绝不因为这个增强接口挂了把按钮全灰掉。
+                -->
+            <el-tooltip
+              v-if="
+                attCanFinalReject && row.statusCode === 'pending_final_review'
+              "
+              :content="attStateTip(row.id, 'attendance.final-reject.sheet')"
+              :disabled="
+                !attStateBlocked(row.id, 'attendance.final-reject.sheet')
+              "
+            >
+              <span class="inline-block">
+                <el-button
+                  class="reset-margin"
+                  link
+                  type="danger"
+                  :size="size"
+                  :disabled="
+                    attStateBlocked(row.id, 'attendance.final-reject.sheet')
+                  "
+                  @click="attHandleFinalReject(row)"
+                >
+                  终审驳回
+                </el-button>
+              </span>
+            </el-tooltip>
+            <el-button
+              class="reset-margin"
+              link
+              :size="size"
+              @click="attGoCockpit(row)"
+            >
+              活动详情
+            </el-button>
+          </template>
+        </pure-table>
+      </template>
+    </PureTableBar>
+
     <SetupProgressCard />
     <el-card shadow="never" class="summary-card">
       <template #header>
@@ -342,16 +685,6 @@ onMounted(() => {
             </div>
           </div>
           <div class="summary-header-actions">
-            <el-button
-              v-for="action in quickActions"
-              :key="action.path"
-              type="primary"
-              plain
-              size="small"
-              @click="quickCreate(action)"
-            >
-              {{ action.label }}
-            </el-button>
             <el-button
               link
               :loading="summaryLoading"
@@ -492,327 +825,6 @@ onMounted(() => {
         </el-calendar>
       </el-card>
     </div>
-
-    <h2 ref="taskQueue" class="task-queue summary-title" tabindex="-1">
-      工作台待办列表
-    </h2>
-    <el-tabs v-model="activeTab" class="workbench-tabs">
-      <el-tab-pane
-        v-if="canReadPublishReviews"
-        label="活动发布审核"
-        name="publish"
-        lazy
-      >
-        <PendingPublishReviews />
-      </el-tab-pane>
-      <!-- 报名审批：跨所有活动横扫 -->
-      <el-tab-pane label="报名审批" name="registrations">
-        <template v-if="regCanRead">
-          <PureTableBar
-            title="待我审批的报名"
-            :columns="regColumns"
-            @refresh="regOnSearch"
-          >
-            <template #buttons>
-              <el-input
-                v-model="regKeyword"
-                class="w-48! mr-2!"
-                placeholder="关键词搜索（回车）"
-                clearable
-                @keyup.enter="regOnFilterChange"
-                @clear="regOnFilterChange"
-              />
-              <el-select
-                v-model="regStatusFilter"
-                class="w-40!"
-                placeholder="按状态筛选"
-                @change="regOnFilterChange"
-              >
-                <el-option
-                  v-for="opt in regStatusOptions"
-                  :key="opt.value"
-                  :label="opt.label"
-                  :value="opt.value"
-                />
-              </el-select>
-            </template>
-            <template v-slot="{ size, dynamicColumns }">
-              <pure-table
-                row-key="id"
-                adaptive
-                :adaptiveConfig="{ offsetBottom: 108 }"
-                align-whole="center"
-                table-layout="auto"
-                :loading="regLoading"
-                :size="size"
-                :data="regDataList"
-                :columns="dynamicColumns"
-                :pagination="regPagination"
-                :paginationSmall="size === 'small' ? true : false"
-                :header-cell-style="{
-                  background: 'var(--el-fill-color-light)',
-                  color: 'var(--el-text-color-primary)'
-                }"
-                @page-size-change="regHandleSizeChange"
-                @page-current-change="regHandleCurrentChange"
-              >
-                <template #statusCode="{ row }">
-                  <el-tag :type="regStatusMeta(row.statusCode).type">
-                    {{ regStatusMeta(row.statusCode).text }}
-                  </el-tag>
-                </template>
-                <template #operation="{ row }">
-                  <el-button
-                    v-if="regCanApprove && row.statusCode === 'pending'"
-                    class="reset-margin"
-                    link
-                    type="success"
-                    :size="size"
-                    @click="regHandleApprove(row)"
-                  >
-                    审核通过
-                  </el-button>
-                  <el-button
-                    v-if="regCanReject && row.statusCode === 'pending'"
-                    class="reset-margin"
-                    link
-                    type="danger"
-                    :size="size"
-                    @click="regHandleReject(row)"
-                  >
-                    审核拒绝
-                  </el-button>
-                  <el-button
-                    v-if="
-                      regCanCancel &&
-                      (row.statusCode === 'pending' ||
-                        row.statusCode === 'pass')
-                    "
-                    class="reset-margin"
-                    link
-                    type="warning"
-                    :size="size"
-                    @click="regHandleCancel(row)"
-                  >
-                    代取消
-                  </el-button>
-                  <el-button
-                    class="reset-margin"
-                    link
-                    :size="size"
-                    @click="regGoCockpit(row)"
-                  >
-                    活动详情
-                  </el-button>
-                </template>
-              </pure-table>
-            </template>
-          </PureTableBar>
-        </template>
-        <SrvfPermEmpty
-          v-else
-          action="查看报名"
-          code="activity-registration.read.record"
-        />
-      </el-tab-pane>
-
-      <!-- 考勤审批：跨所有活动横扫 -->
-      <el-tab-pane label="考勤审批" name="attendances">
-        <template v-if="attCanRead">
-          <PureTableBar
-            title="待我审批的考勤"
-            :columns="attColumns"
-            @refresh="attOnSearch"
-          >
-            <template #buttons>
-              <el-input
-                v-model="attKeyword"
-                class="w-48! mr-2!"
-                placeholder="关键词搜索（回车）"
-                clearable
-                @keyup.enter="attOnFilterChange"
-                @clear="attOnFilterChange"
-              />
-              <el-select
-                v-model="attStatusFilter"
-                class="w-40!"
-                placeholder="按状态筛选"
-                @change="attOnFilterChange"
-              >
-                <el-option
-                  v-for="opt in attStatusOptions"
-                  :key="opt.value"
-                  :label="opt.label"
-                  :value="opt.value"
-                />
-              </el-select>
-            </template>
-            <template v-slot="{ size, dynamicColumns }">
-              <pure-table
-                row-key="id"
-                adaptive
-                :adaptiveConfig="{ offsetBottom: 108 }"
-                align-whole="center"
-                table-layout="auto"
-                :loading="attLoading"
-                :size="size"
-                :data="attDataList"
-                :columns="dynamicColumns"
-                :pagination="attPagination"
-                :paginationSmall="size === 'small' ? true : false"
-                :header-cell-style="{
-                  background: 'var(--el-fill-color-light)',
-                  color: 'var(--el-text-color-primary)'
-                }"
-                @page-size-change="attHandleSizeChange"
-                @page-current-change="attHandleCurrentChange"
-              >
-                <template #statusCode="{ row }">
-                  <el-tag :type="attStatusMeta(row.statusCode).type">
-                    {{ attStatusMeta(row.statusCode).text }}
-                  </el-tag>
-                </template>
-                <template #operation="{ row }">
-                  <!--
-                  按钮态由后端逐条裁决：明确被拒才置灰并给出原因
-                  （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
-                  绝不因为这个增强接口挂了把按钮全灰掉。
-                -->
-                  <el-tooltip
-                    v-if="attCanApprove && row.statusCode === 'pending'"
-                    :content="attStateTip(row.id, 'attendance.approve.sheet')"
-                    :disabled="
-                      !attStateBlocked(row.id, 'attendance.approve.sheet')
-                    "
-                  >
-                    <span class="inline-block">
-                      <el-button
-                        class="reset-margin"
-                        link
-                        type="success"
-                        :size="size"
-                        :disabled="
-                          attStateBlocked(row.id, 'attendance.approve.sheet')
-                        "
-                        @click="attHandleApprove(row)"
-                      >
-                        一级通过
-                      </el-button>
-                    </span>
-                  </el-tooltip>
-                  <!--
-                  按钮态由后端逐条裁决：明确被拒才置灰并给出原因
-                  （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
-                  绝不因为这个增强接口挂了把按钮全灰掉。
-                -->
-                  <el-tooltip
-                    v-if="attCanReject && row.statusCode === 'pending'"
-                    :content="attStateTip(row.id, 'attendance.reject.sheet')"
-                    :disabled="
-                      !attStateBlocked(row.id, 'attendance.reject.sheet')
-                    "
-                  >
-                    <span class="inline-block">
-                      <el-button
-                        class="reset-margin"
-                        link
-                        type="danger"
-                        :size="size"
-                        :disabled="
-                          attStateBlocked(row.id, 'attendance.reject.sheet')
-                        "
-                        @click="attHandleReject(row)"
-                      >
-                        一级驳回
-                      </el-button>
-                    </span>
-                  </el-tooltip>
-                  <!--
-                  按钮态由后端逐条裁决：明确被拒才置灰并给出原因
-                  （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
-                  绝不因为这个增强接口挂了把按钮全灰掉。
-                -->
-                  <el-tooltip
-                    v-if="
-                      attCanFinalApprove &&
-                      row.statusCode === 'pending_final_review'
-                    "
-                    :content="
-                      attStateTip(row.id, 'attendance.final-approve.sheet')
-                    "
-                    :disabled="
-                      !attStateBlocked(row.id, 'attendance.final-approve.sheet')
-                    "
-                  >
-                    <span class="inline-block">
-                      <el-button
-                        class="reset-margin"
-                        link
-                        type="success"
-                        :size="size"
-                        :disabled="
-                          attStateBlocked(
-                            row.id,
-                            'attendance.final-approve.sheet'
-                          )
-                        "
-                        @click="attHandleFinalApprove(row)"
-                      >
-                        终审通过
-                      </el-button>
-                    </span>
-                  </el-tooltip>
-                  <!--
-                  按钮态由后端逐条裁决：明确被拒才置灰并给出原因
-                  （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
-                  绝不因为这个增强接口挂了把按钮全灰掉。
-                -->
-                  <el-tooltip
-                    v-if="
-                      attCanFinalReject &&
-                      row.statusCode === 'pending_final_review'
-                    "
-                    :content="
-                      attStateTip(row.id, 'attendance.final-reject.sheet')
-                    "
-                    :disabled="
-                      !attStateBlocked(row.id, 'attendance.final-reject.sheet')
-                    "
-                  >
-                    <span class="inline-block">
-                      <el-button
-                        class="reset-margin"
-                        link
-                        type="danger"
-                        :size="size"
-                        :disabled="
-                          attStateBlocked(
-                            row.id,
-                            'attendance.final-reject.sheet'
-                          )
-                        "
-                        @click="attHandleFinalReject(row)"
-                      >
-                        终审驳回
-                      </el-button>
-                    </span>
-                  </el-tooltip>
-                  <el-button
-                    class="reset-margin"
-                    link
-                    :size="size"
-                    @click="attGoCockpit(row)"
-                  >
-                    活动详情
-                  </el-button>
-                </template>
-              </pure-table>
-            </template>
-          </PureTableBar>
-        </template>
-        <SrvfPermEmpty v-else action="查看考勤" code="attendance.read.sheet" />
-      </el-tab-pane>
-    </el-tabs>
   </div>
 </template>
 
@@ -916,14 +928,38 @@ onMounted(() => {
 }
 
 .summary-item-clickable:focus-visible,
-.task-queue:focus-visible {
+.task-queue h2:focus-visible {
   outline: 2px solid var(--el-color-primary);
   outline-offset: 2px;
 }
 
 .task-queue {
+  flex-wrap: wrap;
   margin-bottom: 8px;
+}
+
+.task-queue h2 {
   scroll-margin-top: 96px;
+}
+
+.queue-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+
+  :deep(.el-button + .el-button) {
+    margin-left: 0;
+  }
+}
+
+.queue-feedback {
+  padding: 8px 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.queue-feedback[role="alert"] {
+  color: var(--el-color-danger);
 }
 
 .summary-item-clickable:hover {
