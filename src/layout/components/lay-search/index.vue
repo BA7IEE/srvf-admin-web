@@ -7,6 +7,11 @@ const { bool: show, toggle } = useBoolean();
 function handleSearch() {
   toggle();
 }
+
+function handleTriggerEnter(event: KeyboardEvent) {
+  // A held Enter can repeat on the trigger after focus returns from the dialog.
+  if (event.repeat) event.preventDefault();
+}
 </script>
 
 <template>
@@ -19,6 +24,7 @@ function handleSearch() {
       aria-haspopup="dialog"
       :aria-expanded="show"
       @click="handleSearch"
+      @keydown.enter="handleTriggerEnter"
     >
       <IconifyIconOffline :icon="MenuSearchIcon" aria-hidden="true" />
       <span class="hidden whitespace-nowrap text-xs xl:inline">找功能</span>
