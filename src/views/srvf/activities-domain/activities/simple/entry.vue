@@ -26,6 +26,7 @@ const error = ref("");
 const loading = ref(false);
 const pending = ref(false);
 const dialogOpen = ref(false);
+const recentOpen = ref(false);
 const rows = ref<
   {
     id: string;
@@ -41,7 +42,7 @@ let generation = 0;
 async function loadRow(id: string) {
   const round = generation;
   const row = rows.value.find(r => r.id === id);
-  if (!row) return;
+  if (!row || row.loading) return;
   row.loading = true;
   row.error = "";
   try {
@@ -54,6 +55,19 @@ async function loadRow(id: string) {
     row.loading = false;
   }
 }
+async function loadPreviews() {
+  const round = generation;
+  for (const row of rows.value.slice(0, 5)) {
+    if (round !== generation || !recentOpen.value) break;
+    if (!row.draft) await loadRow(row.id);
+  }
+}
+
+function toggleRecent() {
+  recentOpen.value = !recentOpen.value;
+  if (recentOpen.value) void loadPreviews();
+}
+
 async function load() {
   const round = ++generation;
   userId.value = "";
@@ -68,8 +82,6 @@ async function load() {
     rows.value = store()
       .recent()
       .map(id => ({ id }));
-    // Bounded reads; older references remain available through their link.
-    for (const row of rows.value.slice(0, 5)) await loadRow(row.id);
   } catch (e) {
     error.value =
       e instanceof DOMException
@@ -78,6 +90,7 @@ async function load() {
   } finally {
     if (round === generation) loading.value = false;
   }
+  if (round === generation && recentOpen.value) await loadPreviews();
 }
 
 function openCreate() {
@@ -150,93 +163,97 @@ defineExpose({ openCreate });
 </script>
 
 <template>
-  <el-card shadow="never" class="mb-4" data-testid="simple-entry">
-    <div class="flex-bc flex-wrap gap-3">
-      <div>
-        <h2 class="text-lg font-semibold">筹备我的活动</h2>
-        <p class="mt-1 text-sm">
-          从模板创建单场次草稿，在活动内核对名额和安排。
-        </p>
-      </div>
+  <div class="mb-3" data-testid="simple-entry">
+    <div class="flex flex-wrap items-center gap-2">
       <el-button
         v-if="canCreate"
         type="primary"
         :disabled="loading || !userId || !!error"
         @click="openCreate"
-        >{{ pending ? "继续上次创建" : "筹备单场次活动" }}</el-button
       >
+        {{ pending ? "继续上次创建" : "筹备单场次活动" }}
+      </el-button>
+      <el-button
+        aria-controls="activity-recent-drafts"
+        :aria-expanded="recentOpen"
+        @click="toggleRecent"
+      >
+        最近打开的草稿
+      </el-button>
     </div>
-    <p v-if="!canCreate" class="mt-2 text-sm text-(--el-text-color-secondary)">
-      当前账号没有创建活动权限；已保存的草稿仍可通过下方入口查看。
-    </p>
     <el-alert
       v-if="pending"
-      class="mt-3"
+      class="mt-2"
       type="warning"
       :closable="false"
-      title="本标签页还有待确认的创建，请先继续确认再关闭标签页；清除浏览器数据会丢失这份恢复记录。"
+      title="本标签页有一份创建结果待确认。请继续确认后再关闭页面，暂时不要清除浏览器数据。"
     />
-    <div class="mt-4 border-t border-(--el-border-color-lighter) pt-4">
+    <div
+      v-show="recentOpen"
+      id="activity-recent-drafts"
+      class="mt-2 rounded border border-(--el-border-color-lighter) p-3"
+    >
       <div class="flex-bc flex-wrap gap-2">
-        <h3 class="font-semibold">我在本设备打开过的活动草稿</h3>
+        <p class="text-sm text-(--el-text-color-secondary)">
+          仅显示此浏览器打开过的草稿。换设备时，可通过原详情链接继续。
+        </p>
         <el-button
           link
           type="primary"
           :loading="loading"
           :icon="useRenderIcon(RefreshIcon)"
           @click="load"
-          >刷新本人草稿入口</el-button
+          >刷新最近草稿</el-button
         >
       </div>
-      <p class="mt-1 mb-3 text-sm text-(--el-text-color-secondary)">
-        仅供当前账号在此浏览器找回，不是完整草稿列表。换设备或清除浏览器数据后，请用已收藏的详情链接打开；移除引用不会删除活动。
-      </p>
-      <div
+      <p
         v-if="error"
-        class="mb-2 text-sm text-(--el-color-danger)"
+        class="mt-2 text-sm text-(--el-color-danger)"
         role="alert"
       >
         {{ error }}
-      </div>
-      <p
-        v-if="!loading && !error && !rows.length"
-        class="mt-2 text-sm text-(--el-text-color-secondary)"
-      >
-        还没有本设备记录。创建成功后会出现在这里。
       </p>
-    </div>
-    <ul class="mt-2 space-y-3">
-      <li
-        v-for="row in rows"
-        :key="row.id"
-        class="flex flex-wrap items-center gap-2"
-      >
-        <template v-if="row.draft">
+      <p v-else-if="loading" class="mt-2 text-sm" role="status">
+        正在读取草稿记录…
+      </p>
+      <p v-else-if="!rows.length" class="mt-2 text-sm" role="status">
+        此浏览器还没有打开过的草稿。
+      </p>
+      <ul v-if="rows.length" class="mt-2 space-y-3">
+        <li
+          v-for="row in rows"
+          :key="row.id"
+          class="flex flex-wrap items-center gap-2"
+        >
+          <template v-if="row.draft">
+            <el-button
+              link
+              type="primary"
+              @click="router.push(simpleDraftPath(row.id))"
+            >
+              {{ row.draft.title }}
+            </el-button>
+            <el-tag>{{ statusLabel(row.draft.statusCode) }}</el-tag>
+            <span>{{ reviewLabel(row.draft.review) }}</span>
+          </template>
+          <span v-else>{{ row.error || "此浏览器保存的草稿链接" }}</span>
           <el-button
+            v-if="!row.draft"
             link
-            type="primary"
-            @click="router.push(simpleDraftPath(row.id))"
-            >{{ row.draft.title }}</el-button
+            :loading="row.loading"
+            @click="loadRow(row.id)"
+            >读取草稿</el-button
           >
-          <el-tag>{{ statusLabel(row.draft.statusCode) }}</el-tag
-          ><span>{{ reviewLabel(row.draft.review) }}</span>
-        </template>
-        <span v-else>{{ row.error || "本机保存的活动链接" }}</span>
-        <el-button
-          v-if="!row.draft"
-          link
-          :loading="row.loading"
-          @click="loadRow(row.id)"
-          >读取草稿</el-button
-        >
-        <el-popconfirm
-          title="仅移除此浏览器中的引用，不会删除活动。确定移除？"
-          @confirm="forget(row.id)"
-          ><template #reference
-            ><el-button link type="info">移除本机引用</el-button></template
-          ></el-popconfirm
-        >
-      </li>
-    </ul>
-  </el-card>
+          <el-popconfirm
+            title="仅移除此浏览器中的引用，不会删除活动。确定移除？"
+            @confirm="forget(row.id)"
+          >
+            <template #reference>
+              <el-button link type="info">移除本机引用</el-button>
+            </template>
+          </el-popconfirm>
+        </li>
+      </ul>
+    </div>
+  </div>
 </template>
