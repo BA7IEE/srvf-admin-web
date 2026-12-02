@@ -184,6 +184,8 @@ interface DialogOptions extends DialogProps {
   hideFooter?: boolean;
   /** 确定按钮的 `Popconfirm` 气泡确认框相关配置 */
   popconfirm?: Popconfirm;
+  /** 默认确认按钮的文案 */
+  confirmButtonText?: string;
   /** 点击确定按钮后是否开启 `loading` 加载动画 */
   sureBtnLoading?: boolean;
   /**

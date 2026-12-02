@@ -175,12 +175,7 @@ onMounted(onSearch);
 
 <template>
   <div class="drawer-toolbar">
-    <el-button
-      v-if="canAdd"
-      type="primary"
-      size="small"
-      @click="openAddMemberDialog"
-    >
+    <el-button v-if="canAdd" type="primary" @click="openAddMemberDialog">
       添加成员
     </el-button>
     <el-input
@@ -263,7 +258,8 @@ onMounted(onSearch);
 <style scoped lang="scss">
 .drawer-toolbar {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   align-items: center;
   margin-bottom: 12px;
 }

@@ -72,13 +72,15 @@ defineExpose({ getRef, flushBody });
     <el-form-item label="标题" prop="title">
       <el-input v-model="model.title" maxlength="200" />
     </el-form-item>
-    <el-form-item label="类型" prop="contentTypeCode">
+    <el-form-item label="内容类型" prop="contentTypeCode">
       <el-select
         v-model="model.contentTypeCode"
         filterable
         allow-create
         default-first-option
-        placeholder="content_type 字典(查不到可手填码)"
+        :placeholder="
+          typeOptions.length ? '选择内容类型' : '输入已有的内容类型编码'
+        "
         class="w-full!"
       >
         <el-option
@@ -88,6 +90,9 @@ defineExpose({ getRef, flushBody });
           :value="o.value"
         />
       </el-select>
+      <p v-if="!typeOptions.length" class="mt-1 text-xs">
+        暂无可选类型。不知道编码时，请联系管理员。
+      </p>
     </el-form-item>
     <el-form-item label="可见性" prop="visibilityCode">
       <el-select v-model="model.visibilityCode" class="w-full!">

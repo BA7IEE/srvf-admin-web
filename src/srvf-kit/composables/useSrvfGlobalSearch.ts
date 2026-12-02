@@ -1,8 +1,8 @@
-import { ref, shallowRef } from "vue";
+import { ref, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 import dayjs from "dayjs";
 import { useDebounceFn } from "@vueuse/core";
-import { hasPerms } from "@/utils/auth";
+import { getRecentAccountId, hasPerms, recentSessionEpoch } from "@/utils/auth";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 import {
@@ -238,13 +238,19 @@ export function useSrvfGlobalSearch() {
     }
   }
 
-  async function runSearch(raw: string) {
+  async function runSearch(raw: string, epoch: number) {
+    if (epoch !== recentSessionEpoch.value) return;
+    const account = getRecentAccountId();
     const q = raw.trim();
     if (!q) {
       groups.value = [];
       loading.value = false;
       return;
     }
+    const isCurrent = () =>
+      epoch === recentSessionEpoch.value &&
+      account === getRecentAccountId() &&
+      keyword.value.trim() === q;
     loading.value = true;
     try {
       const settled = await Promise.all([
@@ -254,13 +260,13 @@ export function useSrvfGlobalSearch() {
         searchContents(q)
       ]);
       // 仅当仍是最新关键词时落地，避免慢请求覆盖后输入的结果
-      if (keyword.value.trim() === q) {
+      if (isCurrent()) {
         groups.value = settled.filter(
           (g): g is SrvfSearchResultGroup => g !== null
         );
       }
     } finally {
-      if (keyword.value.trim() === q) loading.value = false;
+      if (isCurrent()) loading.value = false;
     }
   }
 
@@ -272,7 +278,7 @@ export function useSrvfGlobalSearch() {
       loading.value = false;
       return;
     }
-    debouncedSearch(keyword.value);
+    debouncedSearch(keyword.value, recentSessionEpoch.value);
   }
 
   function reset() {
@@ -281,8 +287,16 @@ export function useSrvfGlobalSearch() {
     loading.value = false;
   }
 
+  watch(recentSessionEpoch, reset, { flush: "sync" });
+
   /** 跳目标（作战室或列表页）+ 记一条最近访问；面板自身的关闭交给调用方 */
   function jump(target: SrvfJumpTarget) {
+    if (
+      !recents.contains(target) &&
+      !groups.value.some(group => group.items.includes(target))
+    ) {
+      return;
+    }
     if (target.routeName) {
       useMultiTagsStoreHook().handleTags("push", {
         path: target.path,
