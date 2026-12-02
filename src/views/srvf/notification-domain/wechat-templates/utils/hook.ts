@@ -23,6 +23,11 @@ type TemplateRow = {
   updatedAt: string | null;
 };
 
+function notificationTypeLabel(label: string, code: string) {
+  const name = label.trim();
+  return name && name !== code ? name : "未命名通知类型";
+}
+
 export function useWechatTemplates() {
   const dict = useSrvfDictStoreHook();
   dict.ensureTypes(["notification_type"]);
@@ -35,34 +40,35 @@ export function useWechatTemplates() {
   const formRef = ref();
 
   const columns: TableColumnList = [
+    { label: "通知类型", prop: "typeLabel", minWidth: 120 },
     {
-      label: "通知类型",
-      prop: "typeLabel",
-      minWidth: 160,
-      formatter: ({ typeLabel, notificationTypeCode }) =>
-        typeLabel || notificationTypeCode
+      label: "微信渠道",
+      prop: "enabled",
+      width: 92,
+      slot: "enabled"
     },
-    { label: "类型码", prop: "notificationTypeCode", minWidth: 160 },
     {
-      label: "模板 ID",
+      label: "类型代码",
+      prop: "notificationTypeCode",
+      minWidth: 160,
+      hide: true
+    },
+    {
+      label: "微信模板 ID",
       prop: "templateId",
       minWidth: 220,
-      formatter: ({ templateId }) => templateId || "未配置"
-    },
-    {
-      label: "启用",
-      prop: "enabled",
-      minWidth: 90,
-      slot: "enabled"
+      formatter: ({ templateId }) => templateId || "未配置",
+      hide: true
     },
     {
       label: "更新时间",
       prop: "updatedAt",
       minWidth: 165,
       formatter: ({ updatedAt }) =>
-        updatedAt ? dayjs(updatedAt).format("YYYY-MM-DD HH:mm") : "—"
+        updatedAt ? dayjs(updatedAt).format("YYYY-MM-DD HH:mm") : "—",
+      hide: true
     },
-    { label: "操作", fixed: "right" as const, width: 120, slot: "operation" }
+    { label: "操作", fixed: "right" as const, width: 96, slot: "operation" }
   ];
 
   /** 取 notification_type 字典项(全部类型;无 dict 权限 → 空) */
@@ -107,7 +113,7 @@ export function useWechatTemplates() {
         const t = tplMap.get(ti.code);
         return {
           notificationTypeCode: ti.code,
-          typeLabel: ti.label,
+          typeLabel: notificationTypeLabel(ti.label, ti.code),
           templateId: t?.templateId ?? null,
           enabled: t?.enabled ?? false,
           remarks: t?.remarks ?? null,
@@ -119,7 +125,10 @@ export function useWechatTemplates() {
         if (!rows.some(r => r.notificationTypeCode === code)) {
           rows.push({
             notificationTypeCode: code,
-            typeLabel: dict.label("notification_type", code),
+            typeLabel: notificationTypeLabel(
+              dict.label("notification_type", code),
+              code
+            ),
             templateId: t.templateId,
             enabled: t.enabled,
             remarks: t.remarks,
@@ -146,11 +155,12 @@ export function useWechatTemplates() {
       remarks: row.remarks ?? ""
     };
     addDialog({
-      title: `配置微信模板 · ${row.typeLabel || row.notificationTypeCode}`,
+      title: `配置「${row.typeLabel}」的微信模板`,
       width: "46%",
       draggable: true,
       fullscreen: deviceDetection(),
       closeOnClickModal: false,
+      confirmButtonText: "保存模板",
       sureBtnLoading: true,
       props: { formInline: initial },
       contentRenderer: () => h(WechatTemplateForm, { ref: formRef }),
