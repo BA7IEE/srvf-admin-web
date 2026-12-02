@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from "vue";
-import dayjs from "dayjs";
-import { message } from "@/utils/message";
+import { eventLabel, formatAuditTime } from "./utils/business";
 import {
   getAuditLogDetail,
   auditLogErrorMessage,
@@ -12,9 +11,10 @@ defineOptions({
   name: "SrvfAuditLogDetailDrawer"
 });
 
-const props = defineProps<{ id: string }>();
+const props = defineProps<{ id: string; canRead: () => boolean }>();
 
 const loading = ref(false);
+const failure = ref("");
 const detail = ref<AuditLogDetail | null>(null);
 
 /** 打码后的 before/after 快照与 extra 元数据都是任意结构，统一走 JSON 缩进展示，不臆造字段级 diff。 */
@@ -24,16 +24,16 @@ function pretty(obj: Record<string, unknown> | null | undefined) {
 }
 
 async function load() {
-  if (!props.id) return;
+  if (!props.id || !props.canRead()) return;
   loading.value = true;
   detail.value = null;
+  failure.value = "";
   try {
     const { code, data } = await getAuditLogDetail(props.id);
     if (code === 0) detail.value = data;
-  } catch (error: any) {
-    message(auditLogErrorMessage(error, "查看审计记录详情失败"), {
-      type: "error"
-    });
+    else failure.value = "查看审计记录详情失败";
+  } catch (error) {
+    failure.value = auditLogErrorMessage(error, "查看审计记录详情失败");
   } finally {
     loading.value = false;
   }
@@ -43,14 +43,14 @@ onMounted(load);
 </script>
 
 <template>
-  <div v-loading="loading">
+  <div v-if="canRead()" v-loading="loading">
     <template v-if="detail">
       <el-descriptions :column="1" border>
-        <el-descriptions-item label="时间">
-          {{ dayjs(detail.createdAt).format("YYYY-MM-DD HH:mm:ss") }}
+        <el-descriptions-item label="时间（北京时间）">
+          {{ formatAuditTime(detail.createdAt) }}
         </el-descriptions-item>
         <el-descriptions-item label="事件">
-          {{ detail.event }}
+          {{ eventLabel(detail.event) }} · <code>{{ detail.event }}</code>
         </el-descriptions-item>
         <el-descriptions-item label="资源">
           {{ detail.resourceType }} / {{ detail.resourceId ?? "—" }}
@@ -87,7 +87,7 @@ onMounted(load);
         <pre class="json-block">{{ pretty(detail.context.extra) }}</pre>
       </template>
     </template>
-    <el-empty v-else-if="!loading" description="暂无数据" />
+    <p v-else-if="failure" role="alert">{{ failure }}</p>
   </div>
 </template>
 

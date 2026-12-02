@@ -1,42 +1,21 @@
-import dayjs from "dayjs";
 import { h } from "vue";
-import { hasPerms } from "@/utils/auth";
-import { useSrvfList } from "@/srvf-kit";
 import { addDrawer } from "@/components/ReDrawer";
 import DetailDrawer from "../detail-drawer.vue";
-import {
-  getAuditLogs,
-  type AuditLogItem,
-  type AuditLogListQuery
-} from "@/api/srvf-audit-log";
+import type { AuditLogItem } from "@/api/srvf-audit-log";
+import { formatAuditTime } from "./business";
+import { useAuditQuery } from "./query";
 
 export function useAuditLogs() {
-  /** 读权限（后端真实 RBAC 码）；无权限不请求、不渲染表格 */
-  const canRead = hasPerms("audit-log.read.entry");
-
-  const {
-    dataList,
-    loading,
-    pagination,
-    onSearch,
-    handleSizeChange,
-    handleCurrentChange
-  } = useSrvfList<AuditLogItem, AuditLogListQuery>({
-    fetch: getAuditLogs,
-    buildParams: () => ({}),
-    errorMessage: "加载审计日志失败",
-    canRead
-  });
+  const query = useAuditQuery();
 
   const columns: TableColumnList = [
     {
-      label: "时间",
+      label: "时间（北京时间）",
       prop: "createdAt",
       minWidth: 170,
-      formatter: ({ createdAt }) =>
-        dayjs(createdAt).format("YYYY-MM-DD HH:mm:ss")
+      formatter: ({ createdAt }) => formatAuditTime(createdAt)
     },
-    { label: "事件", prop: "event", minWidth: 160 },
+    { label: "事件", prop: "event", minWidth: 190, slot: "event" },
     { label: "资源类型", prop: "resourceType", minWidth: 140 },
     {
       label: "资源 ID",
@@ -56,23 +35,15 @@ export function useAuditLogs() {
 
   /** 详情抽屉（点开单条,重拉 GET .../{id}，与列表内存态各自独立） */
   function openDetail(row: AuditLogItem) {
+    if (!query.canRead.value) return;
     addDrawer({
       title: "审计记录详情",
-      size: "560px",
+      size: "min(560px, 100vw)",
       hideFooter: true,
-      contentRenderer: () => h(DetailDrawer, { id: row.id })
+      contentRenderer: () =>
+        h(DetailDrawer, { id: row.id, canRead: () => query.canRead.value })
     });
   }
 
-  return {
-    canRead,
-    loading,
-    columns,
-    dataList,
-    pagination,
-    onSearch,
-    handleSizeChange,
-    handleCurrentChange,
-    openDetail
-  };
+  return { ...query, columns, openDetail };
 }
