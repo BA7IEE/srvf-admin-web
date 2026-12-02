@@ -43,6 +43,7 @@ export function useMembers() {
   /** 等级下拉选项（来自 type=member_grade 字典；空数组 = 退化为文本输入） */
   const gradeOptions = ref<MemberGradeOption[]>([]);
   let gradeResolved = false;
+  let gradeOptionsRequest: Promise<void> | undefined;
 
   /** 读权限（后端真实 RBAC 码）；无权限不请求、不渲染表格 */
   const canRead = hasPerms("member.read.record");
@@ -133,9 +134,15 @@ export function useMembers() {
    * 懒加载 member_grade 字典做等级下拉。
    * 无 dict 读权限 / 查不到 type / 后端不可达 → 静默保持空 → 表单退化为文本输入。
    */
-  async function ensureGradeOptions() {
-    if (gradeResolved) return;
-    gradeResolved = true;
+  function ensureGradeOptions() {
+    if (gradeResolved) return Promise.resolve();
+    gradeOptionsRequest ??= loadGradeOptions().finally(() => {
+      gradeOptionsRequest = undefined;
+    });
+    return gradeOptionsRequest;
+  }
+
+  async function loadGradeOptions() {
     try {
       const { code, data } = await getDictTypes({
         status: "ACTIVE",
@@ -143,7 +150,10 @@ export function useMembers() {
       });
       if (code !== 0) return;
       const gradeType = data.items.find(t => t.code === "member_grade");
-      if (!gradeType) return;
+      if (!gradeType) {
+        gradeResolved = true;
+        return;
+      }
       const res = await getDictItems({
         typeId: gradeType.id,
         status: "ACTIVE",
@@ -154,17 +164,20 @@ export function useMembers() {
           label: i.label,
           value: i.code
         }));
+        gradeResolved = true;
       }
     } catch {
-      // 无 dict 读权限 / 后端不可达 → 保持空 → 表单退化为文本输入
+      // 保留已有选项；临时失败时，下次打开可重试。
     }
   }
 
   /** 新建 / 编辑弹窗（编辑时 memberNo 置灰只读，仅提交后端白名单 displayName / gradeCode） */
   async function openDialog(title: "新建" | "编辑", row?: MemberItem) {
-    await ensureGradeOptions();
     const isEdit = title === "编辑";
-    if (!isEdit) dict.ensureTypes(["join_source"]);
+    await Promise.all([
+      ensureGradeOptions(),
+      isEdit ? undefined : dict.ensureType("join_source")
+    ]);
     addDialog({
       title: `${title}队员`,
       width: "42%",
