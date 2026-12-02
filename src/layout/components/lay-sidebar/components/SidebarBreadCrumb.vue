@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import { ref, watch, onMounted, toRaw } from "vue";
 import { getParentPaths, findRouteByPath } from "@/router/utils";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
+import SrvfSettingsLocation from "@/views/srvf/settings-center/location.vue";
 
 const route = useRoute();
 const levelList = ref([]);
@@ -104,7 +105,11 @@ watch(
 </script>
 
 <template>
-  <el-breadcrumb class="leading-12.5! select-none" separator="/">
+  <SrvfSettingsLocation
+    v-if="route.meta.activePath === '/srvf/settings-center'"
+    class="leading-12.5!"
+  />
+  <el-breadcrumb v-else class="leading-12.5! select-none" separator="/">
     <transition-group name="breadcrumb">
       <el-breadcrumb-item
         v-for="item in levelList"
