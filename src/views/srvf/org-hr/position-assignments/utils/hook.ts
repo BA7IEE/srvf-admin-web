@@ -27,7 +27,7 @@ import AssignmentHistory from "../assignment-history.vue";
 /**
  * 全局任职总表（跨组织跨队员横扫,只读+撤销;expand=member,position,organization
  * 直接出摘要,无需二次 resolveLabels）。任命创建入口在组织架构页「在任职务」面板
- * （需要先锚定所属组织,总表不做创建）。
+ * （需要先锚定所属组织,总表通过既有组织面板进入办理）。
  */
 export function usePositionAssignmentList() {
   const router = useRouter();
@@ -99,6 +99,7 @@ export function usePositionAssignmentList() {
     {
       label: "队员",
       prop: "member",
+      align: "left",
       minWidth: 150,
       formatter: ({ member }) => formatVisibleMember(member)
     },
@@ -106,12 +107,13 @@ export function usePositionAssignmentList() {
       label: "组织",
       prop: "organization",
       minWidth: 160,
-      formatter: ({ organization, organizationId }) =>
-        organization?.name ?? organizationId
+      align: "left",
+      slot: "organization"
     },
     {
       label: "职务",
       prop: "position",
+      align: "left",
       minWidth: 110,
       formatter: ({ position, positionId }) => position?.name ?? positionId
     },
