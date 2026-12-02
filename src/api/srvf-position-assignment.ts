@@ -28,7 +28,9 @@ export const ASSIGNMENT_STATUS_TAG: Record<
 export type AssignmentExpandedMember = {
   id: string;
   memberNo: string;
-  displayName: string;
+  label?: string | null;
+  realName?: string | null;
+  nickname?: string | null;
   gradeCode: string | null;
 };
 

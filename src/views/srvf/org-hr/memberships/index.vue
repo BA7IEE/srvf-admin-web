@@ -87,7 +87,7 @@ onMounted(() => {
         />
       </el-select>
       <el-button type="warning" plain @click="goConflicts">
-        归属体检
+        检查部门归属冲突
       </el-button>
     </template>
     <template #membershipType="{ row }">

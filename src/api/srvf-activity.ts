@@ -58,6 +58,8 @@ export type ActivityListQuery = {
   initiatedByMe?: boolean;
   /** true 时列表项附带 registrationCount / attendanceSheetCount */
   includeStats?: boolean;
+  /** 纳入可见的已归档活动；不改变组织范围及 USER 状态白名单。 */
+  includeArchived?: boolean;
 };
 export type ActivityListResult = Envelope<PageResult<ActivityItem>>;
 

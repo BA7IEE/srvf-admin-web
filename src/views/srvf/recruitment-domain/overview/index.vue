@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { bizErrorMessage } from "@/api/srvf-error";
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, nextTick, onMounted } from "vue";
 import { useRouter } from "vue-router";
+import type { ElButton } from "element-plus";
+import {
+  openRecruitmentCycle,
+  recruitmentSourceAt
+} from "../cycles/utils/navigation";
 import { hasPerms } from "@/utils/auth";
-import { message } from "@/utils/message";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import { SrvfPageIntro, SrvfPermEmpty } from "@/srvf-kit";
 import {
@@ -31,6 +35,9 @@ defineOptions({
  * (后端 handoff 明示 team-join 计数「可用各列表分页 total 自拼」),不发明统计端点。
  */
 const router = useRouter();
+const source = recruitmentSourceAt(router);
+const restoredCycleId = source?.kind === "overview" ? source.cycleId : "";
+const recEntry = ref<InstanceType<typeof ElButton>>();
 
 const canReadRecruitment = hasPerms("recruitment-application.read.record");
 const canReadTeamJoin = hasPerms("team-join-application.read.record");
@@ -39,7 +46,9 @@ const canReadTeamJoin = hasPerms("team-join-application.read.record");
 const recCycles = ref<RecruitmentCycle[]>([]);
 const recCycleId = ref("");
 const recStats = ref<RecruitmentCycleStats | null>(null);
-const recLoading = ref(false);
+const recLoading = ref(true);
+const recError = ref("");
+let recRead = 0;
 
 type FunnelBlock = { label: string; value: number; hint?: string };
 
@@ -65,34 +74,53 @@ const recFunnel = computed<FunnelBlock[]>(() => {
 });
 
 async function loadRecCycles() {
+  recLoading.value = true;
+  recError.value = "";
   try {
     const { code, data } = await getRecruitmentCycles({
       page: 1,
       pageSize: 50
     });
-    if (code === 0) {
-      recCycles.value = data.items;
-      if (!recCycleId.value && data.items.length) {
-        recCycleId.value = data.items[0].id;
-        await loadRecStats();
-      }
+    if (code !== 0) {
+      recError.value = "未能取得招新轮次";
+      return;
     }
-  } catch (error: any) {
-    message(bizErrorMessage(error, "加载招新轮次失败"), { type: "error" });
+    recCycles.value = data.items;
+    recCycleId.value = data.items.some(c => c.id === restoredCycleId)
+      ? restoredCycleId
+      : (data.items[0]?.id ?? "");
+    if (recCycleId.value) {
+      const stats = loadRecStats();
+      if (recCycleId.value === restoredCycleId) {
+        await nextTick();
+        recEntry.value?.ref?.focus();
+      }
+      await stats;
+    }
+  } catch (error: unknown) {
+    recError.value = bizErrorMessage(error, "未能取得招新轮次");
+  } finally {
+    recLoading.value = false;
   }
 }
 
 async function loadRecStats() {
-  if (!recCycleId.value) return;
+  const id = recCycleId.value;
+  const read = ++recRead;
+  recStats.value = null;
+  recError.value = "";
+  if (!id) return;
   recLoading.value = true;
   try {
-    const { code, data } = await getCycleStats(recCycleId.value);
-    if (code === 0) recStats.value = data;
-  } catch (error: any) {
-    recStats.value = null;
-    message(bizErrorMessage(error, "加载招新阶段人数失败"), { type: "error" });
+    const { code, data } = await getCycleStats(id);
+    if (read !== recRead) return;
+    if (code === 0 && data) recStats.value = data;
+    else recError.value = "未能取得招新阶段人数";
+  } catch (error: unknown) {
+    if (read === recRead)
+      recError.value = bizErrorMessage(error, "未能取得招新阶段人数");
   } finally {
-    recLoading.value = false;
+    if (read === recRead) recLoading.value = false;
   }
 }
 
@@ -105,62 +133,77 @@ function goRecCockpit() {
     params: { id: cycle.id },
     meta: { title: `招新 · ${cycle.name}` }
   });
-  router.push(`/srvf/recruitment-domain/cycles/${cycle.id}`);
+  openRecruitmentCycle(router, { kind: "overview", cycleId: cycle.id });
 }
 
 /* ----------------------------- 门二 · 入队 ----------------------------- */
 const tjCycles = ref<TeamJoinCycle[]>([]);
 const tjCycleId = ref("");
-const tjLoading = ref(false);
+const tjLoading = ref(true);
+const tjError = ref("");
+let tjRead = 0;
 /** statusCode → 数量（各状态一次 pageSize=1 查询取 total 自拼,后端 handoff 背书） */
-const tjCounts = ref<Record<string, number>>({});
+const tjCounts = ref<Record<string, number> | null>(null);
 
 /** 门二漏斗阶段顺序（contract 闭集 TJ_APP_STATUS_LABEL 的业务推进序;rejected 单列尾注） */
 const TJ_FUNNEL_ORDER = ["joining", "pending_evaluation", "approved", "joined"];
 
-const tjFunnel = computed<FunnelBlock[]>(() =>
-  TJ_FUNNEL_ORDER.map(code => ({
+const tjFunnel = computed<FunnelBlock[]>(() => {
+  const counts = tjCounts.value;
+  if (!counts) return [];
+  return TJ_FUNNEL_ORDER.map(code => ({
     label: TJ_APP_STATUS_LABEL[code] ?? code,
-    value: tjCounts.value[code] ?? 0
-  }))
-);
-const tjRejected = computed(() => tjCounts.value["rejected"] ?? 0);
+    value: counts[code]
+  }));
+});
 
 async function loadTjCycles() {
+  tjLoading.value = true;
+  tjError.value = "";
   try {
     const { code, data } = await getTeamJoinCycles({ page: 1, pageSize: 50 });
-    if (code === 0) {
-      tjCycles.value = data.items;
-      if (!tjCycleId.value && data.items.length) {
-        tjCycleId.value = data.items[0].id;
-        await loadTjCounts();
-      }
+    if (code !== 0) {
+      tjError.value = "未能取得入队轮次";
+      return;
     }
-  } catch (error: any) {
-    message(bizErrorMessage(error, "加载入队轮次失败"), { type: "error" });
+    tjCycles.value = data.items;
+    tjCycleId.value = data.items[0]?.id ?? "";
+    if (tjCycleId.value) await loadTjCounts();
+  } catch (error: unknown) {
+    tjError.value = bizErrorMessage(error, "未能取得入队轮次");
+  } finally {
+    tjLoading.value = false;
   }
 }
 
 async function loadTjCounts() {
-  if (!tjCycleId.value) return;
+  const id = tjCycleId.value;
+  const read = ++tjRead;
+  tjCounts.value = null;
+  tjError.value = "";
+  if (!id) return;
   tjLoading.value = true;
   try {
     const codes = [...TJ_FUNNEL_ORDER, "rejected"];
     const results = await Promise.all(
-      codes.map(statusCode =>
-        getTeamJoinApplications({
-          cycleId: tjCycleId.value,
+      codes.map(async statusCode => {
+        const res = await getTeamJoinApplications({
+          cycleId: id,
           statusCode,
           page: 1,
           pageSize: 1
-        })
-          .then(res => (res.code === 0 ? res.data.total : 0))
-          .catch(() => 0)
-      )
+        });
+        if (res.code !== 0 || !Number.isFinite(res.data?.total))
+          throw new Error("未能取得入队阶段人数");
+        return [statusCode, res.data.total] as const;
+      })
     );
-    tjCounts.value = Object.fromEntries(codes.map((c, i) => [c, results[i]]));
+    if (read === tjRead) tjCounts.value = Object.fromEntries(results);
+  } catch (error: unknown) {
+    if (read === tjRead)
+      tjError.value = bizErrorMessage(error, "未能取得入队阶段人数");
   } finally {
-    tjLoading.value = false;
+    if (read === tjRead) tjLoading.value = false;
   }
 }
 
@@ -186,7 +229,7 @@ onMounted(() => {
   <div class="main">
     <SrvfPageIntro
       class="mb-2"
-      title="两道门总览：第一道门「招新」把报名者变成持编号的志愿者，第二道门「入队」把志愿者变成正式队员。选择轮次查看各阶段人数，点「去处理」进入对应详情页操作。"
+      title="两道门总览：第一道门「招新」把报名者变成持编号的志愿者，第二道门「入队」把志愿者变成正式队员。选择轮次查看各阶段人数，点「查看招新轮次」或「查看入队轮次」进入对应详情。"
     />
 
     <!-- 门一 · 招新 -->
@@ -197,6 +240,7 @@ onMounted(() => {
           <div class="gate-actions">
             <el-select
               v-model="recCycleId"
+              :disabled="recLoading"
               placeholder="选择招新轮次"
               size="small"
               style="width: 200px"
@@ -210,17 +254,31 @@ onMounted(() => {
               />
             </el-select>
             <el-button
+              ref="recEntry"
               size="small"
               :disabled="!recCycleId"
               @click="goRecCockpit"
             >
-              去处理
+              查看招新轮次
             </el-button>
           </div>
         </div>
       </template>
       <template v-if="canReadRecruitment">
-        <el-skeleton v-if="recLoading && !recStats" animated :rows="2" />
+        <el-skeleton v-if="recLoading" animated :rows="2" />
+        <el-alert
+          v-else-if="recError"
+          :title="recError"
+          type="error"
+          show-icon
+          :closable="false"
+        >
+          <el-button
+            size="small"
+            @click="recCycleId ? loadRecStats() : loadRecCycles()"
+            >重试读取招新数据</el-button
+          >
+        </el-alert>
         <div v-else-if="recFunnel.length" class="funnel">
           <template v-for="(block, i) in recFunnel" :key="block.label">
             <div v-if="i" class="funnel-arrow">→</div>
@@ -250,6 +308,7 @@ onMounted(() => {
           <div class="gate-actions">
             <el-select
               v-model="tjCycleId"
+              :disabled="tjLoading"
               placeholder="选择入队轮次"
               size="small"
               style="width: 200px"
@@ -263,14 +322,27 @@ onMounted(() => {
               />
             </el-select>
             <el-button size="small" :disabled="!tjCycleId" @click="goTjCockpit">
-              去处理
+              查看入队轮次
             </el-button>
           </div>
         </div>
       </template>
       <template v-if="canReadTeamJoin">
         <el-skeleton v-if="tjLoading" animated :rows="2" />
-        <template v-else-if="tjCycles.length">
+        <el-alert
+          v-else-if="tjError"
+          :title="tjError"
+          type="error"
+          show-icon
+          :closable="false"
+        >
+          <el-button
+            size="small"
+            @click="tjCycleId ? loadTjCounts() : loadTjCycles()"
+            >重试读取入队数据</el-button
+          >
+        </el-alert>
+        <template v-else-if="tjCounts">
           <div class="funnel">
             <template v-for="(block, i) in tjFunnel" :key="block.label">
               <div v-if="i" class="funnel-arrow">→</div>
@@ -281,7 +353,7 @@ onMounted(() => {
             </template>
           </div>
           <div class="funnel-footnote">
-            已拒 {{ tjRejected }} 人（不计入推进链）
+            已拒 {{ tjCounts.rejected }} 人（不计入推进链）
           </div>
         </template>
         <el-empty v-else description="暂无入队轮次，先到「入队轮次」页新建" />

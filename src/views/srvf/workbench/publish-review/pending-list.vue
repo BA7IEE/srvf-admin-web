@@ -1,41 +1,34 @@
 <script setup lang="ts">
 import { useRouter } from "vue-router";
-import { PureTableBar } from "@/components/RePureTableBar";
 import { SrvfPermEmpty } from "@/srvf-kit";
-import { objectValue } from "./snapshot";
-import { readPermission } from "./state";
+import { approvalEffect, frozenTitle } from "./snapshot";
+import { changeFacts } from "./change-facts";
+import ReviewSummary from "./review-summary.vue";
+import { readPermission, statusLabels } from "./state";
 import { usePendingPublishReviews } from "./use-pending";
-import type { PublishReview } from "@/api/srvf-activity-publish-review";
 
 defineOptions({ name: "SrvfPendingPublishReviews" });
 const router = useRouter();
 const { canRead, rows, loading, error, pagination, load } =
   usePendingPublishReviews();
-const columns: TableColumnList = [
-  { label: "待审活动", slot: "activity", minWidth: 230 },
-  { label: "申请", slot: "request", minWidth: 125 },
-  { label: "提交时间", prop: "submittedAt", minWidth: 200 },
-  { label: "操作", slot: "operation", width: 110, fixed: "right" }
-];
-function title(row: PublishReview) {
-  const activity = row.snapshot.activity;
-  return objectValue(activity) && typeof activity.title === "string"
-    ? activity.title
-    : row.activityTitle;
-}
-function open(row: PublishReview) {
-  router.push({
-    name: "SrvfPublishReviewDetail",
-    params: { reviewId: row.id }
-  });
+
+function open(reviewId: string) {
+  router.push({ name: "SrvfPublishReviewDetail", params: { reviewId } });
 }
 </script>
 
 <template>
-  <div data-testid="publish-review-list">
-    <p class="review-list-intro">
-      核对申请中冻结的活动安排后，决定是否通过并发布，或写明原因退回。可见范围由当前权限决定；看得到申请不代表能审核。
-    </p>
+  <section
+    v-if="canRead"
+    data-testid="publish-review-list"
+    aria-label="待审发布申请"
+  >
+    <div class="list-heading">
+      <h3>待审发布申请</h3>
+      <el-button size="small" :disabled="loading" @click="load()">{{
+        error ? "重试" : "刷新"
+      }}</el-button>
+    </div>
     <el-alert
       v-if="error"
       :title="error"
@@ -43,62 +36,77 @@ function open(row: PublishReview) {
       :closable="false"
       show-icon
     />
-    <PureTableBar
-      v-if="canRead"
-      title="待处理的活动发布申请"
-      :columns="columns"
-      @refresh="load()"
-    >
-      <template #default="{ size, dynamicColumns }">
-        <pure-table
-          row-key="id"
-          :data="rows"
-          :columns="dynamicColumns"
-          :size="size"
-          :loading="loading"
-          :pagination="pagination"
-          :pagination-small="size === 'small'"
-          @page-current-change="load"
-        >
-          <template #activity="{ row }">
-            <strong>{{ title(row) }}</strong>
-            <div class="review-list-meta">
-              承办组织标识：{{ row.organizationId }}
-            </div>
-          </template>
-          <template #request="{ row }"
-            >{{ row.requestType === "initial" ? "初次发布" : "发布后变更" }} ·
-            第 {{ row.requestVersion }} 次</template
-          >
-          <template #operation="{ row }"
-            ><el-button link type="primary" @click="open(row)"
+    <div v-loading="loading" :aria-busy="loading">
+      <ul v-if="rows.length" class="review-list">
+        <li v-for="row in rows" :key="row.id">
+          <div class="list-heading">
+            <h4>{{ frozenTitle(row.snapshot) }}</h4>
+            <el-button link type="primary" @click="open(row.id)"
               >核对申请</el-button
-            ></template
-          >
-          <template #empty
-            ><el-empty
-              :description="
-                error
-                  ? '列表读取失败，请点击刷新重试'
-                  : '当前可见组织范围内没有待审申请'
-              "
-          /></template>
-        </pure-table>
-      </template>
-    </PureTableBar>
-    <SrvfPermEmpty v-else action="查看活动发布审核" :code="readPermission" />
-  </div>
+            >
+          </div>
+          <ReviewSummary
+            :review="row"
+            :changes="
+              row.requestType === 'change'
+                ? (changeFacts(row) ?? undefined)
+                : undefined
+            "
+          />
+          <p v-if="row.status === 'pending'">
+            {{ approvalEffect(row.requestType) }} 能否审核以核对页为准。
+          </p>
+          <p v-else>{{ statusLabels[row.status] }}，不能再作新决定。</p>
+        </li>
+      </ul>
+      <p v-else-if="loading" role="status">正在读取待审申请…</p>
+      <el-empty
+        v-else-if="!error"
+        description="当前可见组织范围内没有待审申请"
+      />
+    </div>
+    <el-pagination
+      v-if="pagination.total > pagination.pageSize"
+      size="small"
+      background
+      layout="prev, pager, next"
+      :pager-count="5"
+      :disabled="loading"
+      :current-page="pagination.currentPage"
+      :page-size="pagination.pageSize"
+      :total="pagination.total"
+      @current-change="load"
+    />
+  </section>
+  <SrvfPermEmpty v-else action="查看活动发布审核" :code="readPermission" />
 </template>
 
 <style scoped lang="scss">
-.review-list-intro {
-  margin: 0 0 16px;
-  line-height: 1.7;
+.list-heading {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
 }
 
-.review-list-meta {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-  overflow-wrap: anywhere;
+.list-heading h4 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.review-list {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 8px 0;
+  list-style: none;
+}
+
+.review-list li {
+  padding: 10px 12px;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: var(--el-border-radius-base);
 }
 </style>

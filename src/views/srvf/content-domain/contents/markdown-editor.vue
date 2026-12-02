@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import "vditor/dist/index.css";
 import Vditor from "vditor";
+import { version } from "vditor/package.json";
 import { useDark } from "@pureadmin/utils";
 import { onMounted, onUnmounted, shallowRef, ref, watch } from "vue";
 import { message } from "@/utils/message";
@@ -25,19 +26,56 @@ const { isDark } = useDark();
 // shallowRef:Vditor 实例不该被深度代理(否则其内部 this/DOM 操作可能异常)
 const editor = shallowRef<Vditor | null>(null);
 const elRef = ref<HTMLElement | null>(null);
+const ready = ref(false);
+const useSource = ref(false);
+let startupTimer: ReturnType<typeof setTimeout>;
+let lastSyncedBody: string;
 
 const missingDraftHint = "请先填写标题和内容类型，系统会自动保存草稿并插入图片";
 
+function flushBody() {
+  if (!ready.value || useSource.value || !editor.value) return;
+  const body = editor.value.getValue();
+  if (body === lastSyncedBody) return;
+  lastSyncedBody = body;
+  emit("update:modelValue", body);
+}
+
+function syncBody(event: Event) {
+  if (!(event as InputEvent).isComposing) flushBody();
+}
+
+defineExpose({ flushBody });
+
 onMounted(() => {
-  editor.value = new Vditor(elRef.value as HTMLElement, {
-    value: props.modelValue,
+  startupTimer = setTimeout(() => {
+    useSource.value = true;
+  }, 5000);
+  const base = new URL(import.meta.env.BASE_URL, window.location.href);
+  const cdn = new URL(`static/vditor-${version}`, base).href;
+  const initialValue = props.modelValue;
+  const options: ConstructorParameters<typeof Vditor>[1] = {
+    cdn,
+    lang: "zh_CN",
+    icon: "ant",
+    value: initialValue,
     minHeight: 360,
     mode: "ir",
     cache: { enable: false },
     theme: isDark.value ? "dark" : "classic",
-    input(value: string) {
-      emit("update:modelValue", value);
+    after() {
+      clearTimeout(startupTimer);
+      if (useSource.value) return;
+      if (initialValue !== props.modelValue) {
+        editor.value?.setValue(props.modelValue);
+      }
+      if (editor.value) {
+        // Reading an untouched rich editor must not normalize stored Markdown.
+        lastSyncedBody = editor.value.getValue();
+        ready.value = true;
+      }
     },
+    input: flushBody,
     upload: {
       accept: "image/*",
       multiple: false,
@@ -68,7 +106,7 @@ onMounted(() => {
             );
           }
           if (editor.value) {
-            emit("update:modelValue", editor.value.getValue());
+            flushBody();
           }
           return null;
         } catch (error: any) {
@@ -77,19 +115,32 @@ onMounted(() => {
         }
       }
     }
-  });
+  };
+  try {
+    editor.value = new Vditor(elRef.value as HTMLElement, options);
+  } catch {
+    clearTimeout(startupTimer);
+    useSource.value = true;
+  }
 });
 
 watch(
   () => props.modelValue,
   v => {
-    if (editor.value && v !== editor.value.getValue()) {
+    if (
+      ready.value &&
+      !useSource.value &&
+      editor.value &&
+      v !== editor.value.getValue()
+    ) {
       editor.value.setValue(v ?? "");
+      lastSyncedBody = editor.value.getValue();
     }
   }
 );
 
 onUnmounted(() => {
+  clearTimeout(startupTimer);
   try {
     editor.value?.destroy?.();
   } catch {
@@ -99,5 +150,24 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="elRef" class="md-editor" />
+  <div class="w-full">
+    <div
+      v-show="ready && !useSource"
+      ref="elRef"
+      class="md-editor"
+      @input="syncBody"
+      @compositionend="syncBody"
+    />
+    <template v-if="useSource">
+      <p>编辑器未就绪。可直接编辑 Markdown 正文，原格式会保留。</p>
+      <el-input
+        :model-value="modelValue"
+        aria-label="正文（Markdown）"
+        type="textarea"
+        :rows="12"
+        @update:model-value="emit('update:modelValue', $event)"
+      />
+    </template>
+    <p v-else-if="!ready" role="status">正在加载正文编辑器…</p>
+  </div>
 </template>

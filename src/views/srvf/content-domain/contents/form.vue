@@ -42,6 +42,7 @@ const props = withDefaults(
 );
 const model = ref(props.formInline);
 const formRef = ref();
+const editorRef = ref<InstanceType<typeof MarkdownEditor>>();
 
 const isDept = computed(() => model.value.visibilityCode === "department");
 
@@ -59,7 +60,11 @@ const rules = {
 function getRef() {
   return formRef.value;
 }
-defineExpose({ getRef });
+function flushBody() {
+  editorRef.value?.flushBody();
+}
+
+defineExpose({ getRef, flushBody });
 </script>
 
 <template>
@@ -120,6 +125,7 @@ defineExpose({ getRef });
     </el-form-item>
     <el-form-item label="正文" prop="body">
       <MarkdownEditor
+        ref="editorRef"
         v-model="model.body"
         :upload-content-id="contentId"
         :ensure-upload-content-id="ensureUploadContentId"

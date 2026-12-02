@@ -1,5 +1,7 @@
-import { h, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { computed, h, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { useUserStoreHook } from "@/store/modules/user";
+import { listPageNumber } from "./list-context";
 import dayjs from "dayjs";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
@@ -17,7 +19,6 @@ import {
   createActivity,
   updateActivity,
   deleteActivity,
-  cancelActivity,
   activityBizErrorMessage,
   type ActivityItem,
   type ActivityListQuery,
@@ -27,7 +28,11 @@ import {
 import { getDictTypes, getDictItems } from "@/api/srvf-dict";
 import { getOrganizations } from "@/api/srvf-organization";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
-import { openPublishDialog, openCompleteDialog } from "./lifecycle";
+import {
+  openPublishDialog,
+  openCompleteDialog,
+  openCancelDialog
+} from "./lifecycle";
 
 /**
  * 活动状态 code → tag 颜色（仅展示色；状态文案改由 activity_status 字典提供，前端不臆造）。
@@ -44,32 +49,45 @@ const STATUS_TAG_TYPE: Record<
   terminated: "danger"
 };
 
-/**
- * 字典兜不住的状态 code → 中文（**只在字典查不到时用**）。
- *
- * `terminated`（提前终止）是后端真实存在的第五个活动状态——见后端
- * `src/modules/activities/activity-state-machine.ts` 的 `terminate` 分支、
- * `activities.service.ts` 的 `ACTIVITY_STATUS_TERMINATED`，以及 prisma 的
- * `CHECK (terminatedAt IS NULL OR statusCode = 'terminated')` 约束。
- * 但 `activity_status` 字典种子是**刻意的 4 值闭集**（后端 `prisma/seed.ts`），
- * openapi 的 statusCode 描述也仍只写 4 值 → 字典查不到它，`dict.label` 会原样
- * 吐出英文 code。这里只补一个**展示用**的中文兜底，不改变任何请求行为。
- *
- * ⚠️ 这不是前端发明状态（红线 4）：状态本身来自后端状态机，这里补的只是界面用词。
- * 后端把 terminated 补进字典后，字典优先，本表自动失效、可删。
- */
+// Frozen API lifecycle states; the dictionary can omit terminated/archived.
 const STATUS_LABEL_FALLBACK: Record<string, string> = {
-  terminated: "已终止"
+  draft: "草稿",
+  published: "已发布",
+  completed: "已完结",
+  cancelled: "已取消",
+  terminated: "已终止",
+  archived: "已归档"
 };
 
 export function useActivities() {
   const router = useRouter();
+  const route = useRoute();
+  const restricted = computed(() => useUserStoreHook().roles.includes("USER"));
+  const saved = window.history.state?.srvfActivityList ?? route.query;
+  const keyword = (value: unknown) =>
+    typeof value === "string" ? value.trim().slice(0, 200) : "";
+  const selectedStatus = (value: unknown) =>
+    typeof value === "string" && value.length <= 64 ? value : "";
+  const appliedName = ref(keyword(saved.q));
+  const nameDraft = ref(appliedName.value);
+  const pendingCompletion =
+    route.query.statusCode === "published" && route.query.phase === "ended";
+  const statusCode = ref(
+    restricted.value && !pendingCompletion
+      ? ""
+      : selectedStatus(saved.statusCode)
+  );
+  const initiatedByMe = ref(saved.initiatedByMe === "true");
+  const statusOptions = computed(() => {
+    const codes = new Set(Object.keys(STATUS_LABEL_FALLBACK));
+    if (statusCode.value) codes.add(statusCode.value);
+    return [...codes].map(code => ({ code, text: statusMeta(code).text }));
+  });
   /** 共享字典标签解析器：活动类型 / 活动状态 code → 中文 */
   const dict = useSrvfDictStoreHook();
   dict.ensureTypes(["activity_type", "activity_status"]);
 
   const formRef = ref();
-  const initiatedByMe = ref(false);
 
   // 活动列表仅需登录，前端不设 hasPerms 读码门。
   // 后端按组织授权范围过滤，无授权时只列本人发起的活动，并保留 Q-A7 状态限制。
@@ -93,17 +111,113 @@ export function useActivities() {
     dataList,
     loading,
     pagination,
+    loadFailed,
     onSearch,
-    onFilterChange,
-    handleSizeChange,
-    handleCurrentChange
+    retryFailedLoad
   } = useSrvfList<ActivityItem, ActivityListQuery>({
-    fetch: getActivities,
+    fetch: async params => {
+      const result = await getActivities(params);
+      if (
+        result.code === 0 &&
+        (!Array.isArray(result.data?.items) ||
+          !Number.isSafeInteger(result.data.total) ||
+          result.data.total < 0 ||
+          result.data.page !== params.page ||
+          result.data.pageSize !== params.pageSize)
+      ) {
+        throw new Error("Invalid activity page");
+      }
+      return result;
+    },
     buildParams: () => ({
-      initiatedByMe: initiatedByMe.value || undefined
+      q: appliedName.value || undefined,
+      initiatedByMe: initiatedByMe.value || undefined,
+      statusCode: restricted.value ? undefined : statusCode.value || undefined,
+      includeArchived: !restricted.value && !statusCode.value ? true : undefined
     }),
-    errorMessage: "加载活动列表失败"
+    clearRowsOnLoad: true,
+    errorMessage: "加载活动列表失败",
+    onLoaded: () => {
+      const lastPage = Math.max(
+        1,
+        Math.ceil(pagination.total / pagination.pageSize)
+      );
+      if (pagination.currentPage <= lastPage) return;
+
+      // Only an accepted success can prove the saved page no longer exists.
+      pagination.currentPage = lastPage;
+      rememberList();
+      onSearch();
+    }
   });
+
+  pagination.currentPage = listPageNumber(saved.page, 1);
+  pagination.pageSize = listPageNumber(saved.pageSize, 10, 100);
+  // PureTable mutates its pagination prop before emitting. Keep its copy
+  // separate from the authoritative request and history state.
+  const tablePagination = computed(() => ({ ...pagination }));
+
+  function listQuery() {
+    return {
+      q: appliedName.value || undefined,
+      statusCode:
+        restricted.value && !pendingCompletion
+          ? undefined
+          : statusCode.value || undefined,
+      initiatedByMe: initiatedByMe.value ? "true" : undefined,
+      page:
+        pagination.currentPage === 1
+          ? undefined
+          : String(pagination.currentPage),
+      pageSize:
+        pagination.pageSize === 10 ? undefined : String(pagination.pageSize),
+      phase: pendingCompletion ? "ended" : undefined
+    };
+  }
+
+  // Store the applied state on this history entry, not globally. Changing the
+  // route query on every filter/page would remount the whole list in LayFrame.
+  function rememberList() {
+    window.history.replaceState(
+      { ...window.history.state, srvfActivityList: listQuery() },
+      ""
+    );
+  }
+
+  function onFilterChange() {
+    pagination.currentPage = 1;
+    rememberList();
+    onSearch();
+  }
+
+  function submitName() {
+    appliedName.value = keyword(nameDraft.value);
+    nameDraft.value = appliedName.value;
+    onFilterChange();
+  }
+
+  function clearFilters() {
+    nameDraft.value = "";
+    appliedName.value = "";
+    statusCode.value = pendingCompletion ? "published" : "";
+    initiatedByMe.value = false;
+    onFilterChange();
+  }
+
+  function handleSizeChange(size: number) {
+    if (size === pagination.pageSize) return;
+    pagination.pageSize = size;
+    onFilterChange();
+  }
+
+  function handleCurrentChange(page: number) {
+    // An empty loading/failed table can emit a clamp before its total is known.
+    if (loading.value || loadFailed.value || page === pagination.currentPage)
+      return;
+    pagination.currentPage = page;
+    rememberList();
+    onSearch();
+  }
 
   /**
    * 批量按钮态：活动是状态机最重的一张表——已取消的活动「发布/取消」都不该点，
@@ -133,7 +247,7 @@ export function useActivities() {
   });
 
   const columns: TableColumnList = [
-    { label: "标题", prop: "title", minWidth: 180 },
+    { label: "标题", prop: "title", minWidth: 180, slot: "detailEntry" },
     { label: "状态", prop: "statusCode", minWidth: 110, slot: "statusCode" },
     {
       label: "类型",
@@ -171,10 +285,15 @@ export function useActivities() {
   function statusMeta(code: string) {
     const fromDict = dict.label("activity_status", code);
     return {
-      // dict.label 查不到时原样返回入参 code，据此判断是否要用本地兜底
       text:
-        fromDict === code ? (STATUS_LABEL_FALLBACK[code] ?? code) : fromDict,
-      type: STATUS_TAG_TYPE[code] ?? ("info" as const)
+        typeof fromDict === "string" && fromDict !== code
+          ? fromDict
+          : Object.hasOwn(STATUS_LABEL_FALLBACK, code)
+            ? STATUS_LABEL_FALLBACK[code]
+            : code,
+      type: Object.hasOwn(STATUS_TAG_TYPE, code)
+        ? STATUS_TAG_TYPE[code]
+        : ("info" as const)
     };
   }
 
@@ -289,7 +408,9 @@ export function useActivities() {
     const isEdit = title === "编辑";
     addDialog({
       title: `${title}活动`,
-      width: "46%",
+      width: isEdit ? "min(760px, calc(100% - 24px))" : "46%",
+      class: isEdit ? "srvf-activity-edit-dialog" : undefined,
+      alignCenter: isEdit,
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,
@@ -417,35 +538,8 @@ export function useActivities() {
     openCompleteDialog({ id: row.id, title: row.title }, onSearch);
   }
 
-  /** 取消（* → cancelled；弹原因输入，cancelReason 可空；后端拒绝时弹其 message） */
   function handleCancel(row: ActivityItem) {
-    ElMessageBox.prompt(
-      `确定要取消活动「${row.title}」吗？可填写取消原因（可空）。`,
-      "取消活动",
-      {
-        confirmButtonText: "确定取消",
-        cancelButtonText: "返回",
-        type: "warning",
-        inputType: "textarea",
-        inputPlaceholder: "取消原因（可空；≤ 500）",
-        inputValidator: (val: string) => {
-          if (val && val.length > 500) return "取消原因不能超过 500 字";
-          return true;
-        }
-      }
-    )
-      .then(async ({ value }) => {
-        try {
-          await cancelActivity(row.id, value ? { cancelReason: value } : {});
-          message("取消成功", { type: "success" });
-          onSearch();
-        } catch (error: any) {
-          message(activityBizErrorMessage(error, "取消失败"), {
-            type: "error"
-          });
-        }
-      })
-      .catch(() => {});
+    openCancelDialog(row, onSearch);
   }
 
   /** 进入活动作战室（实体详情页）：行内「管理」入口，router.push 带 activity id（非侧栏菜单）。
@@ -455,9 +549,14 @@ export function useActivities() {
       path: "/srvf/activities-domain/activities/:id",
       name: "SrvfActivityCockpit",
       params: { id: row.id },
+      query: listQuery(),
       meta: { title: `活动 · ${row.title}` }
     });
-    router.push(`/srvf/activities-domain/activities/${row.id}`);
+    router.push({
+      name: "SrvfActivityCockpit",
+      params: { id: row.id },
+      query: listQuery()
+    });
   }
 
   return {
@@ -472,9 +571,18 @@ export function useActivities() {
     loading,
     columns,
     dataList,
-    pagination,
+    pagination: tablePagination,
     statusMeta,
     initiatedByMe,
+    nameDraft,
+    statusCode,
+    statusOptions,
+    restricted,
+    pendingCompletion,
+    loadFailed,
+    retryFailedLoad,
+    submitName,
+    clearFilters,
     onSearch,
     onFilterChange,
     openDialog,

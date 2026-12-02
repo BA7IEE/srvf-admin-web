@@ -30,7 +30,10 @@ const {
 </script>
 
 <template>
-  <div class="navbar bg-white shadow-xs shadow-[rgba(0,21,41,0.08)]">
+  <div
+    class="navbar bg-white shadow-xs shadow-[rgba(0,21,41,0.08)]"
+    :class="{ 'navbar--mobile': device === 'mobile' }"
+  >
     <LaySidebarTopCollapse
       v-if="device === 'mobile'"
       class="hamburger-container"
@@ -91,9 +94,10 @@ const {
 
 <style lang="scss" scoped>
 .navbar {
+  // Contain the floated breadcrumb without clipping the to-do menu.
+  display: flow-root;
   width: 100%;
   height: 48px;
-  overflow: hidden;
 
   .hamburger-container {
     float: left;
@@ -134,6 +138,40 @@ const {
   .breadcrumb-container {
     float: left;
     margin-left: 16px;
+  }
+
+  &.navbar--mobile {
+    // Keep the actions beside the hamburger, not under the tab strip.
+    display: flex;
+
+    .hamburger-container {
+      flex: none;
+    }
+
+    .vertical-header-right {
+      flex: 1;
+      min-width: 0;
+
+      > :not(.el-dropdown) {
+        flex: none;
+      }
+
+      .el-dropdown,
+      .el-dropdown-link,
+      .el-dropdown-link p {
+        min-width: 0;
+      }
+
+      .el-dropdown-link p {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .el-dropdown-link img {
+        flex: none;
+      }
+    }
   }
 }
 

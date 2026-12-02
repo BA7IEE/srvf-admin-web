@@ -46,8 +46,8 @@ export default [
         component: () =>
           import("@/views/srvf/org-hr/membership-conflicts/index.vue"),
         meta: {
-          icon: "ri/first-aid-kit-line",
-          title: "归属体检",
+          icon: "ri/search-eye-line",
+          title: "部门归属冲突检查",
           auths: ["membership.list.record"],
           showLink: false,
           activePath: "/srvf/org-hr/memberships"
