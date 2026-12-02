@@ -21,11 +21,18 @@ const props = defineProps<{ role: RoleItem }>();
 const loading = ref(false);
 const saving = ref(false);
 const snapshot = ref<RolePermissionSet>();
-const catalogCodes = ref<string[]>([]);
+const catalogCodes = ref<string[]>();
 const targetKeys = ref<string[]>([]);
-const canEdit = computed(
+const canReadCatalog = computed(() => hasPerms("rbac.permission.read"));
+const mayEditRole = computed(
   () =>
     snapshot.value?.editPolicy.canEdit && hasPerms(ROLE_PERMISSION_WRITE_CODES)
+);
+const canEdit = computed(
+  () =>
+    mayEditRole.value &&
+    canReadCatalog.value &&
+    catalogCodes.value !== undefined
 );
 const readOnlyReason = computed(() => {
   if (
@@ -34,9 +41,10 @@ const readOnlyReason = computed(() => {
   ) {
     return "内置角色的权限随版本发布维护，不可在此修改。";
   }
-  return snapshot.value?.editPolicy.canEdit
-    ? "修改须同时具备权限点分配和撤销权限。"
-    : "该角色的权限集只读。";
+  if (!snapshot.value?.editPolicy.canEdit) return "该角色的权限集只读。";
+  if (!mayEditRole.value) return "修改须同时具备权限点分配和撤销权限。";
+  if (!canReadCatalog.value) return "无权读取权限点目录，仅可查看已分配权限。";
+  return "权限点目录加载失败，仅可查看已分配权限。请重新打开抽屉重试。";
 });
 
 const PAGE_SIZE = 100;
@@ -65,9 +73,10 @@ async function loadData() {
   loading.value = true;
   try {
     await loadSnapshot();
-    if (canEdit.value) catalogCodes.value = await fetchCatalogCodes();
+    if (mayEditRole.value && canReadCatalog.value) {
+      catalogCodes.value = await fetchCatalogCodes();
+    }
   } catch (error) {
-    snapshot.value = undefined;
     message(bizErrorMessage(error, "加载权限点数据失败"), { type: "error" });
   } finally {
     loading.value = false;
@@ -78,7 +87,7 @@ async function loadData() {
 const transferData = computed(() =>
   [
     ...new Set([
-      ...catalogCodes.value,
+      ...(catalogCodes.value ?? []),
       ...(snapshot.value?.permissionCodes ?? [])
     ])
   ].map(code => ({
@@ -191,7 +200,7 @@ onMounted(loadData);
   <div v-loading="loading || saving">
     <template v-if="snapshot">
       <el-alert
-        v-if="!canEdit"
+        v-if="!canEdit && !loading"
         class="mb-3"
         type="info"
         show-icon
