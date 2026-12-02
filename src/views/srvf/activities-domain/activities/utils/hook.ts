@@ -408,7 +408,9 @@ export function useActivities() {
     const isEdit = title === "编辑";
     addDialog({
       title: `${title}活动`,
-      width: "46%",
+      width: isEdit ? "min(760px, calc(100% - 24px))" : "46%",
+      class: isEdit ? "srvf-activity-edit-dialog" : undefined,
+      alignCenter: isEdit,
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

@@ -42,7 +42,7 @@ const props = withDefaults(
     formInline?: ActivityFormModel;
     /** 活动类型字典下拉（type=activity_type；空 = 退化文本输入） */
     activityTypeOptions?: ActivityOption[];
-    /** 性别限制字典下拉（type=gender_requirement；空 = 退化文本输入） */
+    /** 性别限制字典下拉（type=gender_requirement；空 = 禁用选择） */
     genderRequirementOptions?: ActivityOption[];
     /** 组织下拉（org.read.node；空 = 退化文本输入） */
     organizationOptions?: ActivityOption[];
@@ -73,6 +73,13 @@ const props = withDefaults(
 
 const ruleFormRef = ref();
 const newFormInline = ref(props.formInline);
+const unknownGenderCode = computed(() => {
+  const code = newFormInline.value.genderRequirementCode;
+  return code &&
+    !props.genderRequirementOptions.some(option => option.value === code)
+    ? code
+    : "";
+});
 
 /**
  * 终态锁：活动已完结 / 已取消时，后端只接受五个展示字段
@@ -129,6 +136,28 @@ function getRef() {
   return ruleFormRef.value;
 }
 
+function keepEditFocusVisible({ target }: FocusEvent) {
+  if (!(target instanceof HTMLElement)) return;
+  const body = target.closest<HTMLElement>(
+    ".srvf-activity-edit-dialog > .el-dialog__body"
+  );
+  if (!body) return;
+  // When a field is partially visible, native focus scrolling can leave it
+  // clipped behind the footer. Scroll only the editor body, not the page.
+  requestAnimationFrame(() => {
+    if (document.activeElement !== target) return;
+    const control = target.closest(".el-switch") ?? target;
+    const field = control.getBoundingClientRect();
+    const viewport = body.getBoundingClientRect();
+    const padding = 4;
+    if (field.bottom > viewport.bottom - padding) {
+      body.scrollTop += field.bottom - viewport.bottom + padding;
+    } else if (field.top < viewport.top + padding) {
+      body.scrollTop -= viewport.top + padding - field.top;
+    }
+  });
+}
+
 defineExpose({ getRef });
 </script>
 
@@ -138,6 +167,7 @@ defineExpose({ getRef });
     :model="newFormInline"
     :rules="rules"
     label-width="92px"
+    @focusin="keepEditFocusVisible"
   >
     <!-- 终态提示:说清还能改什么,免得用户挨个试哪个字段被拒 -->
     <el-alert
@@ -291,7 +321,11 @@ defineExpose({ getRef });
             class="w-full!"
             clearable
             filterable
-            placeholder="选择性别限制（可空；gender_requirement 字典）"
+            :placeholder="
+              newFormInline.isEdit
+                ? '选择性别限制（可选）'
+                : '选择性别限制（可空；gender_requirement 字典）'
+            "
           >
             <el-option
               v-for="opt in genderRequirementOptions"
@@ -301,11 +335,29 @@ defineExpose({ getRef });
             />
           </el-select>
           <el-input
-            v-else
+            v-else-if="!newFormInline.isEdit"
             v-model="newFormInline.genderRequirementCode"
             disabled
             placeholder="性别限制选项不可用（需字典读取权限）"
           />
+          <div
+            v-if="newFormInline.isEdit && !genderRequirementOptions.length"
+            class="form-field-hint"
+          >
+            性别限制字典不可用。
+            <span v-if="newFormInline.genderRequirementCode">
+              当前代码「{{ newFormInline.genderRequirementCode }}」已保留。
+            </span>
+            需要修改时，请联系管理员核对字典。
+          </div>
+          <div
+            v-else-if="newFormInline.isEdit && unknownGenderCode"
+            class="form-field-hint"
+          >
+            当前代码「{{
+              unknownGenderCode
+            }}」不在可用选项中；未修改则保留原值。
+          </div>
         </el-form-item>
       </re-col>
 
@@ -330,10 +382,18 @@ defineExpose({ getRef });
           <el-switch
             v-model="newFormInline.isPublicRegistration"
             :disabled="terminalLocked"
-            inline-prompt
-            active-text="公开"
-            inactive-text="非公开"
+            :aria-label="newFormInline.isEdit ? '公开报名' : undefined"
+            :inline-prompt="!newFormInline.isEdit"
+            :active-text="newFormInline.isEdit ? '' : '公开'"
+            :inactive-text="newFormInline.isEdit ? '' : '非公开'"
           />
+          <span v-if="newFormInline.isEdit" class="ml-2">
+            {{
+              newFormInline.isPublicRegistration
+                ? "允许公开报名"
+                : "不开放公开报名"
+            }}
+          </span>
         </el-form-item>
       </re-col>
 
@@ -342,10 +402,14 @@ defineExpose({ getRef });
           <el-switch
             v-model="newFormInline.requiresInsurance"
             :disabled="terminalLocked"
-            inline-prompt
-            active-text="要求"
-            inactive-text="不要求"
+            :aria-label="newFormInline.isEdit ? '要求保险' : undefined"
+            :inline-prompt="!newFormInline.isEdit"
+            :active-text="newFormInline.isEdit ? '' : '要求'"
+            :inactive-text="newFormInline.isEdit ? '' : '不要求'"
           />
+          <span v-if="newFormInline.isEdit" class="ml-2">
+            {{ newFormInline.requiresInsurance ? "要求保险" : "不要求保险" }}
+          </span>
         </el-form-item>
       </re-col>
 
@@ -390,11 +454,55 @@ defineExpose({ getRef });
   font-weight: 600;
 }
 
-.form-field-warn {
+.form-field-warn,
+.form-field-hint {
   width: 100%;
   margin-top: 4px;
   font-size: 12px;
   line-height: 1.4;
+}
+
+.form-field-hint {
+  overflow-wrap: anywhere;
+}
+
+.form-field-warn {
   color: var(--el-color-warning);
+}
+</style>
+
+<style>
+/* Only the existing-activity editor scrolls between its header and footer. */
+.srvf-activity-edit-dialog.el-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 24px);
+}
+
+.srvf-activity-edit-dialog.el-dialog.is-fullscreen {
+  max-height: 100dvh;
+}
+
+.srvf-activity-edit-dialog > .el-dialog__body {
+  min-height: 0;
+  padding: 4px 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.srvf-activity-edit-dialog > .el-dialog__header,
+.srvf-activity-edit-dialog > .el-dialog__footer {
+  flex: none;
+}
+
+.srvf-activity-edit-dialog > .el-dialog__footer {
+  padding-top: 12px;
+}
+
+@media (width <= 600px) {
+  .srvf-activity-edit-dialog .el-form > .el-row > .el-col {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
 }
 </style>
