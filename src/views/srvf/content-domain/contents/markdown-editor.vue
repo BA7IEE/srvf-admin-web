@@ -29,16 +29,23 @@ const elRef = ref<HTMLElement | null>(null);
 const ready = ref(false);
 const useSource = ref(false);
 let startupTimer: ReturnType<typeof setTimeout>;
+let lastSyncedBody: string;
 
 const missingDraftHint = "请先填写标题和内容类型，系统会自动保存草稿并插入图片";
 
-function syncBody(event: Event) {
-  // Vditor debounces its input callback with the undo stack. Flush native
-  // edits after Vditor handles them so an immediate submit sees the body.
-  if (!ready.value || useSource.value || (event as InputEvent).isComposing)
-    return;
-  if (editor.value) emit("update:modelValue", editor.value.getValue());
+function flushBody() {
+  if (!ready.value || useSource.value || !editor.value) return;
+  const body = editor.value.getValue();
+  if (body === lastSyncedBody) return;
+  lastSyncedBody = body;
+  emit("update:modelValue", body);
 }
+
+function syncBody(event: Event) {
+  if (!(event as InputEvent).isComposing) flushBody();
+}
+
+defineExpose({ flushBody });
 
 onMounted(() => {
   startupTimer = setTimeout(() => {
@@ -62,11 +69,13 @@ onMounted(() => {
       if (initialValue !== props.modelValue) {
         editor.value?.setValue(props.modelValue);
       }
-      ready.value = true;
+      if (editor.value) {
+        // Reading an untouched rich editor must not normalize stored Markdown.
+        lastSyncedBody = editor.value.getValue();
+        ready.value = true;
+      }
     },
-    input(value: string) {
-      if (!useSource.value) emit("update:modelValue", value);
-    },
+    input: flushBody,
     upload: {
       accept: "image/*",
       multiple: false,
@@ -97,7 +106,7 @@ onMounted(() => {
             );
           }
           if (editor.value) {
-            emit("update:modelValue", editor.value.getValue());
+            flushBody();
           }
           return null;
         } catch (error: any) {
@@ -125,6 +134,7 @@ watch(
       v !== editor.value.getValue()
     ) {
       editor.value.setValue(v ?? "");
+      lastSyncedBody = editor.value.getValue();
     }
   }
 );
