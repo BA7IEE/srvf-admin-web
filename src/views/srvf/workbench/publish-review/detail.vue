@@ -26,7 +26,8 @@ import {
   policyToken,
   type PolicyCoverage
 } from "./policy-binding";
-import { objectValue } from "./snapshot";
+import ReviewSummary from "./review-summary.vue";
+import { approvalEffect, frozenTitle } from "./snapshot";
 import {
   actionPermission,
   canDecide,
@@ -60,7 +61,7 @@ const pending = ref<PendingDecision | null>(null),
 const dialog = ref<ReviewAction | null>(null),
   note = ref(""),
   confirmed = ref(false);
-const openedSections = ref<number[]>([0, 1, 2]);
+const openedSections = ref<number[]>([]);
 const policyCoverage = shallowRef<PolicyCoverage | null>(null);
 const policyError = ref("");
 const boundPolicies = computed(() =>
@@ -101,11 +102,27 @@ const canReturn = computed(
 const approveTitle = computed(() =>
   review.value?.requestType === "change" ? "确认通过活动变更" : "确认通过并发布"
 );
-const title = computed(() => {
-  const activity = review.value?.snapshot.activity;
-  return objectValue(activity) && typeof activity.title === "string"
-    ? activity.title
-    : "活动发布申请";
+const title = computed(() =>
+  review.value ? frozenTitle(review.value.snapshot) : "活动发布申请"
+);
+const changes = computed(() =>
+  review.value?.requestType === "change"
+    ? projection.value.sections.find(section => section.label === "本次变更")
+        ?.children
+    : undefined
+);
+const selfReview = computed(
+  () => review.value?.submittedByUserId === userId.value
+);
+const decisionRestriction = computed(() => {
+  if (selfReview.value) return "这是本人提交的申请，不能自行通过或退回。";
+  if (!permissions.value.includes(actionPermission.approve))
+    return permissions.value.includes(actionPermission.return)
+      ? "当前账号只能退回，不能通过。"
+      : "当前账号只能查看，不能通过或退回。";
+  if (projection.value.issues.length) return "证据尚未完整核对，不能通过。";
+  if (locked.value) return "当前不能作出新的审核决定。";
+  return "";
 });
 const outcome = computed(() => {
   const r = review.value;
@@ -116,8 +133,7 @@ const outcome = computed(() => {
       : "这份变更申请已通过；此记录不代表活动当前状态。";
   if (r.status === "returned")
     return "已退回修改。请组织者查看退回原因，修改后重新提交新申请；本记录不会重新变为待审。";
-  if (r.status === "pending")
-    return "请核对本次冻结申请。通过初发申请会同时发布，退回会交由组织者修改后重新提审。";
+  if (r.status === "pending") return approvalEffect(r.requestType);
   return "这份申请已结束，不能再作新决定。";
 });
 let generation = 0,
@@ -184,6 +200,7 @@ async function load() {
   loading.value = true;
   error.value = "";
   review.value = null;
+  openedSections.value = [];
   dialog.value = null;
   confirmed.value = false;
   pending.value = null;
@@ -449,17 +466,36 @@ onBeforeUnmount(() => {
           statusLabels[review.status]
         }}</el-tag></template
       >
-      <template #actions
-        ><el-button :disabled="busy || loading" @click="load"
-          >刷新申请记录</el-button
-        ></template
-      >
       <template #overview>
-        <p v-if="review">
-          {{ review.requestType === "initial" ? "初次发布" : "发布后变更" }} ·
-          第 {{ review.requestVersion }} 次申请 · {{ review.submittedAt }}
-        </p>
-        <p>{{ outcome }}</p>
+        <template v-if="review">
+          <ReviewSummary :review="review" :changes="changes" />
+          <p>这是提交审核时的版本，不是当前草稿。</p>
+          <p class="review-outcome">{{ outcome }}</p>
+          <template v-if="review.status === 'pending'">
+            <p
+              v-if="decisionRestriction"
+              :data-testid="selfReview ? 'self-review' : undefined"
+            >
+              {{ decisionRestriction }}
+            </p>
+            <div class="decision-buttons">
+              <el-button
+                type="primary"
+                :disabled="!canApprove"
+                @click="open('approve')"
+              >
+                {{
+                  review.requestType === "change"
+                    ? "通过活动变更"
+                    : "通过并发布"
+                }}
+              </el-button>
+              <el-button :disabled="!canReturn" @click="open('return')"
+                >退回修改</el-button
+              >
+            </div>
+          </template>
+        </template>
       </template>
     </SrvfDetailShell>
     <el-button v-if="!review && !loading" :disabled="busy" @click="load"
@@ -491,9 +527,12 @@ onBeforeUnmount(() => {
       title="已取得本次处理的成功回执"
       show-icon
     >
-      审核人标识：{{ lastReceipt.receipt.reviewedByUserId }}；处理时间：{{
-        lastReceipt.receipt.reviewedAt
-      }}。当前活动状态不由此历史回执推定。
+      当前活动状态不由此历史回执推定。
+      <details>
+        <summary>核对回执原值</summary>
+        审核人 ID：{{ lastReceipt.receipt.reviewedByUserId }}；处理时间：
+        {{ lastReceipt.receipt.reviewedAt }}
+      </details>
     </el-alert>
     <el-card
       v-if="pending"
@@ -510,7 +549,11 @@ onBeforeUnmount(() => {
       </h3>
       <p>
         原意图：{{
-          pending.action === "approve" ? "通过并发布" : "退回修改"
+          pending.action === "return"
+            ? "退回修改"
+            : pending.requestType === "change"
+              ? "通过活动变更"
+              : "通过并发布"
         }}；原说明：{{ pending.body.reviewNote || "未填写" }}。
       </p>
       <p>
@@ -531,29 +574,11 @@ onBeforeUnmount(() => {
     </el-card>
     <template v-if="review">
       <el-card shadow="never" class="review-block">
-        <h3>本次冻结申请</h3>
-        <p>
-          下方为提审时保存的申请内容和原基线，不是当前草稿。当前关联活动标题：{{
-            review.activityTitle
-          }}；当前承办组织标识：{{ review.organizationId }}。
-        </p>
-        <p>
-          提交者标识：{{ review.submittedByUserId }}；申请记录：{{
-            review.id
-          }}。
-        </p>
+        <h3>申请明细</h3>
         <p v-if="review.affectedMemberCount !== undefined">
           当前受影响参与人数：{{
             review.affectedMemberCount
-          }}（读取时人数，不是冻结人数）。
-        </p>
-        <p v-if="review.submittedByUserId === userId" data-testid="self-review">
-          这是本人提交的申请，不能自行通过或退回，请交由其他有权人员处理。
-        </p>
-        <p v-if="review.reviewedByUserId">
-          记录的审核人标识：{{ review.reviewedByUserId }}；处理时间：{{
-            review.reviewedAt
-          }}。
+          }}（读取时人数，不是提审时人数）。
         </p>
         <p v-if="review.reviewNote">处理说明：{{ review.reviewNote }}</p>
         <el-alert
@@ -568,9 +593,6 @@ onBeforeUnmount(() => {
           </ul>
           可按权限写明原因退回；请勿把未展开内容视为不存在。
         </el-alert>
-        <p v-else>
-          本页支持的冻结内容已列在下方。此覆盖检查不代表申请来自简单入口；服务端仍会检查权限、引用与现场是否漂移。
-        </p>
         <el-collapse v-model="openedSections">
           <el-collapse-item
             v-for="(section, index) in projection.sections"
@@ -583,36 +605,37 @@ onBeforeUnmount(() => {
         </el-collapse>
       </el-card>
       <PolicyVersions v-if="boundPolicies" :coverage="boundPolicies" />
-      <el-card
-        v-if="review.status === 'pending'"
-        shadow="never"
-        class="review-block"
-      >
-        <h3>处理这份申请</h3>
-        <p>
-          通过初发申请会立即执行发布。保险确认不会改动申请中的保险设置。操作仍受组织范围与自审限制。
-        </p>
-        <p
-          v-if="
-            !permissions.includes(actionPermission.approve) &&
-            !permissions.includes(actionPermission.return)
-          "
+      <el-card shadow="never" class="review-block">
+        <details class="review-record">
+          <summary>核对记录（原值与版本）</summary>
+          <dl>
+            <dt>申请记录 ID</dt>
+            <dd>{{ review.id }}</dd>
+            <dt>活动 ID</dt>
+            <dd>{{ review.activityId }}</dd>
+            <dt>当前关联活动标题</dt>
+            <dd>{{ review.activityTitle }}</dd>
+            <dt>当前承办组织 ID</dt>
+            <dd>{{ review.organizationId }}</dd>
+            <dt>提交人 ID</dt>
+            <dd>{{ review.submittedByUserId }}</dd>
+            <dt>提交时间原值</dt>
+            <dd>{{ review.submittedAt }}</dd>
+            <dt>申请类型 / 状态原码</dt>
+            <dd>{{ review.requestType }} / {{ review.status }}</dd>
+            <dt>申请版本 / 基线修订</dt>
+            <dd>{{ review.requestVersion }} / {{ review.baseRevision }}</dd>
+            <template v-if="review.reviewedByUserId">
+              <dt>审核人 ID</dt>
+              <dd>{{ review.reviewedByUserId }}</dd>
+              <dt>处理时间原值</dt>
+              <dd>{{ review.reviewedAt }}</dd>
+            </template>
+          </dl>
+        </details>
+        <el-button size="small" :disabled="busy || loading" @click="load"
+          >刷新申请记录</el-button
         >
-          当前账号只有查看能力，请交由有处理权限的审核员。
-        </p>
-        <div class="decision-buttons">
-          <el-button
-            type="primary"
-            :disabled="!canApprove"
-            @click="open('approve')"
-            >{{
-              review.requestType === "change" ? "通过活动变更" : "通过并发布"
-            }}</el-button
-          >
-          <el-button :disabled="!canReturn" @click="open('return')"
-            >退回修改</el-button
-          >
-        </div>
       </el-card>
     </template>
     <el-dialog
@@ -677,6 +700,29 @@ onBeforeUnmount(() => {
 .review-detail p {
   margin: 10px 0;
   line-height: 1.7;
+}
+
+.review-outcome {
+  font-weight: 600;
+}
+
+.review-record {
+  margin-bottom: 12px;
+}
+
+.review-record summary {
+  cursor: pointer;
+}
+
+.review-record dl {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 8px 0;
+}
+
+.review-record dd {
+  margin: 0;
 }
 
 .decision-buttons {

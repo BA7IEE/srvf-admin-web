@@ -3,6 +3,7 @@ import { metricFacts } from "./metrics";
 import type { PolicyFacts } from "./policy-binding";
 export type FrozenFact = {
   label: string;
+  rawValue?: string;
   value?: string;
   children?: FrozenFact[];
 };
@@ -221,6 +222,38 @@ export const frozenValueLabels: Record<string, string> = {
   parking: "停车点",
   other: "其他"
 };
+const reviewTime = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  dateStyle: "medium",
+  timeStyle: "short",
+  hour12: false
+});
+
+export function formatReviewTime(value: unknown) {
+  if (
+    typeof value !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+  )
+    return "";
+  const date = Date.parse(value);
+  return Number.isFinite(date) ? reviewTime.format(date) + "（北京时间）" : "";
+}
+
+export function frozenTitle(snapshot: Record<string, unknown>) {
+  const activity = snapshot.activity;
+  return objectValue(activity) &&
+    typeof activity.title === "string" &&
+    activity.title.trim()
+    ? activity.title
+    : "申请中的活动名称暂不可用";
+}
+
+export function approvalEffect(requestType: "initial" | "change") {
+  return requestType === "initial"
+    ? "通过后将立即发布活动。"
+    : "通过后将按本次申请更新已发布活动。";
+}
+
 export function objectValue(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -276,24 +309,11 @@ function render(
       return invalid("冻结字段类型不受支持");
     const text =
       typeof value === "boolean" ? (value ? "是" : "否") : String(value);
-    const date =
-      typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value)
-        ? Date.parse(value)
-        : NaN;
-    if (Number.isFinite(date))
-      return {
-        label,
-        value:
-          new Intl.DateTimeFormat("zh-CN", {
-            timeZone: "Asia/Shanghai",
-            dateStyle: "medium",
-            timeStyle: "short",
-            hour12: false
-          }).format(date) + "（北京时间）"
-      };
+    const localTime = formatReviewTime(value);
+    if (localTime) return { label, value: localTime, rawValue: text };
     return {
       label,
-      value: frozenValueLabels[text]
+      value: Object.hasOwn(frozenValueLabels, text)
         ? `${frozenValueLabels[text]}（${text}）`
         : text || "空文本"
     };
