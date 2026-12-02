@@ -44,6 +44,7 @@ const activityId = route.params.id as string;
  */
 const lifecycle = computed(() => {
   const code = detail.value?.statusCode;
+  if (!code || !Object.hasOwn(STATUS_TAG_TYPE, code)) return null;
   const cancelled = code === "cancelled";
   // terminated（提前终止）= published 之后的另一个异常终点，与 cancelled 同为分支态。
   // 少这一支时，已终止的活动会被画成「停在草稿」+ 终点写「已完结」，两处都在说假话。
@@ -93,18 +94,43 @@ const STATUS_TAG_TYPE: Record<
   terminated: "danger"
 };
 
-/**
- * 字典兜不住的状态 code → 中文，镜像 activities/utils/hook.ts 的 `STATUS_LABEL_FALLBACK`。
- * terminated 在后端状态机与库约束里真实存在，但 activity_status 字典种子是刻意的
- * 4 值闭集 → 字典查不到它。只补展示用中文，后端补进字典后本表自动失效。
- */
+/** 已知状态沿用字典种子文案；字典缺项时另保留已终止。 */
 const STATUS_LABEL_FALLBACK: Record<string, string> = {
+  draft: "草稿",
+  published: "已发布",
+  cancelled: "已取消",
+  completed: "已完成",
   terminated: "已终止"
 };
 
+/** ActivityResponseDto 的分配方式，不同于报名开放方式。 */
+const ALLOCATION_LABELS: Record<string, string> = {
+  first_come: "先到先得",
+  qualification_rank: "资格排序",
+  lottery: "抽签"
+};
+
 /* ----------------------------- 头部：活动详情 + 发布/取消 ----------------------------- */
-const detail = ref<ActivityDetail | null>(null);
+const detail = ref<(ActivityDetail & { allocationModeCode?: string }) | null>(
+  null
+);
 const detailLoading = ref(false);
+
+function formatTime(value?: string | null) {
+  return value ? dayjs(value).format("YYYY-MM-DD HH:mm") : "—";
+}
+
+function allocationText(code: string) {
+  return Object.hasOwn(ALLOCATION_LABELS, code)
+    ? ALLOCATION_LABELS[code]
+    : code;
+}
+
+function activityTypeText(code: string) {
+  const label = dict.label("activity_type", code);
+  if (typeof label === "string" && label !== code) return label;
+  return code === "hiking" ? "徒步" : code;
+}
 
 // 发布/取消/完结按真实 RBAC 码做按钮级显隐（与活动列表 hook 同码门；SUPER_ADMIN 全码故全可见）
 const canPublish = hasPerms("activity.publish.record");
@@ -125,13 +151,14 @@ const showComplete = computed(
 
 /** 状态 code → 中文：字典优先，字典没有的（如 terminated）落本地兜底，再没有才回原 code。 */
 function statusText(code?: string) {
-  if (!code) return "";
-  const fromDict = dict.label("activity_status", code);
-  // dict.label 查不到时原样返回入参 code，据此判断是否要用本地兜底
-  return fromDict === code ? (STATUS_LABEL_FALLBACK[code] ?? code) : fromDict;
+  const label = dict.label("activity_status", code);
+  if (!code || (typeof label === "string" && label !== code)) return label;
+  return Object.hasOwn(STATUS_LABEL_FALLBACK, code)
+    ? STATUS_LABEL_FALLBACK[code]
+    : code;
 }
-function statusType(code?: string) {
-  return (code && STATUS_TAG_TYPE[code]) || "info";
+function statusType(code: string) {
+  return Object.hasOwn(STATUS_TAG_TYPE, code) ? STATUS_TAG_TYPE[code] : "info";
 }
 
 /** 拉活动详情（GET /activities/{id}，[auth]-only；404 / 无权 → 头部退化为空态提示） */
@@ -324,6 +351,7 @@ const {
 
 onMounted(async () => {
   await fetchDetail();
+  if (!detail.value) return;
   // 岗位时段的即时校验要拿活动时间窗做参照，故等详情到手后再喂给岗位 hook
   posSetActivityWindow(detail.value?.startAt, detail.value?.endAt);
   // onSearch 自带 canRead + activityId 守卫；activityId 已由路由注入，有读码即加载该活动的报名/考勤
@@ -345,6 +373,7 @@ onMounted(async () => {
     <SrvfDetailShell
       :loading="detailLoading"
       :found="!!detail"
+      wrap
       not-found-text="未找到该活动或无权查看"
       back-text="返回活动列表"
       @back="
@@ -355,8 +384,14 @@ onMounted(async () => {
       "
     >
       <template #title>
-        <span class="cockpit-header__name">{{ detail.title }}</span>
-        <el-tag :type="statusType(detail.statusCode)">
+        <h1 class="cockpit-header__name" :title="detail.title">
+          {{ detail.title }}
+        </h1>
+        <el-tag
+          class="cockpit-status"
+          :type="statusType(detail.statusCode)"
+          :title="detail.statusCode"
+        >
           {{ statusText(detail.statusCode) }}
         </el-tag>
       </template>
@@ -380,54 +415,82 @@ onMounted(async () => {
         </el-button>
       </template>
       <template #overview>
-        <SrvfFlowSteps
-          class="mt-2"
-          :steps="lifecycle.steps"
-          :active="lifecycle.active"
-          :process-status="lifecycle.status"
-        />
-        <el-descriptions :column="3" border class="mt-3">
-          <el-descriptions-item label="活动类型">
-            {{ dict.label("activity_type", detail.activityTypeCode) }}
-          </el-descriptions-item>
-          <el-descriptions-item label="地点">
-            {{ detail.location || "—" }}
-          </el-descriptions-item>
-          <el-descriptions-item label="名额上限">
-            {{ detail.capacity ?? "不限" }}
-          </el-descriptions-item>
-          <el-descriptions-item label="开始时间">
-            {{
-              detail.startAt
-                ? dayjs(detail.startAt).format("YYYY-MM-DD HH:mm")
-                : "—"
-            }}
-          </el-descriptions-item>
-          <el-descriptions-item label="结束时间">
-            {{
-              detail.endAt
-                ? dayjs(detail.endAt).format("YYYY-MM-DD HH:mm")
-                : "—"
-            }}
-          </el-descriptions-item>
-          <el-descriptions-item label="公开报名">
-            {{ detail.isPublicRegistration ? "公开" : "非公开" }}
-          </el-descriptions-item>
-          <el-descriptions-item label="报名截止">
-            {{
-              detail.registrationDeadline
-                ? dayjs(detail.registrationDeadline).format("YYYY-MM-DD HH:mm")
-                : "—"
-            }}
-          </el-descriptions-item>
-          <el-descriptions-item label="需保险">
-            {{ detail.requiresInsurance ? "需要" : "不需要" }}
-          </el-descriptions-item>
-        </el-descriptions>
+        <p class="cockpit-time">
+          <span>开始：{{ formatTime(detail.startAt) }}</span>
+          <span>结束：{{ formatTime(detail.endAt) }}</span>
+        </p>
+        <details class="cockpit-summary">
+          <summary>活动摘要</summary>
+          <SrvfFlowSteps
+            v-if="lifecycle"
+            :steps="lifecycle.steps"
+            :active="lifecycle.active"
+            :process-status="lifecycle.status"
+          />
+          <dl class="cockpit-facts">
+            <div class="cockpit-facts__name">
+              <dt>活动名称</dt>
+              <dd>{{ detail.title }}</dd>
+            </div>
+            <div>
+              <dt>活动类型</dt>
+              <dd>
+                {{ activityTypeText(detail.activityTypeCode) }}
+              </dd>
+            </div>
+            <div v-if="detail.allocationModeCode">
+              <dt>分配方式</dt>
+              <dd>{{ allocationText(detail.allocationModeCode) }}</dd>
+            </div>
+            <div>
+              <dt>地点</dt>
+              <dd>{{ detail.location || "—" }}</dd>
+            </div>
+            <div>
+              <dt>名额上限</dt>
+              <dd>{{ detail.capacity ?? "不限" }}</dd>
+            </div>
+            <div>
+              <dt>公开报名</dt>
+              <dd>{{ detail.isPublicRegistration ? "公开" : "非公开" }}</dd>
+            </div>
+            <div>
+              <dt>报名截止</dt>
+              <dd>{{ formatTime(detail.registrationDeadline) }}</dd>
+            </div>
+            <div>
+              <dt>需保险</dt>
+              <dd>{{ detail.requiresInsurance ? "需要" : "不需要" }}</dd>
+            </div>
+          </dl>
+          <details class="cockpit-summary">
+            <summary>原始代码</summary>
+            <dl class="cockpit-facts">
+              <div>
+                <dt>状态</dt>
+                <dd>
+                  <code>{{ detail.statusCode || "—" }}</code>
+                </dd>
+              </div>
+              <div>
+                <dt>活动类型</dt>
+                <dd>
+                  <code>{{ detail.activityTypeCode || "—" }}</code>
+                </dd>
+              </div>
+              <div v-if="detail.allocationModeCode">
+                <dt>分配方式</dt>
+                <dd>
+                  <code>{{ detail.allocationModeCode }}</code>
+                </dd>
+              </div>
+            </dl>
+          </details>
+        </details>
       </template>
 
       <!-- Tab：报名 / 考勤 / 岗位（各自复用对应 list hook，无需再选活动） -->
-      <el-tabs v-model="activeTab" class="cockpit-tabs">
+      <el-tabs v-if="detail" v-model="activeTab" class="cockpit-tabs">
         <el-tab-pane label="岗位" name="positions">
           <PureTableBar
             title="活动岗位"
@@ -1231,8 +1294,77 @@ onMounted(async () => {
 }
 
 .cockpit-header__name {
+  display: -webkit-box;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
   font-size: 18px;
   font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+}
+
+.cockpit-status {
+  flex-shrink: 0;
+  max-width: 50%;
+  height: auto;
+  min-height: 24px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.cockpit-time {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin: 8px 0 0;
+  color: var(--el-text-color-regular);
+}
+
+.cockpit-summary {
+  margin-top: 8px;
+
+  > summary {
+    width: fit-content;
+    color: var(--el-color-primary);
+    cursor: pointer;
+  }
+}
+
+.cockpit-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 8px 16px;
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+
+  dt {
+    color: var(--el-text-color-secondary);
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+.cockpit-facts__name {
+  grid-column: 1 / -1;
+}
+
+@media (width <= 600px) {
+  .main {
+    margin: 12px 8px 0 !important;
+  }
+
+  .cockpit-header__name {
+    -webkit-line-clamp: 3;
+  }
+
+  .cockpit-tabs :deep(.el-tabs__item) {
+    padding-inline: 10px;
+  }
 }
 
 .fb-summary {
