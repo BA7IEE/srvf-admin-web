@@ -117,14 +117,15 @@ export function useApprovalRegistrations() {
       label: "活动",
       prop: "activityTitle",
       minWidth: 180,
-      formatter: ({ activityTitle, activityId }) => activityTitle ?? activityId
+      align: "left",
+      slot: "registrationActivity"
     },
     {
       label: "队员",
       prop: "memberDisplayName",
       minWidth: 140,
-      formatter: ({ memberDisplayName, memberNo, memberId }) =>
-        memberDisplayName ?? memberNo ?? memberId
+      align: "left",
+      formatter: row => rowSubject(row)
     },
     {
       label: "队员编号",
@@ -137,10 +138,28 @@ export function useApprovalRegistrations() {
       label: "报名时间",
       prop: "registeredAt",
       minWidth: 165,
+      align: "left",
       formatter: ({ registeredAt }) =>
         registeredAt ? dayjs(registeredAt).format("YYYY-MM-DD HH:mm") : "—"
     },
-    { label: "操作", fixed: "right" as const, width: 280, slot: "operation" }
+    {
+      label: "操作",
+      fixed: "right",
+      align: "right",
+      width: 140,
+      slot: "operation"
+    }
+  ];
+
+  const compactColumns: TableColumnList = [
+    {
+      label: "报名信息",
+      prop: "activityTitle",
+      minWidth: 145,
+      align: "left",
+      slot: "registrationActivity"
+    },
+    { label: "操作", align: "right", width: 118, slot: "operation" }
   ];
 
   let latestRead = 0;
@@ -198,7 +217,9 @@ export function useApprovalRegistrations() {
 
   /** 行主语：显示名 → 编号 → id（与队员列同口径） */
   function rowSubject(row: AdminRegistrationItem) {
-    return row.memberDisplayName ?? row.memberNo ?? row.memberId;
+    return (
+      row.memberDisplayName?.trim() || row.memberNo?.trim() || row.memberId
+    );
   }
 
   /** 审核通过（pending → pass；reviewNote 可空；写操作用每行 activityId；后端拒绝/名额满弹其 message） */
@@ -241,7 +262,7 @@ export function useApprovalRegistrations() {
   /** 审核拒绝（pending → reject；reviewNote 必填；后端拒绝弹其 message） */
   function handleReject(row: AdminRegistrationItem) {
     ElMessageBox.prompt(
-      `确定拒绝「${rowSubject(row)}」的报名吗？请填写拒绝理由（必填）。`,
+      `确定拒绝「${rowSubject(row)}」在「${row.activityTitle ?? row.activityId}」的报名吗？请填写拒绝理由。`,
       "审核拒绝",
       {
         confirmButtonText: "确定拒绝",
@@ -277,7 +298,7 @@ export function useApprovalRegistrations() {
   /** 代取消（pending|pass → cancelled；cancelReason 可空；后端拒绝弹其 message） */
   function handleCancel(row: AdminRegistrationItem) {
     ElMessageBox.prompt(
-      `确定取消「${rowSubject(row)}」的报名吗？可填写取消原因（可空）。`,
+      `确定把「${rowSubject(row)}」在「${row.activityTitle ?? row.activityId}」的报名改为已取消吗？`,
       "代取消报名",
       {
         confirmButtonText: "确定取消",
@@ -331,9 +352,11 @@ export function useApprovalRegistrations() {
     keyword,
     statusOptions,
     columns,
+    compactColumns,
     dataList,
     pagination,
     statusMeta,
+    rowSubject,
     onSearch,
     onFilterChange,
     handleApprove,
