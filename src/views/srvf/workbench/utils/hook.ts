@@ -125,8 +125,7 @@ export function useApprovalRegistrations() {
       prop: "memberDisplayName",
       minWidth: 140,
       align: "left",
-      formatter: ({ memberDisplayName, memberNo, memberId }) =>
-        memberDisplayName ?? memberNo ?? memberId
+      formatter: row => rowSubject(row)
     },
     {
       label: "队员编号",
@@ -218,7 +217,9 @@ export function useApprovalRegistrations() {
 
   /** 行主语：显示名 → 编号 → id（与队员列同口径） */
   function rowSubject(row: AdminRegistrationItem) {
-    return row.memberDisplayName ?? row.memberNo ?? row.memberId;
+    return (
+      row.memberDisplayName?.trim() || row.memberNo?.trim() || row.memberId
+    );
   }
 
   /** 审核通过（pending → pass；reviewNote 可空；写操作用每行 activityId；后端拒绝/名额满弹其 message） */
@@ -355,6 +356,7 @@ export function useApprovalRegistrations() {
     dataList,
     pagination,
     statusMeta,
+    rowSubject,
     onSearch,
     onFilterChange,
     handleApprove,

@@ -252,6 +252,7 @@ const {
   dataList: regDataList,
   pagination: regPagination,
   statusMeta: regStatusMeta,
+  rowSubject: regRowSubject,
   onSearch: regOnSearch,
   onFilterChange: regOnFilterChange,
   handleApprove: regHandleApprove,
@@ -464,15 +465,14 @@ onMounted(() => {
               {{ row.activityTitle?.trim() || "活动详情" }}
             </el-button>
             <div v-if="narrowRegistrationQueue" class="registration-summary">
-              <div>{{ row.memberDisplayName ?? row.memberNo ?? "队员" }}</div>
+              <div>{{ regRowSubject(row) }}</div>
               <div
                 v-if="
-                  row.memberNo &&
-                  row.memberNo !== row.memberDisplayName &&
-                  row.memberDisplayName
+                  row.memberNo?.trim() &&
+                  row.memberNo.trim() !== regRowSubject(row)
                 "
               >
-                {{ row.memberNo }}
+                {{ row.memberNo.trim() }}
               </div>
               <div class="registration-meta">
                 <el-tag :type="regStatusMeta(row.statusCode).type" size="small">
