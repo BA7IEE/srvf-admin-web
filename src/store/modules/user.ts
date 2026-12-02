@@ -172,26 +172,33 @@ export const useUserStore = defineStore("pure-user", {
       router.push("/login");
     },
     /** 刷新`token`（rotation：换发新 access + 新 refresh，并重算 expires） */
-    async handRefreshToken(data): Promise<LoginResult> {
-      try {
-        const res = await refreshTokenApi(data); // POST /api/auth/v1/refresh, data={refreshToken}
-        if (res?.code !== 0) {
-          return Promise.reject(res?.message ?? "刷新失败");
-        }
-        const t = res.data;
-        setToken(
-          {
-            accessToken: t.accessToken,
-            refreshToken: t.refreshToken,
-            expires: Date.now() + parseDurationMs(t.expiresIn),
-            refreshExpiresAt: t.refreshExpiresAt
-          },
-          data.refreshToken
-        );
-        return res;
-      } catch (error) {
-        return Promise.reject(error);
+    async handRefreshToken(data: {
+      refreshToken: string;
+    }): Promise<LoginResult> {
+      const epoch = recentSessionEpoch.value;
+      const { refreshToken } = data;
+      if (!refreshToken || getToken()?.refreshToken !== refreshToken) {
+        throw new Error("登录会话已变更");
       }
+      const res = await refreshTokenApi(data);
+      if (epoch !== recentSessionEpoch.value) {
+        throw new Error("登录会话已变更");
+      }
+      if (res?.code !== 0) {
+        throw new Error(res?.message ?? "刷新失败");
+      }
+      const t = res.data;
+      const committed = setToken(
+        {
+          accessToken: t.accessToken,
+          refreshToken: t.refreshToken,
+          expires: Date.now() + parseDurationMs(t.expiresIn),
+          refreshExpiresAt: t.refreshExpiresAt
+        },
+        refreshToken
+      );
+      if (!committed) throw new Error("登录会话已变更");
+      return res;
     }
   }
 });

@@ -98,13 +98,16 @@ export function setToken(
   data: DataInfo<Date | number>,
   refreshedFrom?: string
 ) {
+  if (
+    refreshedFrom !== undefined &&
+    refreshedFrom !== getToken()?.refreshToken
+  ) {
+    return false;
+  }
   const confirmedAccountId =
     data.username && data.roles ? data.recentAccountId : undefined;
-  const refreshedAccountId =
-    refreshedFrom && refreshedFrom === getToken()?.refreshToken
-      ? getRecentAccountId()
-      : undefined;
-  if (!confirmedAccountId && !refreshedAccountId && !recentSessionSuspended) {
+  const refreshedAccountId = refreshedFrom ? getRecentAccountId() : undefined;
+  if (!confirmedAccountId && !refreshedFrom && !recentSessionSuspended) {
     suspendRecentSession();
   }
   let expires = 0;
@@ -174,7 +177,7 @@ export function setToken(
     const existing = storageLocal().getItem<DataInfo<number>>(userKey);
     // 登录第一段只拿到 token，身份/权限还没取回；existing 为空说明是全新会话，
     // 不要写入一份空壳 user-info，否则权限接口失败时会残留"已登录但 permissions 为空"的幽灵状态。
-    if (!existing?.username) return;
+    if (!existing?.username) return true;
     setUserKey({
       avatar: existing?.avatar ?? "",
       username: existing.username,
@@ -183,6 +186,7 @@ export function setToken(
       permissions: existing?.permissions ?? []
     });
   }
+  return true;
 }
 
 /** 删除`token`以及key值为`user-info`的localStorage信息 */
