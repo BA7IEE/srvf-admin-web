@@ -9,8 +9,7 @@ import {
   getMemberAttendanceRecords,
   getMemberContributionSummary,
   type AdminRegistrationItem,
-  type MemberAttendanceRecord,
-  type MemberContributionSummary
+  type MemberAttendanceRecord
 } from "@/api/srvf-member-participation";
 import {
   getMemberParticipationSummary,
@@ -257,35 +256,35 @@ export function useMemberAttendanceRecords(memberId: string) {
 export function useMemberContribution(memberId: string) {
   const canRead = hasPerms("attendance.read.sheet");
   const loading = ref(false);
-  const summary = ref<MemberContributionSummary | null>(null);
-  /**
-   * 生涯参与累计（时长 / 活动数 / 记录数 / 贡献值 一卡集齐）。
-   * 全部由后端按已终审单据算好——**前端不得把记录裸 SUM 一遍**，
-   * 那样既漏掉封顶规则，也会把未终审的算进去。
-   */
+  const partialRead = ref(false);
+  const contributionPoints = ref<string | null>(null);
   const participation = ref<MemberParticipationSummary | null>(null);
 
   async function onSearch() {
-    if (!canRead || !memberId) {
-      summary.value = null;
-      participation.value = null;
-      return;
-    }
+    if (!canRead || !memberId || loading.value) return;
+
     loading.value = true;
+    partialRead.value = false;
+    participation.value = null;
+    contributionPoints.value = null;
     try {
-      // 两个端点各自独立：任一失败不影响另一个照常展示
-      const [sumRes, partRes] = await Promise.allSettled([
-        getMemberContributionSummary(memberId),
-        getMemberParticipationSummary(memberId)
-      ]);
-      if (sumRes.status === "fulfilled" && sumRes.value.code === 0)
-        summary.value = sumRes.value.data;
-      if (partRes.status === "fulfilled" && partRes.value.code === 0)
-        participation.value = partRes.value.data;
-      if (sumRes.status === "rejected")
-        message(bizErrorMessage(sumRes.reason, "加载贡献值失败"), {
-          type: "error"
-        });
+      // 参与汇总已包含后端确认的贡献值。
+      const result = await getMemberParticipationSummary(memberId).catch(
+        () => null
+      );
+      if (result?.code === 0 && result.data) {
+        participation.value = result.data;
+        contributionPoints.value = result.data.contributionPoints;
+        return;
+      }
+
+      partialRead.value = true;
+      const fallback = await getMemberContributionSummary(memberId).catch(
+        () => null
+      );
+      if (fallback?.code === 0 && fallback.data) {
+        contributionPoints.value = fallback.data.contributionPoints;
+      }
     } finally {
       loading.value = false;
     }
@@ -294,7 +293,8 @@ export function useMemberContribution(memberId: string) {
   return {
     canRead,
     loading,
-    summary,
+    partialRead,
+    contributionPoints,
     participation,
     onSearch
   };
