@@ -38,7 +38,7 @@ function openGrantWizard(row: { id: string }) {
 function openMembers(row: OrgTreeNode) {
   addDrawer({
     title: `${row.name} · 成员`,
-    size: "62%",
+    size: "min(100vw, max(520px, 62vw))",
     hideFooter: true,
     contentRenderer: () =>
       h(MembersDrawer, { orgId: row.id, orgName: row.name })
@@ -142,6 +142,9 @@ onMounted(() => {
             color: 'var(--el-text-color-primary)'
           }"
         >
+          <template #name="{ row }">
+            <span class="organization-name">{{ row.name }}</span>
+          </template>
           <template #status="{ row }">
             <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'">
               {{ row.status === "ACTIVE" ? "启用" : "停用" }}
@@ -269,5 +272,10 @@ onMounted(() => {
 <style scoped lang="scss">
 .main {
   margin: 24px 24px 0 !important;
+}
+
+.organization-name {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 </style>

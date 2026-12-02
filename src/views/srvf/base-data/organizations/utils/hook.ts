@@ -77,7 +77,14 @@ export function useOrganizations() {
   const moveFormRef = ref();
 
   const columns: TableColumnList = [
-    { label: "节点名", prop: "name", align: "left", minWidth: 200 },
+    {
+      label: "组织名称",
+      prop: "name",
+      align: "left",
+      minWidth: 260,
+      showOverflowTooltip: false,
+      slot: "name"
+    },
     {
       label: "缩写",
       prop: "code",
@@ -90,7 +97,7 @@ export function useOrganizations() {
       minWidth: 130,
       formatter: ({ nodeTypeCode }) => dict.label("node_type", nodeTypeCode)
     },
-    { label: "排序", prop: "sortOrder", minWidth: 70 },
+    { label: "排序", prop: "sortOrder", align: "right", width: 72 },
     {
       label: "直属人数",
       prop: "directMembershipCount",
