@@ -122,16 +122,13 @@ defineExpose({ getRef });
           :value="o.value"
         />
       </el-select>
-      <div
-        v-if="typeStatus === 'failed'"
-        class="mt-1 w-full text-xs leading-relaxed"
-      >
+      <div v-if="typeStatus === 'failed'" class="mt-1 w-full text-xs/relaxed">
         <span role="status">未能加载通知类型。</span>
         <el-button link type="primary" @click="emit('retryTypes')"
           >重试加载类型</el-button
         >
       </div>
-      <p class="mt-1 w-full text-xs leading-relaxed">
+      <p class="mt-1 w-full text-xs/relaxed">
         可补录已知的启用编码，保存时由系统校验。
       </p>
     </el-form-item>
@@ -184,7 +181,7 @@ defineExpose({ getRef });
           :value="o.value"
         />
       </el-select>
-      <ul class="mt-2 space-y-1 text-xs leading-relaxed">
+      <ul class="mt-2 space-y-1 text-xs/relaxed">
         <li><strong>站内：</strong>发布后对目标受众可见，始终包含。</li>
         <li>
           <strong>微信小程序：</strong>发布时尝试提醒可见且有订阅额度的队员。{{

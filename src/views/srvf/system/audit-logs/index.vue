@@ -69,7 +69,9 @@ const {
           <el-autocomplete
             id="audit-resource-filter"
             v-model="filters.resourceType"
-            :fetch-suggestions="input => auditSuggestions(auditResources, input)"
+            :fetch-suggestions="
+              input => auditSuggestions(auditResources, input)
+            "
             :debounce="0"
             :maxlength="64"
             placeholder="选择或输入资源名称／原始码"
@@ -117,22 +119,25 @@ const {
 .audit-filters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
-  align-items: end;
   gap: 12px;
+  align-items: end;
   padding: 12px;
   margin-bottom: 12px;
   background: var(--el-bg-color);
   border-radius: 6px;
 }
+
 .audit-filters label,
 .audit-lookup {
   display: grid;
   gap: 4px;
   min-width: 0;
 }
+
 .audit-lookup :deep(.el-autocomplete) {
   width: 100%;
 }
+
 .audit-filters input {
   width: 100%;
   min-width: 0;
@@ -142,14 +147,17 @@ const {
   border: 1px solid var(--el-border-color);
   border-radius: 4px;
 }
+
 :deep(.el-pagination) {
   flex-wrap: wrap;
   row-gap: 6px;
 }
+
 .audit-filters p[role="alert"] {
   grid-column: 1 / -1;
   color: var(--el-color-danger);
 }
+
 .event-code {
   color: var(--el-text-color-secondary);
   overflow-wrap: anywhere;
