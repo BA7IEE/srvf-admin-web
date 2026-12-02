@@ -11,6 +11,7 @@ import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 import { SrvfDetailShell, SrvfFlowSteps, SrvfPermEmpty } from "@/srvf-kit";
 import { getActivity, type ActivityDetail } from "@/api/srvf-activity";
+import { REGISTRATION_BULK_MAX } from "@/api/srvf-registration";
 import {
   openPublishDialog,
   openCompleteDialog,
@@ -240,6 +241,13 @@ const {
   handleSizeChange: regHandleSizeChange,
   handleCurrentChange: regHandleCurrentChange
 } = useRegistrations(activityId);
+
+const hasPendingRegistrations = computed(() =>
+  regDataList.value.some(row => row.statusCode === "pending")
+);
+const registrationBulkLimitReached = computed(
+  () => regSelectedPendingIds.value.length > REGISTRATION_BULK_MAX
+);
 
 const {
   canRead: attCanRead,
@@ -610,37 +618,54 @@ onMounted(async () => {
                 <el-button v-if="regCanRead" @click="regHandleExport('all')">
                   导出全部
                 </el-button>
-                <!-- 批量审批:只对勾中的「待审核」行生效,逐条独立事务,允许部分成功 -->
-                <el-button
-                  v-if="regCanApprove"
-                  type="success"
-                  plain
-                  :loading="regBulkSubmitting"
-                  :disabled="regSelectedPendingIds.length === 0"
-                  @click="regHandleBulkApprove"
-                >
-                  批量通过{{
-                    regSelectedPendingIds.length
-                      ? `（${regSelectedPendingIds.length}）`
-                      : ""
-                  }}
-                </el-button>
-                <el-button
-                  v-if="regCanReject"
-                  type="danger"
-                  plain
-                  :loading="regBulkSubmitting"
-                  :disabled="regSelectedPendingIds.length === 0"
-                  @click="regHandleBulkReject"
-                >
-                  批量驳回{{
-                    regSelectedPendingIds.length
-                      ? `（${regSelectedPendingIds.length}）`
-                      : ""
-                  }}
-                </el-button>
               </template>
               <template v-slot="{ size, dynamicColumns }">
+                <div
+                  v-if="
+                    (regCanApprove || regCanReject) &&
+                    regDataList.length &&
+                    !regLoading
+                  "
+                  class="registration-bulk"
+                >
+                  <span role="status">
+                    <template v-if="regSelectedPendingIds.length">
+                      已选 {{ regSelectedPendingIds.length }} 条待审核报名
+                      <span v-if="registrationBulkLimitReached">
+                        ，每次最多处理 {{ REGISTRATION_BULK_MAX }} 条
+                      </span>
+                    </template>
+                    <template v-else-if="hasPendingRegistrations">
+                      勾选待审核的报名后可批量处理
+                    </template>
+                    <template v-else>本页没有待审核的报名</template>
+                  </span>
+                  <div
+                    v-if="regSelectedPendingIds.length"
+                    class="registration-bulk__actions"
+                  >
+                    <el-button
+                      v-if="regCanApprove"
+                      type="primary"
+                      :loading="regBulkSubmitting"
+                      :disabled="registrationBulkLimitReached"
+                      @click="regHandleBulkApprove"
+                    >
+                      批量通过
+                    </el-button>
+                    <el-button
+                      v-if="regCanReject"
+                      type="danger"
+                      plain
+                      :disabled="
+                        regBulkSubmitting || registrationBulkLimitReached
+                      "
+                      @click="regHandleBulkReject"
+                    >
+                      批量驳回
+                    </el-button>
+                  </div>
+                </div>
                 <pure-table
                   row-key="id"
                   adaptive
@@ -1308,6 +1333,26 @@ onMounted(async () => {
 </template>
 
 <style scoped lang="scss">
+.registration-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  padding: 8px 12px;
+  color: var(--el-text-color-regular);
+  background: var(--el-fill-color-light);
+}
+
+.registration-bulk__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  :deep(.el-button + .el-button) {
+    margin-left: 0;
+  }
+}
+
 .main {
   margin: 24px 24px 0 !important;
 }
