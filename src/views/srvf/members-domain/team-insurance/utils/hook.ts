@@ -26,6 +26,14 @@ import {
 
 type MemberOption = { label: string; value: string };
 
+export function coverageName(row: CoverageMember): string {
+  const name =
+    row.memberRealName === undefined
+      ? row.memberDisplayName
+      : row.memberRealName;
+  return name?.trim() ? name : "";
+}
+
 export function useTeamInsurancePolicies() {
   const canRead = hasPerms("team-insurance-policy.read.record");
   const canCreate = hasPerms("team-insurance-policy.create.record");
@@ -33,6 +41,7 @@ export function useTeamInsurancePolicies() {
   const canDelete = hasPerms("team-insurance-policy.delete.record");
   const canAddMember = hasPerms("team-insurance-policy.add.member");
   const canRemoveMember = hasPerms("team-insurance-policy.remove.member");
+  const canReadMember = hasPerms("member.read.record");
 
   const dataList = ref<TeamInsurancePolicy[]>([]);
   const loading = ref(false);
@@ -49,6 +58,10 @@ export function useTeamInsurancePolicies() {
   const coveragePolicy = ref<TeamInsurancePolicy | null>(null);
   const coverageList = ref<CoverageMember[]>([]);
   const coverageLoading = ref(false);
+  const coverageError = ref("");
+  let coverageRequest = 0;
+  let addingSingle = false;
+  let addingAll = false;
   const coveragePagination = reactive<PaginationProps>({
     total: 0,
     pageSize: 10,
@@ -59,8 +72,13 @@ export function useTeamInsurancePolicies() {
   let memberOptionsResolved = false;
 
   const columns: TableColumnList = [
+    {
+      label: "保单号",
+      prop: "policyNumber",
+      minWidth: 160,
+      slot: "policyNumber"
+    },
     { label: "保险公司", prop: "insurerName", minWidth: 160 },
-    { label: "保单号", prop: "policyNumber", minWidth: 160 },
     {
       label: "起保日",
       prop: "coverageStart",
@@ -81,7 +99,13 @@ export function useTeamInsurancePolicies() {
       minWidth: 160,
       formatter: ({ note }) => note ?? "—"
     },
-    { label: "操作", fixed: "right" as const, width: 240, slot: "operation" }
+    {
+      label: "操作",
+      fixed: "right",
+      width: 130,
+      slot: "operation",
+      hide: !canUpdate && !canDelete
+    }
   ];
 
   async function onSearch() {
@@ -91,7 +115,11 @@ export function useTeamInsurancePolicies() {
     }
     loading.value = true;
     try {
-      const { code, data } = await getTeamInsurancePolicies({
+      const {
+        code,
+        data,
+        message: reason
+      } = await getTeamInsurancePolicies({
         page: pagination.currentPage,
         pageSize: pagination.pageSize
       });
@@ -100,6 +128,8 @@ export function useTeamInsurancePolicies() {
         pagination.total = data.total;
         pagination.pageSize = data.pageSize;
         pagination.currentPage = data.page;
+      } else {
+        message(reason || "加载队保单失败", { type: "error" });
       }
     } catch (error: any) {
       message(bizErrorMessage(error, "加载队保单失败"), {
@@ -209,24 +239,33 @@ export function useTeamInsurancePolicies() {
   async function coverageSearch() {
     const policy = coveragePolicy.value;
     if (!policy) return;
+    const request = ++coverageRequest;
     coverageLoading.value = true;
     try {
-      const { code, data } = await getCoverageMembers(policy.id, {
+      const {
+        code,
+        data,
+        message: reason
+      } = await getCoverageMembers(policy.id, {
         page: coveragePagination.currentPage,
         pageSize: coveragePagination.pageSize
       });
-      if (code === 0) {
+      if (request !== coverageRequest) return;
+      if (code === 0 && Array.isArray(data?.items)) {
+        coverageError.value = "";
         coverageList.value = data.items;
         coveragePagination.total = data.total;
         coveragePagination.pageSize = data.pageSize;
         coveragePagination.currentPage = data.page;
+      } else {
+        coverageError.value = reason || "加载覆盖名单失败";
       }
-    } catch (error: any) {
-      message(bizErrorMessage(error, "加载覆盖名单失败"), {
-        type: "error"
-      });
+    } catch (error) {
+      if (request === coverageRequest) {
+        coverageError.value = bizErrorMessage(error, "加载覆盖名单失败");
+      }
     } finally {
-      coverageLoading.value = false;
+      if (request === coverageRequest) coverageLoading.value = false;
     }
   }
 
@@ -244,35 +283,60 @@ export function useTeamInsurancePolicies() {
     coveragePolicy.value = row;
     coverageVisible.value = true;
     coveragePagination.currentPage = 1;
+    coveragePagination.total = 0;
+    coverageError.value = "";
     coverageList.value = [];
     coverageSearch();
   }
 
-  /** 懒加载队员下拉(getMembers ACTIVE;空 → 退化) */
+  /** 复用现有单加选择器；不为覆盖名单额外查人。 */
   async function ensureMemberOptions() {
-    if (memberOptionsResolved) return;
-    memberOptionsResolved = true;
-    try {
-      const { code, data } = await getMembers({
-        status: "ACTIVE",
-        pageSize: 100
-      });
-      if (code === 0) {
-        memberOptions.value = data.items.map(m => ({
-          label: formatVisibleMember(m),
-          value: m.id
-        }));
-      }
-    } catch {
-      // 无 member.read.record / 不可达 → 保持空
+    if (memberOptionsResolved) return true;
+    const {
+      code,
+      data,
+      message: reason
+    } = await getMembers({
+      status: "ACTIVE",
+      pageSize: 100
+    });
+    if (code !== 0 || !Array.isArray(data?.items)) {
+      message(reason || "加载可选队员失败", { type: "error" });
+      return false;
     }
+    memberOptions.value = data.items.map(m => ({
+      label: formatVisibleMember(m),
+      value: m.id
+    }));
+    memberOptionsResolved = true;
+    return true;
   }
 
   /** 单加队员(弹队员选择) */
   async function handleAddMember() {
     const policy = coveragePolicy.value;
-    if (!policy) return;
-    await ensureMemberOptions();
+    if (
+      !policy ||
+      !canAddMember ||
+      coverageLoading.value ||
+      coverageError.value ||
+      addingSingle
+    )
+      return;
+    if (!canReadMember) {
+      message("没有查看可选队员的权限，无法单加", { type: "error" });
+      return;
+    }
+    addingSingle = true;
+    try {
+      if (!(await ensureMemberOptions())) return;
+    } catch (error) {
+      message(bizErrorMessage(error, "加载可选队员失败"), { type: "error" });
+      return;
+    } finally {
+      addingSingle = false;
+    }
+    if (!coverageVisible.value || coveragePolicy.value !== policy) return;
     addDialog({
       title: "覆盖名单 · 单加队员",
       width: "40%",
@@ -293,7 +357,15 @@ export function useTeamInsurancePolicies() {
             return;
           }
           try {
-            await addCoverageMember(policy.id, curData.memberId);
+            const { code, message: reason } = await addCoverageMember(
+              policy.id,
+              curData.memberId
+            );
+            if (code !== 0) {
+              message(reason || "加入失败", { type: "error" });
+              closeLoading();
+              return;
+            }
             message("已加入名单", { type: "success" });
             done();
             coverageSearch();
@@ -309,46 +381,76 @@ export function useTeamInsurancePolicies() {
   }
 
   /** 全体在册一键加(仅 ACTIVE,幂等) */
-  function handleAddAll() {
+  async function handleAddAll() {
     const policy = coveragePolicy.value;
-    if (!policy) return;
-    ElMessageBox.confirm(
-      `确定把全体在册(ACTIVE)队员一键加入「${policy.policyNumber}」覆盖名单吗？已在名单的跳过。`,
-      "全体在册一键加",
-      { confirmButtonText: "确定", cancelButtonText: "取消", type: "warning" }
+    if (
+      !policy ||
+      !canAddMember ||
+      coverageLoading.value ||
+      coverageError.value ||
+      addingAll
     )
-      .then(async () => {
-        try {
-          const { code, data } = await addAllActiveCoverage(policy.id);
-          if (code === 0) {
-            message(`已加入 ${data.addedCount} 人`, { type: "success" });
-            coverageSearch();
+      return;
+    addingAll = true;
+    try {
+      try {
+        await ElMessageBox.confirm(
+          `将全队在册且未删除的队员加入「${policy.insurerName} · ${policy.policyNumber}」的覆盖名单，不限于当前页；已在名单的队员会跳过。`,
+          "确认全体在册一键加",
+          {
+            confirmButtonText: "确认批量加入",
+            cancelButtonText: "取消",
+            type: "warning"
           }
-        } catch (error: any) {
-          message(bizErrorMessage(error, "一键加入失败"), {
-            type: "error"
-          });
-        }
-      })
-      .catch(() => {});
+        );
+      } catch {
+        return;
+      }
+      const {
+        code,
+        data,
+        message: reason
+      } = await addAllActiveCoverage(policy.id);
+      if (code !== 0) {
+        message(reason || "批量加入失败", { type: "error" });
+        return;
+      }
+      if (Number.isSafeInteger(data?.addedCount) && data.addedCount >= 0) {
+        message(`本次加入 ${data.addedCount} 人`, { type: "success" });
+      } else {
+        message("无法确认本次加入人数，请核对覆盖名单", { type: "warning" });
+      }
+      coverageSearch();
+    } catch (error) {
+      message(bizErrorMessage(error, "批量加入失败"), { type: "error" });
+    } finally {
+      addingAll = false;
+    }
   }
 
   /** 移除覆盖队员 */
   function handleRemoveMember(row: CoverageMember) {
     const policy = coveragePolicy.value;
     if (!policy) return;
-    ElMessageBox.confirm(
-      `确定从覆盖名单移除「${row.memberDisplayName}（${row.memberNo}）」吗？`,
-      "移除覆盖",
-      {
-        confirmButtonText: "确定移除",
-        cancelButtonText: "取消",
-        type: "warning"
-      }
-    )
+    const target =
+      [coverageName(row), row.memberNo?.trim() ? row.memberNo : ""]
+        .filter(Boolean)
+        .join(" · ") || "姓名和编号不可用";
+    ElMessageBox.confirm(`确定从覆盖名单移除「${target}」吗？`, "移除覆盖", {
+      confirmButtonText: "确定移除",
+      cancelButtonText: "取消",
+      type: "warning"
+    })
       .then(async () => {
         try {
-          await removeCoverageMember(policy.id, row.memberId);
+          const { code, message: reason } = await removeCoverageMember(
+            policy.id,
+            row.memberId
+          );
+          if (code !== 0) {
+            message(reason || "移除失败", { type: "error" });
+            return;
+          }
           message("已移除", { type: "success" });
           coverageSearch();
         } catch (error: any) {
@@ -367,6 +469,7 @@ export function useTeamInsurancePolicies() {
     canDelete,
     canAddMember,
     canRemoveMember,
+    canReadMember,
     loading,
     columns,
     dataList,
@@ -382,6 +485,7 @@ export function useTeamInsurancePolicies() {
     coveragePolicy,
     coverageList,
     coverageLoading,
+    coverageError,
     coveragePagination,
     coverageSearch,
     coverageSizeChange,
