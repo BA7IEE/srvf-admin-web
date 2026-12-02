@@ -77,7 +77,7 @@ export function useContents() {
   ];
 
   const columns: TableColumnList = [
-    { label: "标题", prop: "title", minWidth: 200 },
+    { label: "标题", prop: "title", minWidth: 200, align: "left" },
     {
       label: "类型",
       prop: "contentTypeCode",
@@ -99,15 +99,16 @@ export function useContents() {
       minWidth: 80,
       formatter: ({ pinned }) => (pinned ? "是" : "否")
     },
-    { label: "浏览", prop: "viewCount", minWidth: 80 },
+    { label: "浏览", prop: "viewCount", minWidth: 80, align: "right" },
     {
       label: "更新时间",
       prop: "updatedAt",
       minWidth: 165,
+      align: "left",
       formatter: ({ updatedAt }) =>
         updatedAt ? dayjs(updatedAt).format("YYYY-MM-DD HH:mm") : "—"
     },
-    { label: "操作", fixed: "right" as const, width: 320, slot: "operation" }
+    { label: "操作", fixed: "right" as const, width: 126, slot: "operation" }
   ];
 
   function statusMeta(code: string) {
@@ -275,6 +276,7 @@ export function useContents() {
       fullscreen: deviceDetection(),
       fullscreenIcon: true,
       closeOnClickModal: false,
+      confirmButtonText: isEdit ? "保存修改" : "保存草稿",
       sureBtnLoading: true,
       props: {
         formInline: initial,
@@ -324,16 +326,20 @@ export function useContents() {
     action: "publish" | "unpublish" | "archive"
   ) {
     const meta = {
-      publish: { label: "发布", fn: publishContent, tip: "草稿将发布上线。" },
+      publish: {
+        label: "发布",
+        fn: publishContent,
+        tip: "发布后，内容将对所选受众可见。"
+      },
       unpublish: {
         label: "撤回",
         fn: unpublishContent,
-        tip: "已发布内容将撤回为草稿。"
+        tip: "内容将停止展示，并回到草稿。"
       },
       archive: {
         label: "归档",
         fn: archiveContent,
-        tip: "归档后为终态，不可逆。"
+        tip: "归档后无法重新发布。"
       }
     }[action];
     ElMessageBox.confirm(
