@@ -3,6 +3,7 @@ import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { ref, computed, onMounted, h } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { memberListName, memberListQuery } from "./utils/list-context";
 import dayjs from "dayjs";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
@@ -125,10 +126,22 @@ const { membershipListSource, selectedMembershipId } =
   router.options.history.state;
 
 function returnFromCockpit() {
+  const { back: previousRoute, memberListSource } =
+    router.options.history.state;
   if (membershipListSource !== true) {
-    return router.push("/srvf/members-domain/members");
+    if (
+      typeof previousRoute === "string" &&
+      previousRoute === memberListSource &&
+      router.resolve(previousRoute).name === memberListName
+    ) {
+      router.back();
+      return;
+    }
+    return router.push({
+      name: memberListName,
+      query: memberListQuery(route.query)
+    });
   }
-  const previousRoute = router.options.history.state.back;
   if (
     typeof previousRoute === "string" &&
     router.resolve(previousRoute).name === "SrvfMemberships"
@@ -842,7 +855,7 @@ onMounted(() => {
         </el-dropdown>
       </template>
 
-      <nav aria-label="队员档案分类" class="cockpit-groups">
+      <nav v-if="detail" aria-label="队员档案分类" class="cockpit-groups">
         <el-button
           v-for="group in visibleGroups"
           :key="group.label"
@@ -856,6 +869,7 @@ onMounted(() => {
         </el-button>
       </nav>
       <el-tabs
+        v-if="detail"
         v-model="activeTab"
         class="cockpit-tabs"
         :class="{ 'cockpit-tabs--single': visibleTabs.length === 1 }"

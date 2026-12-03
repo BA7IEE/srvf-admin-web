@@ -1,7 +1,13 @@
 import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
 import { bizErrorMessage } from "@/api/srvf-error";
-import { h, ref, reactive } from "vue";
-import { useRouter } from "vue-router";
+import { computed, h, ref, reactive, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { listPageNumber } from "../../../activities-domain/activities/utils/list-context";
+import {
+  memberListName,
+  memberListQuery,
+  memberListScope
+} from "./list-context";
 import dayjs from "dayjs";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
@@ -40,6 +46,10 @@ function emptyFilters() {
 
 export function useMembers() {
   const router = useRouter();
+  const route = useRoute();
+  const scope = memberListScope();
+  const saved = window.history.state?.srvfMemberList;
+  const publicFilters = memberListQuery(route.query);
   /** 共享字典标签解析器：等级 code → 中文（member_grade 字典） */
   const dict = useSrvfDictStoreHook();
   dict.ensureTypes(["member_grade"]);
@@ -69,7 +79,13 @@ export function useMembers() {
   }
 
   /** 列表筛选（均为契约既有参数：q 模糊命中姓名、昵称或编号；gradeCode / status 精确；hasAccount 布尔） */
-  const searchForm = reactive(emptyFilters());
+  const savedKeyword: unknown = scope && saved?.scope === scope ? saved.q : "";
+  const searchForm = reactive<ReturnType<typeof emptyFilters>>({
+    q: typeof savedKeyword === "string" ? savedKeyword : "",
+    gradeCode: publicFilters.gradeCode ?? "",
+    status: publicFilters.status ?? "",
+    hasAccount: publicFilters.hasAccount ?? ""
+  });
   const appliedFilters = { ...searchForm };
 
   const columns: TableColumnList = [
@@ -133,16 +149,18 @@ export function useMembers() {
       : [])
   ];
 
-  const {
-    dataList,
-    loading,
-    pagination,
-    onSearch,
-    onFilterChange,
-    handleSizeChange,
-    handleCurrentChange
-  } = useSrvfList<MemberItem, MemberListQuery>({
-    fetch: getMembers,
+  const { dataList, loading, pagination, onSearch, loadFailed } = useSrvfList<
+    MemberItem,
+    MemberListQuery
+  >({
+    fetch: params => {
+      if (scope === memberListScope()) return getMembers(params);
+      return Promise.resolve({
+        code: 0,
+        data: { items: [], total: 0, page: 1, pageSize: params.pageSize ?? 10 }
+      });
+    },
+    clearRowsOnLoad: true,
     buildParams: () => ({
       ...(appliedFilters.q ? { q: appliedFilters.q } : {}),
       ...(appliedFilters.gradeCode
@@ -154,18 +172,85 @@ export function useMembers() {
         : {})
     }),
     errorMessage: "加载队员列表失败",
-    canRead
+    canRead,
+    onLoaded: () => {
+      const lastPage = Math.max(
+        1,
+        Math.ceil(pagination.total / pagination.pageSize)
+      );
+      const page = Math.min(pagination.currentPage, lastPage);
+      if (
+        page !== listPageNumber(route.query.page, 1) ||
+        pagination.pageSize !== listPageNumber(route.query.pageSize, 10, 100)
+      ) {
+        changeList(page, pagination.pageSize);
+      }
+    }
   });
+
+  pagination.currentPage = listPageNumber(publicFilters.page, 1);
+  pagination.pageSize = listPageNumber(publicFilters.pageSize, 10, 100);
+  // PureTable changes its pagination prop before emitting page events.
+  const tablePagination = computed(() => ({ ...pagination }));
+
+  watch(
+    memberListScope,
+    current => {
+      if (current === scope) return;
+      searchForm.q = appliedFilters.q = "";
+      selectedRows.value = [];
+      onSearch();
+    },
+    { flush: "sync" }
+  );
+
+  function changeList(page: number, pageSize: number) {
+    if (route.name !== memberListName || scope !== memberListScope()) return;
+    const query = memberListQuery({
+      gradeCode: appliedFilters.gradeCode,
+      status: appliedFilters.status,
+      hasAccount: appliedFilters.hasAccount,
+      page: page === 1 ? null : String(page),
+      pageSize: pageSize === 10 ? null : String(pageSize)
+    });
+    const state = scope ? { scope, q: appliedFilters.q } : null;
+    const target = { name: memberListName, query };
+    if (router.resolve(target).fullPath !== route.fullPath) {
+      // The layout keys the list by fullPath; the destination mounts with
+      // the new URL and private state already on its history entry.
+      return router.replace({
+        ...target,
+        state: { srvfMemberList: state, srvfMemberScroll: null }
+      });
+    }
+    window.history.replaceState(
+      { ...window.history.state, srvfMemberList: state },
+      ""
+    );
+    pagination.currentPage = page;
+    pagination.pageSize = pageSize;
+    return onSearch();
+  }
+
+  function handleSizeChange(size: number) {
+    if (size !== pagination.pageSize) return changeList(1, size);
+  }
+
+  function handleCurrentChange(page: number) {
+    if (loading.value || loadFailed.value || page === pagination.currentPage)
+      return;
+    return changeList(page, pagination.pageSize);
+  }
 
   function applyFilters() {
     searchForm.q = searchForm.q.trim();
     Object.assign(appliedFilters, searchForm);
-    onFilterChange();
+    return changeList(1, pagination.pageSize);
   }
 
   function resetFilters() {
     Object.assign(searchForm, emptyFilters());
-    applyFilters();
+    return applyFilters();
   }
 
   /**
@@ -425,7 +510,11 @@ export function useMembers() {
       params: { id: row.id },
       meta: { title: `队员 · ${formatVisibleMember(row)}` }
     });
-    router.push({ name: "SrvfMemberCockpit", params: { id: row.id } });
+    router.push({
+      name: "SrvfMemberCockpit",
+      params: { id: row.id },
+      state: { memberListSource: route.fullPath }
+    });
   }
 
   return {
@@ -438,7 +527,8 @@ export function useMembers() {
     loading,
     columns,
     dataList,
-    pagination,
+    pagination: tablePagination,
+    loadFailed,
     searchForm,
     gradeOptions,
     ensureGradeOptions,
