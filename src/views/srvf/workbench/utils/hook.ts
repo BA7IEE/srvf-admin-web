@@ -438,12 +438,18 @@ export function useApprovalAttendance() {
     }))
   ]);
 
+  const operationColumn = {
+    label: "办理",
+    className: "attendance-operation",
+    slot: "operation"
+  };
+
   const columns: TableColumnList = [
     {
       label: "活动",
       prop: "activityTitle",
       minWidth: 180,
-      formatter: ({ activityTitle, activityId }) => activityTitle ?? activityId
+      slot: "attendanceActivity"
     },
     {
       label: "提交人",
@@ -459,7 +465,12 @@ export function useApprovalAttendance() {
       formatter: ({ submittedAt }) =>
         submittedAt ? dayjs(submittedAt).format("YYYY-MM-DD HH:mm") : "—"
     },
-    { label: "操作", fixed: "right" as const, width: 300, slot: "operation" }
+    { ...operationColumn, fixed: "right", width: 220 }
+  ];
+
+  const compactColumns: TableColumnList = [
+    { label: "考勤单据", prop: "activityTitle", slot: "attendanceActivity" },
+    { ...operationColumn, width: 110 }
   ];
 
   let latestRead = 0;
@@ -684,6 +695,8 @@ export function useApprovalAttendance() {
     keyword,
     statusOptions,
     columns,
+    compactColumns,
+    submitterName,
     dataList,
     pagination,
     statusMeta,
