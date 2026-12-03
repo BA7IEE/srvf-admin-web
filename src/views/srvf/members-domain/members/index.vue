@@ -1,7 +1,19 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { type ComponentPublicInstance, onMounted, ref, watch } from "vue";
+import {
+  onBeforeRouteLeave,
+  onBeforeRouteUpdate,
+  useRoute,
+  useRouter
+} from "vue-router";
 import { useMembers } from "./utils/hook";
+import {
+  memberListQuery,
+  memberListScope,
+  memberScrollEntry,
+  memberScrollPosition,
+  saveMemberScroll
+} from "./utils/list-context";
 import type { MemberItem } from "@/api/srvf-member";
 import {
   formatVisibleMember,
@@ -19,13 +31,28 @@ defineOptions({
 
 const route = useRoute();
 const router = useRouter();
+const list = ref<ComponentPublicInstance>();
+const scope = memberListScope();
+const fullPath = route.fullPath;
+let scrollKey: string | undefined;
+let ready = false;
 
-/** 工作台「快捷发起」入口：带 ?create=1 进来时自动打开新建弹窗（无创建权限则静默忽略） */
-function consumeQuickCreate() {
-  if (route.query.create !== "1") return;
-  router.replace({ path: route.path });
-  if (canCreate) openDialog("新建");
+function scrollContainers() {
+  const root: HTMLElement | undefined = list.value?.$el;
+  return {
+    outer: root?.closest(".el-scrollbar__wrap") ?? document.scrollingElement,
+    table: root?.querySelector(".el-table__body-wrapper .el-scrollbar__wrap")
+  };
 }
+
+function saveScroll() {
+  if (!ready || !scrollKey || scope !== memberListScope()) return;
+  const { outer, table } = scrollContainers();
+  saveMemberScroll(scrollKey, outer?.scrollTop ?? 0, table?.scrollTop ?? 0);
+}
+
+onBeforeRouteLeave(saveScroll);
+onBeforeRouteUpdate(saveScroll);
 
 const {
   canRead,
@@ -35,6 +62,7 @@ const {
   canUpdateStatus,
   canBulkGrant,
   loading,
+  loadFailed,
   columns,
   dataList,
   pagination,
@@ -70,15 +98,54 @@ function openMemberLink(event: MouseEvent, row: MemberItem) {
 }
 
 onMounted(() => {
-  consumeQuickCreate();
-  onSearch();
+  // Consume the one-shot action without dropping shareable list filters.
+  if (route.query.create === "1") {
+    return router.replace({
+      path: route.path,
+      query: memberListQuery(route.query),
+      state: { srvfMemberQuickCreate: true }
+    });
+  }
+  const history = window.history.state;
+  if (history?.srvfMemberQuickCreate === true) {
+    window.history.replaceState(
+      { ...history, srvfMemberQuickCreate: false },
+      ""
+    );
+    if (canCreate) openDialog("新建");
+  }
+  if (scope) scrollKey = memberScrollEntry(scope);
   // 等级筛选下拉的数据源（member_grade 字典；无权限/失败时静默为空）
   ensureGradeOptions();
+  onSearch();
 });
+
+watch(
+  loading,
+  pending => {
+    if (pending || loadFailed.value || ready) return;
+    requestAnimationFrame(() => {
+      if (
+        !list.value ||
+        route.fullPath !== fullPath ||
+        scope !== memberListScope()
+      )
+        return;
+      if (loading.value || loadFailed.value || ready) return;
+      ready = true;
+      const position = scrollKey && memberScrollPosition(scrollKey);
+      const { outer, table } = scrollContainers();
+      if (outer) outer.scrollTop = position ? position.outer : 0;
+      if (table) table.scrollTop = position ? position.table : 0;
+    });
+  },
+  { flush: "post" }
+);
 </script>
 
 <template>
   <SrvfListPage
+    ref="list"
     :can-read="canRead"
     title="队员列表"
     :columns="columns"
@@ -159,7 +226,11 @@ onMounted(() => {
     <template #name="{ row }">
       <router-link
         v-slot="{ href }"
-        :to="{ name: 'SrvfMemberCockpit', params: { id: row.id } }"
+        :to="{
+          name: 'SrvfMemberCockpit',
+          params: { id: row.id },
+          query: memberListQuery(route.query)
+        }"
         custom
       >
         <a
