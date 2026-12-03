@@ -1,3 +1,5 @@
+import OrganizationIcon from "~icons/ri/community-line";
+
 const Layout = () => import("@/layout/index.vue");
 
 /**
@@ -12,7 +14,7 @@ export default [
     component: Layout,
     redirect: "/srvf/base-data/organizations",
     meta: {
-      icon: "ri/community-line",
+      icon: OrganizationIcon,
       title: "组织与人事",
       rank: 4
     },
