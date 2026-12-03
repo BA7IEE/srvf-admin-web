@@ -9,7 +9,6 @@ import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
-import { useUserStoreHook } from "@/store/modules/user";
 import { useSrvfList } from "@/srvf-kit";
 import MemberForm, {
   type MemberFormModel,
@@ -38,13 +37,6 @@ function emptyFilters() {
     hasAccount: "" as "" | "true" | "false"
   };
 }
-
-type MemberListState = {
-  username: string;
-  filters: ReturnType<typeof emptyFilters>;
-  page?: number;
-  pageSize?: number;
-};
 
 export function useMembers() {
   const router = useRouter();
@@ -77,13 +69,7 @@ export function useMembers() {
   }
 
   /** 列表筛选（均为契约既有参数：q 模糊命中姓名、昵称或编号；gradeCode / status 精确；hasAccount 布尔） */
-  const user = useUserStoreHook();
-  const stored = window.history.state?.srvfMemberList as
-    | MemberListState
-    | undefined;
-  const saved =
-    canRead && user.username === stored?.username ? stored : undefined;
-  const searchForm = reactive({ ...(saved?.filters ?? emptyFilters()) });
+  const searchForm = reactive(emptyFilters());
   const appliedFilters = { ...searchForm };
 
   const columns: TableColumnList = [
@@ -170,11 +156,6 @@ export function useMembers() {
     errorMessage: "加载队员列表失败",
     canRead
   });
-
-  if (saved) {
-    pagination.currentPage = saved.page ?? 1;
-    pagination.pageSize = saved.pageSize ?? 10;
-  }
 
   function applyFilters() {
     searchForm.q = searchForm.q.trim();
@@ -438,16 +419,6 @@ export function useMembers() {
    *  动态 params 路由需显式 push 页签（pure-admin 范式，参考完整版 tabs/params-detail），
    *  页签标题带队员名，多开档案页可区分。 */
   function openCockpit(row: MemberItem) {
-    const saved: MemberListState = {
-      username: user.username,
-      filters: { ...appliedFilters },
-      page: pagination.currentPage,
-      pageSize: pagination.pageSize
-    };
-    window.history.replaceState(
-      { ...window.history.state, srvfMemberList: saved },
-      ""
-    );
     useMultiTagsStoreHook().handleTags("push", {
       path: `/srvf/members-domain/members/${row.id}`,
       name: "SrvfMemberCockpit",
