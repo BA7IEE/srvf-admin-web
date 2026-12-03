@@ -4,6 +4,7 @@ import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { useSupervisionAssignments } from "./utils/hook";
 
 import AddFill from "~icons/ri/add-circle-line";
+import ArrowDown from "~icons/ep/arrow-down";
 import { SrvfListPage, SrvfStatusTag } from "@/srvf-kit";
 import {
   SUPERVISION_STATUS_LABEL,
@@ -16,6 +17,8 @@ defineOptions({
 
 const {
   canRead,
+  canReadMember,
+  preparingForm,
   canCreate,
   canRevoke,
   loading,
@@ -32,6 +35,7 @@ const {
   onFilterChange,
   openCreateDialog,
   handleRevoke,
+  rowSubject,
   goMember,
   handleSizeChange,
   handleCurrentChange
@@ -45,8 +49,8 @@ onMounted(() => {
 <template>
   <SrvfListPage
     :can-read="canRead"
-    title="分管总表（谁分管哪些组织，与职务任命相互独立）"
-    intro="维护「谁分管哪些组织」：分管与职务任命相互独立，用于范围化的监督权限。"
+    title="分管总表"
+    flow-on-narrow
     :columns="columns"
     :loading="loading"
     :data-list="dataList"
@@ -61,11 +65,13 @@ onMounted(() => {
       <el-input
         v-model="keyword"
         class="w-40! mr-2!"
-        placeholder="搜分管人/组织（回车）"
+        aria-label="搜索分管"
+        placeholder="分管人或组织"
         clearable
         @keyup.enter="onFilterChange"
         @clear="onFilterChange"
       />
+      <el-button @click="onFilterChange">搜索</el-button>
       <el-select
         v-model="scopeModeFilter"
         class="w-32! mr-2!"
@@ -96,10 +102,21 @@ onMounted(() => {
         v-if="canCreate"
         type="primary"
         :icon="useRenderIcon(AddFill)"
-        @click="openCreateDialog"
+        :loading="preparingForm"
+        @click="openCreateDialog()"
       >
         新建分管
       </el-button>
+    </template>
+    <template #supervisor="{ row }">
+      <el-link
+        v-if="canReadMember && row.supervisor"
+        :href="`#/srvf/members-domain/members/${row.supervisorMemberId}`"
+        @click.prevent="goMember(row)"
+      >
+        {{ rowSubject(row) }}
+      </el-link>
+      <span v-else>{{ rowSubject(row) }}</span>
     </template>
     <template #scopeMode="{ row }">
       <el-tag :type="row.scopeMode === 'TREE' ? 'primary' : 'info'">
@@ -114,19 +131,45 @@ onMounted(() => {
       />
     </template>
     <template #operation="{ row, size }">
-      <el-button class="reset-margin" link :size="size" @click="goMember(row)">
-        队员档案
-      </el-button>
       <el-button
-        v-if="canRevoke && row.status === 'ACTIVE'"
+        v-if="canCreate && canReadMember && row.supervisor"
         class="reset-margin"
         link
-        type="danger"
         :size="size"
-        @click="handleRevoke(row)"
+        :disabled="preparingForm"
+        :aria-label="`为${rowSubject(row)}新增分管`"
+        @click="openCreateDialog(row)"
       >
-        撤销
+        新增分管
       </el-button>
+      <el-dropdown
+        v-if="canRevoke && row.status === 'ACTIVE'"
+        trigger="click"
+        class="supervision-menu"
+      >
+        <el-button
+          link
+          :size="size"
+          :aria-label="`${rowSubject(row)}的分管操作`"
+        >
+          更多
+          <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+        </el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item @click="handleRevoke(row)"
+              >撤销分管</el-dropdown-item
+            >
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
     </template>
   </SrvfListPage>
 </template>
+
+<style scoped>
+.supervision-menu {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+</style>
