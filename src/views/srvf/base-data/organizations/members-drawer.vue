@@ -71,7 +71,6 @@ type MemberRead = {
 };
 let currentRead: MemberRead | undefined;
 let disposed = false;
-let globalMemberRead: Promise<boolean> | undefined;
 
 function typeLabel(code: string) {
   return MEMBERSHIP_TYPE_LABEL[code] ?? code;
@@ -80,20 +79,14 @@ function typeLabel(code: string) {
 async function checkMemberLinks(request: MemberRead, rows: MembershipItem[]) {
   if (!rows.length || !hasPerms(memberReadCode)) return;
   const memberIds = [...new Set(rows.map(row => row.memberId))];
-  // 登录缓存合并了全局和范围授权；组织会籍行不能证明队员档案在授权范围内。
+  // 登录缓存合并了全局和范围授权；每份会籍结果重新确认，避免沿用旧授权。
   try {
-    globalMemberRead ??= http
-      .request<{
-        code: number;
-        data: { permissions: string[] };
-      }>("get", "/api/system/v1/rbac/me/permissions")
-      .then(
-        ({ code, data }) =>
-          code === 0 && data.permissions.includes(memberReadCode)
-      );
-    const hasGlobalRead = await globalMemberRead;
-    if (currentRead !== request) return;
-    if (hasGlobalRead) {
+    const global = await http.request<{
+      code: number;
+      data: { permissions: string[] };
+    }>("get", "/api/system/v1/rbac/me/permissions");
+    if (currentRead !== request || global.code !== 0) return;
+    if (global.data.permissions.includes(memberReadCode)) {
       readableMemberIds.value = new Set(memberIds);
       return;
     }
