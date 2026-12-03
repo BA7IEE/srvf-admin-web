@@ -66,7 +66,6 @@ export const getAllRegistrations = (params?: CrossAxisQuery) =>
  * 跨活动考勤单据横扫（审批工作台）。
  * `GET /api/admin/v1/attendance-sheets`（rbac: `attendance.read.sheet`）。
  * 脱离 `:activityId` 路径段；item 自带 activity 上下文。
- * 写操作（两级审批）复用 `@/api/srvf-attendance`（写端点本就扁平,仅需 sheet id）。
  */
 export const getAllAttendanceSheets = (params?: CrossAxisQuery) =>
   http.request<AdminAttendanceSheetListResult>(

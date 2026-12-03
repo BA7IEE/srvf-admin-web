@@ -6,11 +6,9 @@
  * 2. 跨域通用业务码（码义来源 = 后端 handoff 文档，禁臆造）→ 本表翻译；
  * 3. 其余 → 后端 message（后端业务异常多为中文）→ 调用方兜底文案。
  *
- * 领域专用映射（如考勤终审 22074/22075、membership 冲突）仍由各自 api 层维护，
- * 调用侧链式组合：`finalReviewErrorMessage(code) ?? bizErrorMessage(error, "终审失败")`。
+ * 领域专用映射（如 membership 冲突）仍由各自 api 层维护。
  *
  * 错误翻译目录（域码留各自域文件，不并入本表）：
- * - `finalReviewErrorMessage`  → src/api/srvf-attendance.ts（考勤终审码）
  * - `activityBizErrorMessage`  → src/api/srvf-activity.ts（活动生命周期码 20030/20122/20124/20126）
  * - `membershipBizErrorMessage` → src/api/srvf-membership.ts（会籍冲突码）
  * - `permissionBizErrorMessage` → src/api/srvf-permission.ts（权限变更码）
