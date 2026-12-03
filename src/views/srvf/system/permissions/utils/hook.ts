@@ -79,11 +79,12 @@ export function usePermissions() {
       align: "left",
       slot: "permission"
     },
-    { label: "模块", prop: "module", minWidth: 100 },
-    { label: "动作", prop: "action", minWidth: 100 },
-    { label: "资源类型", prop: "resourceType", minWidth: 100 },
+    { label: "模块", align: "left", prop: "module", minWidth: 100 },
+    { label: "动作", align: "left", prop: "action", minWidth: 100 },
+    { label: "资源类型", align: "left", prop: "resourceType", minWidth: 100 },
     {
       label: "创建时间",
+      align: "left",
       prop: "createdAt",
       minWidth: 170,
       formatter: ({ createdAt }) =>

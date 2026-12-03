@@ -143,13 +143,21 @@ export function useAttachments() {
     },
     {
       label: "归属编号",
+      align: "left",
       minWidth: 180,
       hide: true,
       formatter: (row: Attachment) => `${row.ownerType} / ${row.ownerId}`
     },
-    { label: "文件格式", prop: "mime", minWidth: 140, hide: true },
+    {
+      label: "文件格式",
+      align: "left",
+      prop: "mime",
+      minWidth: 140,
+      hide: true
+    },
     {
       label: "大小",
+      align: "right",
       minWidth: 90,
       formatter: (row: Attachment) => formatBytes(row.size)
     },
@@ -161,18 +169,27 @@ export function useAttachments() {
     },
     {
       label: "标签",
+      align: "left",
       minWidth: 120,
       formatter: (row: Attachment) =>
         row.tags.length ? row.tags.join("、") : "—"
     },
     {
       label: "上传人",
+      align: "left",
       minWidth: 100,
       formatter: (row: Attachment) => row.originalUploaderName || "未记录"
     },
-    { label: "上传账号编号", prop: "uploadedBy", minWidth: 160, hide: true },
+    {
+      label: "上传账号编号",
+      align: "left",
+      prop: "uploadedBy",
+      minWidth: 160,
+      hide: true
+    },
     {
       label: "上传时间",
+      align: "left",
       minWidth: 160,
       formatter: (row: Attachment) =>
         row.uploadedAt

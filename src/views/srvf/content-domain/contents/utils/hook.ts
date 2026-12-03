@@ -93,6 +93,7 @@ export function useContents() {
     },
     {
       label: "类型",
+      align: "left",
       prop: "contentTypeCode",
       minWidth: 110,
       formatter: ({ contentTypeCode }) =>
@@ -101,6 +102,7 @@ export function useContents() {
     { label: "状态", prop: "statusCode", minWidth: 100, slot: "statusCode" },
     {
       label: "可见性",
+      align: "left",
       prop: "visibilityCode",
       minWidth: 120,
       formatter: ({ visibilityCode }) =>
