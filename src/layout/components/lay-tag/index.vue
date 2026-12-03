@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { emitter } from "@/utils/mitt";
 import NProgress from "@/utils/progress";
-import { RouteConfigs } from "../../types";
+import type { RouteConfigs, tagsViewsType } from "../../types";
+import type { LocationQueryRaw, RouteParamsRaw } from "vue-router";
 import { useTags } from "../../hooks/useTag";
 import { routerArrays } from "@/layout/types";
 import { onClickOutside } from "@vueuse/core";
@@ -66,18 +67,27 @@ const fixedTags = [
   ...usePermissionStoreHook().flatteningRoutes.filter(v => v?.meta?.fixedTag)
 ];
 
+type OpenTab = Omit<RouteConfigs, "params" | "query"> & {
+  params?: RouteParamsRaw;
+  query?: LocationQueryRaw;
+};
+
+function isCurrentTab(item: RouteConfigs) {
+  return (
+    (item.path === route.path || (item.name && item.name === route.name)) &&
+    isEqual(item.query ?? {}, route.query) &&
+    isEqual(item.params ?? {}, route.params)
+  );
+}
+
 const dynamicTagView = async () => {
   await nextTick();
-  const index = multiTags.value.findIndex(item => {
-    if (!isAllEmpty(route.query)) {
-      return isEqual(route.query, item.query);
-    } else if (!isAllEmpty(route.params)) {
-      return isEqual(route.params, item.params);
-    } else {
-      return route.path === item.path;
-    }
-  });
-  moveToView(index);
+  const index = multiTags.value.findIndex(isCurrentTab);
+  moveToView(
+    index >= 0
+      ? index
+      : multiTags.value.findIndex(item => item.path === route.path)
+  );
 };
 
 const moveToView = async (index: number): Promise<void> => {
@@ -358,9 +368,14 @@ function onClickDrop(key, item, selectRoute?: RouteConfigs) {
   });
 }
 
-function handleCommand(command: any) {
-  const { key, item } = command;
-  onClickDrop(key, item);
+function handleCommand(
+  command: { tab: OpenTab } | { key: number; item: tagsViewsType }
+) {
+  if ("tab" in command) {
+    tagOnClick(command.tab);
+    return;
+  }
+  onClickDrop(command.key, command.item);
 }
 
 /** 触发右键中菜单的点击事件 */
@@ -496,24 +511,12 @@ function openMenu(tag, e) {
 }
 
 /** 触发tags标签切换 */
-function tagOnClick(item) {
-  const { name, path } = item;
+function tagOnClick(item: OpenTab) {
+  const { name, path, params, query } = item;
   if (name) {
-    if (item.query) {
-      router.push({
-        name,
-        query: item.query
-      });
-    } else if (item.params) {
-      router.push({
-        name,
-        params: item.params
-      });
-    } else {
-      router.push({ name });
-    }
-  } else {
-    router.push({ path });
+    router.push({ name, params, query });
+  } else if (path) {
+    router.push({ path, query });
   }
   emitter.emit("tagOnClick", item);
 }
@@ -665,18 +668,31 @@ onBeforeUnmount(() => {
     <el-dropdown
       trigger="click"
       placement="bottom-end"
+      :max-height="360"
       @command="handleCommand"
     >
-      <span class="arrow-down">
+      <button type="button" class="arrow-down" aria-label="标签页菜单">
         <IconifyIconOffline :icon="ArrowDown" class="dark:text-white" />
-      </span>
+      </button>
       <template #dropdown>
         <el-dropdown-menu>
+          <li role="presentation" class="open-tabs-heading">已打开页面</li>
+          <el-dropdown-item
+            v-for="(tab, index) in multiTags"
+            :key="index"
+            :command="{ tab }"
+            :aria-current="isCurrentTab(tab) ? 'page' : undefined"
+          >
+            <span class="open-tabs-title" :title="tab.meta.title">
+              {{ tab.meta.title }}
+            </span>
+            <span v-if="isCurrentTab(tab)" class="open-tabs-current">当前</span>
+          </el-dropdown-item>
           <el-dropdown-item
             v-for="(item, key) in tagsViews"
             :key="key"
             :command="{ key, item }"
-            :divided="item.divided"
+            :divided="item.divided || key === 0"
             :disabled="item.disabled"
           >
             <IconifyIconOffline :icon="item.icon" />
