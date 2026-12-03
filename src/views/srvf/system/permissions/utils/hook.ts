@@ -1,11 +1,12 @@
 import dayjs from "dayjs";
-import { h, ref, reactive } from "vue";
+import { h, ref, reactive, shallowRef } from "vue";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
 import { useSrvfList } from "@/srvf-kit";
+import { getPermissionCatalogLabels } from "./catalog";
 import PermissionForm, { type PermissionFormModel } from "../form.vue";
 import {
   getPermissions,
@@ -25,6 +26,25 @@ export function usePermissions() {
   const canUpdate = hasPerms("rbac.permission.update");
   const canDelete = hasPerms("rbac.permission.delete");
   const hasAnyAction = canUpdate || canDelete;
+
+  const catalogLabels =
+    shallowRef<Awaited<ReturnType<typeof getPermissionCatalogLabels>>>();
+  const catalogLoading = ref(false);
+  const catalogFailed = ref(false);
+
+  async function loadCatalog() {
+    if (!canRead || catalogLoading.value) return;
+
+    catalogLoading.value = true;
+    catalogFailed.value = false;
+    try {
+      catalogLabels.value = await getPermissionCatalogLabels();
+    } catch {
+      catalogFailed.value = true;
+    } finally {
+      catalogLoading.value = false;
+    }
+  }
 
   const filterForm = reactive<{ module: string; resourceType: string }>({
     module: "",
@@ -52,16 +72,16 @@ export function usePermissions() {
   });
 
   const columns: TableColumnList = [
-    { label: "权限点 code", prop: "code", minWidth: 220 },
+    {
+      label: "权限点",
+      prop: "code",
+      minWidth: 232,
+      align: "left",
+      slot: "permission"
+    },
     { label: "模块", prop: "module", minWidth: 100 },
     { label: "动作", prop: "action", minWidth: 100 },
     { label: "资源类型", prop: "resourceType", minWidth: 100 },
-    {
-      label: "描述",
-      prop: "description",
-      minWidth: 180,
-      formatter: ({ description }) => description ?? "—"
-    },
     {
       label: "创建时间",
       prop: "createdAt",
@@ -73,8 +93,7 @@ export function usePermissions() {
       ? [
           {
             label: "操作",
-            fixed: "right" as const,
-            width: 200,
+            width: 144,
             slot: "operation"
           }
         ]
@@ -184,6 +203,9 @@ export function usePermissions() {
     dataList,
     pagination,
     filterForm,
+    catalogLabels,
+    catalogFailed,
+    loadCatalog,
     onSearch,
     handleFilterReset,
     handleFilterSearch,
