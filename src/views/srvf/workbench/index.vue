@@ -301,6 +301,21 @@ function openQueue(task: ApprovalTask, waitlisted = false) {
   });
 }
 
+function openHelp() {
+  const task = activeQueue.value?.task;
+  router.push({
+    name: "SrvfHelp",
+    query: {
+      from: "workbench",
+      ...(task ? { task } : {}),
+      ...(task === "registrations" &&
+      instanceRoute.query.status === "waitlisted"
+        ? { status: "waitlisted" }
+        : {})
+    }
+  });
+}
+
 function onCardClick(key: string) {
   if (key.startsWith("registrations.")) {
     openQueue("registrations", key === "registrations.waitlisted");
@@ -358,7 +373,7 @@ onMounted(() => {
         工作台待办列表
       </h2>
       <div class="summary-header-actions">
-        <el-button link @click="router.push('/srvf/help')">使用手册</el-button>
+        <el-button link @click="openHelp">使用手册</el-button>
         <el-button
           v-for="action in quickActions"
           :key="action.path"

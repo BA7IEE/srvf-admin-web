@@ -51,7 +51,12 @@ onMounted(() => {
   <section v-if="!startsInWorkbench" class="start-page">
     <header class="start-page__header">
       <h1>开始工作</h1>
-      <RouterLink class="start-page__help" to="/srvf/help">使用手册</RouterLink>
+      <RouterLink
+        class="start-page__help"
+        :to="{ name: 'SrvfHelp', query: { from: 'home' } }"
+      >
+        使用手册
+      </RouterLink>
     </header>
     <nav v-if="tasks.length" aria-label="常用事项">
       <ul class="start-page__tasks">
