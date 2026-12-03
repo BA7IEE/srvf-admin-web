@@ -52,22 +52,13 @@ const lifecycle = computed(() => {
   // 少这一支时，已终止的活动会被画成「停在草稿」+ 终点写「已完结」，两处都在说假话。
   const terminated = code === "terminated";
   const steps = [
-    {
-      title: statusText("draft"),
-      description: "完善信息后发布"
-    },
-    {
-      title: statusText("published"),
-      description: "审核报名、组织活动"
-    },
+    { title: statusText("draft") },
+    { title: statusText("published") },
     cancelled
-      ? { title: statusText("cancelled"), description: "活动已取消" }
+      ? { title: statusText("cancelled") }
       : terminated
-        ? { title: statusText("terminated"), description: "活动已提前终止" }
-        : {
-            title: statusText("completed"),
-            description: "查看活动参与情况"
-          }
+        ? { title: statusText("terminated") }
+        : { title: statusText("completed") }
   ];
   if (code === "completed")
     return { steps, active: 3, status: "success" as const };
@@ -209,11 +200,11 @@ function handleCancel() {
 const activeTab = ref<
   | "registrations"
   | "attendances"
-  | "positions"
+  | "overview"
   | "feedbacks"
   | "reconciliation"
   | "checkins"
->("registrations");
+>("overview");
 
 const {
   canRead: regCanRead,
@@ -360,9 +351,30 @@ const {
   statusLabel: ciStatusLabel
 } = useActivityCheckIns(activityId);
 
+const nextTab = computed(() => {
+  const activity = detail.value;
+  if (!activity) return null;
+  if (activity.statusCode === "completed" && recCanRead) {
+    return { name: "reconciliation", label: "核对参与情况" } as const;
+  }
+  if (activity.statusCode !== "published") return null;
+  if (activity.phase === "upcoming" && regCanRead) {
+    return { name: "registrations", label: "查看报名" } as const;
+  }
+  if (activity.phase !== "upcoming" && ciCanRead) {
+    return { name: "checkins", label: "查看打卡" } as const;
+  }
+  return null;
+});
+
+function countedLabel(label: string, total?: number) {
+  return total && total > 0 ? `${label} (${total})` : label;
+}
+
 onMounted(async () => {
   await fetchDetail();
   if (!detail.value) return;
+  activeTab.value = nextTab.value?.name ?? "overview";
   // 岗位时段的即时校验要拿活动时间窗做参照，故等详情到手后再喂给岗位 hook
   posSetActivityWindow(detail.value?.startAt, detail.value?.endAt);
   // onSearch 自带 canRead + activityId 守卫；activityId 已由路由注入，有读码即加载该活动的报名/考勤
@@ -408,100 +420,116 @@ onMounted(async () => {
       <template #actions>
         <el-button
           v-if="canPublish && detail.statusCode === 'draft'"
-          type="success"
+          class="cockpit-primary"
+          type="primary"
           @click="handlePublish"
         >
-          发布
+          发布活动
         </el-button>
-        <el-button v-if="showComplete" type="primary" @click="handleComplete">
+        <el-button
+          v-else-if="showComplete"
+          class="cockpit-primary"
+          type="primary"
+          @click="handleComplete"
+        >
           完结活动
         </el-button>
         <el-button
-          v-if="canCancel && detail.statusCode !== 'cancelled'"
-          type="warning"
-          @click="handleCancel"
+          v-else-if="nextTab"
+          class="cockpit-primary"
+          type="primary"
+          @click="activeTab = nextTab.name"
         >
-          取消这场活动
+          {{ nextTab.label }}
         </el-button>
+        <el-dropdown
+          v-if="canCancel && detail.statusCode !== 'cancelled'"
+          trigger="click"
+          @command="handleCancel"
+        >
+          <el-button>更多操作</el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="cancel">
+                <span class="cockpit-danger">取消这场活动</span>
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
       </template>
       <template #overview>
-        <p class="cockpit-time">
-          <span>开始：{{ formatTime(detail.startAt) }}</span>
-          <span>结束：{{ formatTime(detail.endAt) }}</span>
-        </p>
-        <details class="cockpit-summary">
-          <summary>活动摘要</summary>
-          <SrvfFlowSteps
-            v-if="lifecycle"
-            :steps="lifecycle.steps"
-            :active="lifecycle.active"
-            :process-status="lifecycle.status"
-          />
-          <dl class="cockpit-facts">
-            <div class="cockpit-facts__name">
-              <dt>活动名称</dt>
-              <dd>{{ detail.title }}</dd>
-            </div>
-            <div>
-              <dt>活动类型</dt>
-              <dd>
-                {{ activityTypeText(detail.activityTypeCode) }}
-              </dd>
-            </div>
-            <div v-if="detail.allocationModeCode">
-              <dt>分配方式</dt>
-              <dd>{{ allocationText(detail.allocationModeCode) }}</dd>
-            </div>
-            <div>
-              <dt>地点</dt>
-              <dd>{{ detail.location || "—" }}</dd>
-            </div>
-            <div>
-              <dt>名额上限</dt>
-              <dd>{{ detail.capacity ?? "不限" }}</dd>
-            </div>
-            <div>
-              <dt>公开报名</dt>
-              <dd>{{ detail.isPublicRegistration ? "公开" : "非公开" }}</dd>
-            </div>
-            <div>
-              <dt>报名截止</dt>
-              <dd>{{ formatTime(detail.registrationDeadline) }}</dd>
-            </div>
-            <div>
-              <dt>需保险</dt>
-              <dd>{{ detail.requiresInsurance ? "需要" : "不需要" }}</dd>
-            </div>
-          </dl>
-          <details class="cockpit-summary">
-            <summary>原始代码</summary>
-            <dl class="cockpit-facts">
-              <div>
-                <dt>状态</dt>
-                <dd>
-                  <code>{{ detail.statusCode || "—" }}</code>
-                </dd>
-              </div>
-              <div>
-                <dt>活动类型</dt>
-                <dd>
-                  <code>{{ detail.activityTypeCode || "—" }}</code>
-                </dd>
-              </div>
-              <div v-if="detail.allocationModeCode">
-                <dt>分配方式</dt>
-                <dd>
-                  <code>{{ detail.allocationModeCode }}</code>
-                </dd>
-              </div>
-            </dl>
-          </details>
-        </details>
+        <dl class="cockpit-facts" aria-label="活动摘要">
+          <div>
+            <dt>活动类型</dt>
+            <dd>{{ activityTypeText(detail.activityTypeCode) }}</dd>
+          </div>
+          <div>
+            <dt>地点</dt>
+            <dd>{{ detail.location || "—" }}</dd>
+          </div>
+          <div>
+            <dt>开始时间</dt>
+            <dd>{{ formatTime(detail.startAt) }}</dd>
+          </div>
+          <div>
+            <dt>结束时间</dt>
+            <dd>{{ formatTime(detail.endAt) }}</dd>
+          </div>
+          <div>
+            <dt>名额上限</dt>
+            <dd>{{ detail.capacity ?? "不限" }}</dd>
+          </div>
+          <div>
+            <dt>报名截止</dt>
+            <dd>{{ formatTime(detail.registrationDeadline) }}</dd>
+          </div>
+        </dl>
+        <SrvfFlowSteps
+          v-if="lifecycle"
+          class="cockpit-flow"
+          :steps="lifecycle.steps"
+          :active="lifecycle.active"
+          :process-status="lifecycle.status"
+        />
       </template>
 
-      <!-- Tab：报名 / 考勤 / 岗位（各自复用对应 list hook，无需再选活动） -->
       <el-tabs v-if="detail" v-model="activeTab" class="cockpit-tabs">
-        <el-tab-pane label="岗位" name="positions">
+        <el-tab-pane label="概览" name="overview">
+          <el-card shadow="never" class="mb-2">
+            <dl class="cockpit-facts cockpit-overview-facts">
+              <div v-if="detail.allocationModeCode">
+                <dt>分配方式</dt>
+                <dd>{{ allocationText(detail.allocationModeCode) }}</dd>
+              </div>
+              <div>
+                <dt>公开报名</dt>
+                <dd>{{ detail.isPublicRegistration ? "公开" : "非公开" }}</dd>
+              </div>
+              <div>
+                <dt>需保险</dt>
+                <dd>{{ detail.requiresInsurance ? "需要" : "不需要" }}</dd>
+              </div>
+            </dl>
+            <div class="cockpit-related">
+              <el-button
+                v-if="regCanRead"
+                link
+                @click="activeTab = 'registrations'"
+              >
+                {{ countedLabel("查看报名", regPagination.total) }}
+              </el-button>
+              <el-button v-if="ciCanRead" link @click="activeTab = 'checkins'">
+                {{ countedLabel("查看打卡", ciPagination.total) }}
+              </el-button>
+              <el-button
+                v-if="attCanRead"
+                link
+                @click="activeTab = 'attendances'"
+              >
+                {{ countedLabel("查看历史考勤", attPagination.total) }}
+              </el-button>
+            </div>
+          </el-card>
           <PureTableBar
             title="活动岗位"
             :columns="posColumns"
@@ -569,7 +597,12 @@ onMounted(async () => {
           </PureTableBar>
         </el-tab-pane>
 
-        <el-tab-pane label="报名" name="registrations">
+        <el-tab-pane
+          :label="
+            countedLabel('报名', regCanRead ? regPagination.total : undefined)
+          "
+          name="registrations"
+        >
           <template v-if="regCanRead">
             <el-alert
               class="mb-3"
@@ -742,7 +775,15 @@ onMounted(async () => {
           />
         </el-tab-pane>
 
-        <el-tab-pane label="历史考勤" name="attendances">
+        <el-tab-pane
+          :label="
+            countedLabel(
+              '历史考勤',
+              attCanRead ? attPagination.total : undefined
+            )
+          "
+          name="attendances"
+        >
           <template v-if="attCanRead">
             <PureTableBar
               title="历史考勤（只读）"
@@ -795,7 +836,12 @@ onMounted(async () => {
           />
         </el-tab-pane>
 
-        <el-tab-pane label="评价" name="feedbacks">
+        <el-tab-pane
+          :label="
+            countedLabel('评价', fbCanRead ? fbPagination.total : undefined)
+          "
+          name="feedbacks"
+        >
           <template v-if="fbCanRead">
             <el-card v-loading="fbSummaryLoading" shadow="never" class="mb-4">
               <template #header>
@@ -1020,7 +1066,12 @@ onMounted(async () => {
           />
         </el-tab-pane>
 
-        <el-tab-pane label="GPS 打卡" name="checkins">
+        <el-tab-pane
+          :label="
+            countedLabel('GPS 打卡', ciCanRead ? ciPagination.total : undefined)
+          "
+          name="checkins"
+        >
           <template v-if="ciCanRead">
             <p class="ci-privacy">
               队员在移动端扫描场次二维码签到、签退。本页仅供查看打卡凭据，不显示具体坐标。
@@ -1229,27 +1280,36 @@ onMounted(async () => {
   white-space: normal;
 }
 
-.cockpit-time {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
-  margin: 8px 0 0;
-  color: var(--el-text-color-regular);
+.cockpit-primary {
+  --el-button-bg-color: var(--srvf-navy);
+  --el-button-border-color: var(--srvf-navy);
+  --el-button-hover-bg-color: var(--srvf-navy-mid);
+  --el-button-hover-border-color: var(--srvf-navy-mid);
 }
 
-.cockpit-summary {
+.cockpit-danger {
+  color: var(--el-color-danger);
+}
+
+.cockpit-flow {
+  margin-top: 8px;
+}
+
+.cockpit-related {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
   margin-top: 8px;
 
-  > summary {
-    width: fit-content;
-    color: var(--el-color-primary);
-    cursor: pointer;
+  :deep(.el-button) {
+    margin: 0;
+    color: var(--srvf-navy);
   }
 }
 
 .cockpit-facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px 16px;
   margin: 8px 0 0;
   overflow-wrap: anywhere;
@@ -1263,8 +1323,8 @@ onMounted(async () => {
   }
 }
 
-.cockpit-facts__name {
-  grid-column: 1 / -1;
+.cockpit-overview-facts {
+  margin-top: 0;
 }
 
 @media (width <= 600px) {
@@ -1274,6 +1334,10 @@ onMounted(async () => {
 
   .cockpit-header__name {
     -webkit-line-clamp: 3;
+  }
+
+  .cockpit-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .cockpit-tabs :deep(.el-tabs__item) {
