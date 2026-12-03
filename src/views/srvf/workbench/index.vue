@@ -33,7 +33,7 @@ defineOptions({
 dayjs.locale("zh-cn", { weekStart: 1 });
 
 const router = useRouter();
-const narrowRegistrationQueue = useMediaQuery("(max-width: 640px)");
+const narrowApprovalQueue = useMediaQuery("(max-width: 640px)");
 const queues = computed(visibleApprovalQueues);
 // The layout keys each workbench instance by fullPath. Bind its queue to
 // that URL so the outgoing instance never reads (or focuses) the new queue.
@@ -276,6 +276,8 @@ const {
   keyword: attKeyword,
   statusOptions: attStatusOptions,
   columns: attColumns,
+  compactColumns: attCompactColumns,
+  submitterName: attSubmitterName,
   dataList: attDataList,
   pagination: attPagination,
   statusMeta: attStatusMeta,
@@ -405,11 +407,9 @@ onMounted(() => {
     <PendingPublishReviews v-if="activeQueue?.kind === 'publish'" />
     <PureTableBar
       v-else-if="activeQueue?.kind === 'registrations'"
-      :key="
-        narrowRegistrationQueue ? 'registration-compact' : 'registration-wide'
-      "
+      :key="narrowApprovalQueue ? 'registration-compact' : 'registration-wide'"
       title="报名审批"
-      :columns="narrowRegistrationQueue ? regCompactColumns : regColumns"
+      :columns="narrowApprovalQueue ? regCompactColumns : regColumns"
       @refresh="regOnSearch"
     >
       <template #buttons>
@@ -479,7 +479,7 @@ onMounted(() => {
             >
               {{ row.activityTitle?.trim() || "活动详情" }}
             </el-button>
-            <div v-if="narrowRegistrationQueue" class="registration-summary">
+            <div v-if="narrowApprovalQueue" class="registration-summary">
               <div>{{ regRowSubject(row) }}</div>
               <div
                 v-if="
@@ -548,8 +548,9 @@ onMounted(() => {
     </PureTableBar>
     <PureTableBar
       v-else-if="activeQueue?.kind === 'attendances'"
+      :key="narrowApprovalQueue ? 'attendance-compact' : 'attendance-wide'"
       title="考勤审批"
-      :columns="attColumns"
+      :columns="narrowApprovalQueue ? attCompactColumns : attColumns"
       @refresh="attOnSearch"
     >
       <template #buttons>
@@ -579,7 +580,7 @@ onMounted(() => {
         <pure-table
           row-key="id"
           align-whole="center"
-          table-layout="auto"
+          :table-layout="narrowApprovalQueue ? 'fixed' : 'auto'"
           :loading="attLoading"
           :size="size"
           :data="attDataList"
@@ -609,6 +610,28 @@ onMounted(() => {
               {{ attStatusMeta(row.statusCode).text }}
             </el-tag>
           </template>
+          <template #attendanceActivity="{ row }">
+            <div class="attendance-subject">
+              <div>{{ row.activityTitle ?? row.activityId }}</div>
+              <template v-if="narrowApprovalQueue">
+                <div>{{ attSubmitterName(row) }}</div>
+                <div class="attendance-meta">
+                  <el-tag
+                    :type="attStatusMeta(row.statusCode).type"
+                    size="small"
+                  >
+                    {{ attStatusMeta(row.statusCode).text }}
+                  </el-tag>
+                  <time v-if="row.submittedAt" :datetime="row.submittedAt">
+                    {{ dayjs(row.submittedAt).format("YYYY-MM-DD HH:mm") }}
+                  </time>
+                </div>
+              </template>
+              <el-button link :size="size" @click="attGoCockpit(row)">
+                活动详情
+              </el-button>
+            </div>
+          </template>
           <template #operation="{ row }">
             <!--
                   按钮态由后端逐条裁决：明确被拒才置灰并给出原因
@@ -623,8 +646,7 @@ onMounted(() => {
               <span class="inline-block">
                 <el-button
                   class="reset-margin"
-                  link
-                  type="success"
+                  type="primary"
                   :size="size"
                   :disabled="
                     attStateBlocked(row.id, 'attendance.approve.sheet')
@@ -648,7 +670,7 @@ onMounted(() => {
               <span class="inline-block">
                 <el-button
                   class="reset-margin"
-                  link
+                  plain
                   type="danger"
                   :size="size"
                   :disabled="attStateBlocked(row.id, 'attendance.reject.sheet')"
@@ -675,8 +697,7 @@ onMounted(() => {
               <span class="inline-block">
                 <el-button
                   class="reset-margin"
-                  link
-                  type="success"
+                  type="primary"
                   :size="size"
                   :disabled="
                     attStateBlocked(row.id, 'attendance.final-approve.sheet')
@@ -704,7 +725,7 @@ onMounted(() => {
               <span class="inline-block">
                 <el-button
                   class="reset-margin"
-                  link
+                  plain
                   type="danger"
                   :size="size"
                   :disabled="
@@ -716,14 +737,6 @@ onMounted(() => {
                 </el-button>
               </span>
             </el-tooltip>
-            <el-button
-              class="reset-margin"
-              link
-              :size="size"
-              @click="attGoCockpit(row)"
-            >
-              活动详情
-            </el-button>
           </template>
         </pure-table>
       </template>
@@ -1035,6 +1048,37 @@ onMounted(() => {
   gap: 8px;
   align-items: center;
   justify-content: flex-end;
+}
+
+.attendance-subject {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.attendance-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  color: var(--el-text-color-secondary);
+}
+
+:deep(td.attendance-operation > .cell) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  padding-block: 2px;
+}
+
+@media (width <= 640px) {
+  :deep(td.attendance-operation > .cell) {
+    flex-direction: column;
+    align-items: center;
+  }
 }
 
 .queue-feedback {
