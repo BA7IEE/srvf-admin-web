@@ -177,7 +177,7 @@ const advancedCount = computed(
               <el-option label="招新发号" value="RECRUITMENT" />
             </el-select>
           </el-form-item>
-          <el-form-item label="发证日">
+          <el-form-item class="certificate-date-range" label="发证日">
             <el-date-picker
               v-model="searchForm.issuedRange"
               type="daterange"
@@ -187,7 +187,7 @@ const advancedCount = computed(
               @change="onFilterApply"
             />
           </el-form-item>
-          <el-form-item label="到期日">
+          <el-form-item class="certificate-date-range" label="到期日">
             <el-date-picker
               v-model="searchForm.expiresRange"
               type="daterange"
@@ -356,6 +356,10 @@ const advancedCount = computed(
   dd {
     margin: 0;
   }
+}
+
+.certificate-date-range {
+  grid-column: span 2;
 }
 
 .filter-note {
