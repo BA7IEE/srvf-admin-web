@@ -1,3 +1,5 @@
+import ContentIcon from "~icons/ri/article-line";
+
 const Layout = () => import("@/layout/index.vue");
 
 /**
@@ -13,7 +15,7 @@ export default [
     component: Layout,
     redirect: "/srvf/content-domain/contents",
     meta: {
-      icon: "ri/article-line",
+      icon: ContentIcon,
       title: "内容与通知",
       rank: 6
     },

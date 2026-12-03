@@ -1,3 +1,8 @@
+import CalendarEventIcon from "~icons/ri/calendar-event-line";
+import ActivityListIcon from "~icons/ri/flag-line";
+import TeamIcon from "~icons/ri/team-line";
+import SettingsIcon from "~icons/ri/settings-3-line";
+
 const Layout = () => import("@/layout/index.vue");
 
 export default [
@@ -7,7 +12,7 @@ export default [
     component: Layout,
     redirect: "/srvf/activities-domain/activities",
     meta: {
-      icon: "ri/calendar-event-line",
+      icon: CalendarEventIcon,
       title: "活动",
       rank: 2
     },
@@ -18,7 +23,7 @@ export default [
         component: () =>
           import("@/views/srvf/activities-domain/activities/index.vue"),
         meta: {
-          icon: "ri/flag-line",
+          icon: ActivityListIcon,
           title: "活动列表"
         }
       },
@@ -68,7 +73,7 @@ export default [
     component: Layout,
     redirect: "/srvf/members-domain/members",
     meta: {
-      icon: "ri/team-line",
+      icon: TeamIcon,
       title: "队员",
       rank: 3
     },
@@ -130,7 +135,7 @@ export default [
     component: Layout,
     redirect: "/srvf/settings-center",
     meta: {
-      icon: "ri/settings-3-line",
+      icon: SettingsIcon,
       title: "队务设置",
       rank: 8
     },
@@ -140,7 +145,7 @@ export default [
         name: "SrvfSettingsCenter",
         component: () => import("@/views/srvf/settings-center/index.vue"),
         meta: {
-          icon: "ri/settings-3-line",
+          icon: SettingsIcon,
           title: "队务设置"
         }
       },

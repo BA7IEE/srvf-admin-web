@@ -1,3 +1,5 @@
+import RecruitmentIcon from "~icons/ri/user-add-line";
+
 const Layout = () => import("@/layout/index.vue");
 
 export default [
@@ -7,7 +9,7 @@ export default [
     component: Layout,
     redirect: "/srvf/recruitment-domain/overview",
     meta: {
-      icon: "ri/user-add-line",
+      icon: RecruitmentIcon,
       title: "招新",
       rank: 5
     },
