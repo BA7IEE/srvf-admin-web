@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { ElCollapse, ElCollapseItem } from "element-plus";
+import ArrowRight from "~icons/ep/arrow-right";
 import { hasPerms } from "@/utils/auth";
 import { useUserStoreHook } from "@/store/modules/user";
 
@@ -41,7 +43,7 @@ const SECTIONS: SettingSection[] = [
       },
       {
         title: "角色绑定",
-        desc: "给队员分配角色和负责范围",
+        desc: "为账号、队员和任职设置权限范围",
         path: "/srvf/org-hr/role-bindings",
         auths: ["role-binding.read.record"]
       }
@@ -124,7 +126,7 @@ const SECTIONS: SettingSection[] = [
       },
       {
         title: "审计日志",
-        desc: "系统操作留痕，异常追溯用",
+        desc: "按时间、事件或资源查找操作记录",
         path: "/srvf/system/audit-logs",
         auths: ["audit-log.read.entry"],
         roles: ["SUPER_ADMIN"]
@@ -168,53 +170,61 @@ const groups = computed(() => {
   <div class="main settings-center">
     <h1>队务设置</h1>
     <component
-      :is="group.advanced ? 'details' : 'div'"
+      :is="group.advanced ? ElCollapse : 'div'"
       v-for="group in groups"
       :key="String(group.advanced)"
       :class="{ 'settings-advanced': group.advanced }"
     >
-      <summary v-if="group.advanced">高级设置与日志</summary>
-      <section v-for="section in group.sections" :key="section.title">
-        <h2>{{ section.title }}</h2>
-        <ul class="settings-links">
-          <li v-for="entry in section.entries" :key="entry.path">
-            <RouterLink :to="entry.path" class="settings-link">
-              <span>{{ entry.title }}</span>
-              <small>{{ entry.desc }}</small>
-            </RouterLink>
-          </li>
-        </ul>
-      </section>
+      <component
+        :is="group.advanced ? ElCollapseItem : 'div'"
+        :name="group.advanced ? 'advanced' : undefined"
+        :title="group.advanced ? '高级设置与日志' : undefined"
+      >
+        <section v-for="section in group.sections" :key="section.title">
+          <h2>{{ section.title }}</h2>
+          <ul class="settings-links">
+            <li v-for="entry in section.entries" :key="entry.path">
+              <RouterLink :to="entry.path" class="settings-link">
+                <div class="settings-link-copy">
+                  <span class="settings-link-title">{{ entry.title }}</span>
+                  <small>{{ entry.desc }}</small>
+                </div>
+                <ArrowRight class="settings-link-arrow" aria-hidden="true" />
+              </RouterLink>
+            </li>
+          </ul>
+        </section>
+      </component>
     </component>
   </div>
 </template>
 
 <style scoped lang="scss">
 .settings-center {
-  width: min(100% - 32px, 960px);
+  width: min(100% - 32px, 1040px);
   margin: 16px;
 
   h1 {
-    margin: 0 0 16px;
+    margin: 0 0 20px;
     font-size: var(--el-font-size-extra-large);
     font-weight: 600;
   }
 
   h2 {
-    margin: 0 0 4px;
+    margin: 0 0 8px;
     font-size: var(--el-font-size-base);
     font-weight: 600;
   }
 
-  section {
-    margin-bottom: 16px;
+  section + section {
+    margin-top: 20px;
   }
 }
 
 .settings-links {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-  column-gap: 20px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 10px;
   padding: 0;
   margin: 0;
   list-style: none;
@@ -222,38 +232,67 @@ const groups = computed(() => {
 
 .settings-link {
   display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  height: 100%;
+  min-height: 76px;
+  padding: 12px 14px;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: var(--el-border-radius-base);
+
+  &:hover {
+    background: var(--el-fill-color-light);
+    border-color: var(--srvf-navy-mid);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--srvf-navy-mid);
+    outline-offset: 2px;
+  }
+}
+
+.settings-link-copy {
+  display: flex;
   flex-direction: column;
   gap: 4px;
-  min-height: 54px;
-  padding: 8px 4px;
-  border-bottom: 1px solid var(--el-border-color-light);
-
-  span {
-    font-weight: 500;
-    color: var(--el-color-primary);
-  }
 
   small {
     font-size: var(--el-font-size-small);
-    color: var(--el-text-color-regular);
+    line-height: 1.5;
+    color: var(--el-text-color-secondary);
   }
 }
 
-.settings-link:focus-visible,
-.settings-advanced > summary:focus-visible {
-  outline: 2px solid var(--el-color-primary);
-  outline-offset: 2px;
+.settings-link-title {
+  font-weight: 500;
+  color: var(--srvf-navy);
+}
+
+.settings-link-arrow {
+  flex-shrink: 0;
+  font-size: var(--el-font-size-small);
+  color: var(--el-text-color-secondary);
+}
+
+:global(.dark) .settings-link-title {
+  color: var(--srvf-navy-tint);
 }
 
 .settings-advanced {
-  padding: 0 12px;
-  border: 1px solid var(--el-border-color);
-  border-radius: var(--el-border-radius-base);
+  --el-collapse-border-color: var(--el-border-color);
+  --el-collapse-header-height: 44px;
 
-  > summary {
-    padding: 10px 0;
+  margin-top: 20px;
+
+  :deep(.el-collapse-item__header) {
     font-weight: 600;
-    cursor: pointer;
+  }
+
+  :deep(.el-collapse-item__content) {
+    padding: 12px 0;
+    line-height: normal;
   }
 }
 </style>

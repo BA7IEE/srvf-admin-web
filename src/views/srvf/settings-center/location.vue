@@ -33,8 +33,17 @@ const route = useRoute();
 }
 
 .settings-location a {
-  color: var(--el-color-primary);
+  color: var(--srvf-navy);
   text-decoration: underline;
   text-underline-offset: 0.2em;
+}
+
+.settings-location a:focus-visible {
+  outline: 2px solid var(--srvf-navy-mid);
+  outline-offset: 2px;
+}
+
+:global(.dark) .settings-location a {
+  color: var(--srvf-navy-tint);
 }
 </style>
