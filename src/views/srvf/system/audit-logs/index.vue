@@ -54,6 +54,7 @@ const {
             value-format="YYYY-MM-DD"
             format="YYYY-MM-DD"
             placeholder="选择开始日期"
+            :editable="false"
             :value-on-clear="''"
           />
         </el-form-item>
@@ -65,6 +66,7 @@ const {
             value-format="YYYY-MM-DD"
             format="YYYY-MM-DD"
             placeholder="选择结束日期"
+            :editable="false"
             :value-on-clear="''"
           />
         </el-form-item>
@@ -102,6 +104,7 @@ const {
           </el-form-item>
         </template>
         <template #feedback>
+          <p class="filter-timezone">日期按北京时间计算。</p>
           <p v-if="formError" class="filter-error" role="alert">
             {{ formError }}
           </p>
@@ -142,6 +145,11 @@ const {
 .filter-error {
   margin: 8px 0 0;
   color: var(--el-color-danger);
+}
+
+.filter-timezone {
+  margin: 8px 0 0;
+  color: var(--el-text-color-secondary);
 }
 
 .event-code {
