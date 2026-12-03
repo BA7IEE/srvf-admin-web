@@ -1,15 +1,33 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
+import { computed, onMounted } from "vue";
 import { useRoles } from "./utils/hook";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { isProtectedRole } from "@/api/srvf-role";
+import { hasPerms } from "@/utils/auth";
 
 import Refresh from "~icons/ri/refresh-line";
 import AddFill from "~icons/ri/add-circle-line";
-import EditPen from "~icons/ep/edit-pen";
-import Delete from "~icons/ep/delete";
-import KeyLine from "~icons/ri/key-2-line";
+import ArrowDown from "~icons/ep/arrow-down";
 import { SrvfListPage } from "@/srvf-kit";
+
+// 仅说明内置角色的用途，当前可用权限仍由权限清单和绑定范围决定。
+const builtInPurpose = new Map([
+  ["ops-admin", "维护系统设置、组织配置和账号授权。"],
+  ["biz-admin", "办理日常队务。活动审批和考勤审核按具体职责授权。"],
+  ["member", "查看活动和使用本人相关的附件。"],
+  ["org-admin", "办理任职组织内的日常队务。"],
+  ["org-readonly", "查看任职组织内可见的队务资料。"],
+  ["group-manager", "管理本组资料，并查看本组报名和考勤。"],
+  ["group-readonly", "查看本组可见的队务资料。"],
+  ["org-supervisor", "查看分管范围内的队员、证书、报名和考勤。"],
+  ["attendance-final-reviewer", "处理授权范围内的考勤终审。"],
+  ["activity-publish-reviewer", "审核授权范围内的活动发布申请。"],
+  ["activity-cross-org-initiator", "发起授权范围内的跨组织活动。"],
+  ["attendance-first-reviewer", "处理授权范围内的考勤一审。"],
+  ["activity-owner", "按活动分工处理筹备、报名、考勤和结算。"],
+  ["activity-registration-collaborator", "按活动分工协助处理报名。"],
+  ["activity-attendance-collaborator", "按活动分工协助处理考勤和结算。"]
+]);
 
 defineOptions({
   name: "SrvfRbac"
@@ -34,6 +52,8 @@ const {
   openPermissionsDrawer
 } = useRoles();
 
+const canReadBindings = computed(() => hasPerms("role-binding.read.record"));
+
 onMounted(() => {
   onSearch();
 });
@@ -43,7 +63,6 @@ onMounted(() => {
   <SrvfListPage
     :can-read="canRead"
     title="角色权限"
-    intro="定义每个角色拥有哪些权限点；要把角色授予具体的人，请用「系统账号 → 业务角色绑定」或「角色绑定」页。"
     :columns="columns"
     :loading="loading"
     :data-list="dataList"
@@ -55,6 +74,13 @@ onMounted(() => {
     @page-current-change="handleCurrentChange"
   >
     <template #buttons>
+      <router-link
+        v-if="canReadBindings"
+        class="role-bindings-link"
+        to="/srvf/org-hr/role-bindings"
+      >
+        人员授权
+      </router-link>
       <el-button
         v-if="canCreate"
         type="primary"
@@ -63,64 +89,97 @@ onMounted(() => {
       >
         新建角色
       </el-button>
-      <el-button
-        :loading="refreshingPermissions"
-        :icon="useRenderIcon(Refresh)"
-        @click="refreshCurrentPermissions"
+      <el-tooltip
+        content="当你的权限刚有调整时，可重新读取当前登录账号的权限。"
       >
-        刷新当前会话权限
-      </el-button>
+        <el-button
+          :loading="refreshingPermissions"
+          :icon="useRenderIcon(Refresh)"
+          @click="refreshCurrentPermissions"
+        >
+          重新读取我的权限
+        </el-button>
+      </el-tooltip>
+    </template>
+    <template #purpose="{ row }">
+      <template v-if="isProtectedRole(row.code)">
+        <span>{{ builtInPurpose.get(row.code) || "系统内置角色" }}</span>
+        <details v-if="row.description" class="role-notes">
+          <summary>原始说明</summary>
+          <p>{{ row.description }}</p>
+        </details>
+      </template>
+      <span v-else>{{ row.description?.trim() || "暂无说明" }}</span>
     </template>
     <template #operation="{ row, size }">
       <el-button
         class="reset-margin"
         link
         :size="size"
-        :icon="useRenderIcon(KeyLine)"
         @click="openPermissionsDrawer(row)"
       >
-        权限点
+        查看权限
       </el-button>
-      <el-button
-        v-if="canUpdate"
-        class="reset-margin"
-        link
-        :size="size"
-        :icon="useRenderIcon(EditPen)"
-        @click="openDialog('编辑', row)"
+      <el-dropdown
+        v-if="canUpdate || (canDelete && !isProtectedRole(row.code))"
+        trigger="click"
+        class="role-menu"
       >
-        编辑
-      </el-button>
-      <!-- 内置角色后端恒拒删(30104),故直接置灰并说明原因,不做点了必报错的按钮 -->
-      <el-tooltip
-        v-if="canDelete && isProtectedRole(row.code)"
-        content="系统内置角色不可删除"
-        placement="top"
-      >
-        <span>
-          <el-button
-            class="reset-margin"
-            link
-            type="danger"
-            disabled
-            :size="size"
-            :icon="useRenderIcon(Delete)"
-          >
-            删除
-          </el-button>
-        </span>
-      </el-tooltip>
-      <el-button
-        v-else-if="canDelete"
-        class="reset-margin"
-        link
-        type="danger"
-        :size="size"
-        :icon="useRenderIcon(Delete)"
-        @click="handleDelete(row)"
-      >
-        删除
-      </el-button>
+        <el-button
+          link
+          :size="size"
+          :aria-label="`${row.displayName}的更多操作`"
+        >
+          更多
+          <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+        </el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item v-if="canUpdate" @click="openDialog('编辑', row)">
+              编辑角色资料
+            </el-dropdown-item>
+            <el-dropdown-item
+              v-if="canDelete && !isProtectedRole(row.code)"
+              @click="handleDelete(row)"
+            >
+              <span class="role-delete">删除角色</span>
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
     </template>
   </SrvfListPage>
 </template>
+
+<style scoped>
+.role-bindings-link {
+  margin-right: 12px;
+  color: var(--el-text-color-regular);
+}
+
+.role-bindings-link:hover {
+  text-decoration: underline;
+}
+
+.role-notes {
+  color: var(--el-text-color-secondary);
+}
+
+.role-notes summary {
+  cursor: pointer;
+}
+
+.role-notes p {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+.role-menu {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.role-delete {
+  color: var(--el-color-danger);
+}
+</style>

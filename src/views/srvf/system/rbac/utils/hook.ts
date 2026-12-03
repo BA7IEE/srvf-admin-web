@@ -48,22 +48,24 @@ export function useRoles() {
   });
 
   const columns: TableColumnList = [
-    { label: "角色编码", prop: "code", minWidth: 160 },
-    { label: "角色名称", prop: "displayName", minWidth: 140 },
+    { label: "角色名称", prop: "displayName", minWidth: 170, align: "left" },
     {
-      label: "描述",
+      label: "用途",
       prop: "description",
-      minWidth: 200,
-      formatter: ({ description }) => description ?? "—"
+      minWidth: 260,
+      align: "left",
+      slot: "purpose"
     },
+    { label: "角色代码", prop: "code", minWidth: 160, align: "left" },
     {
       label: "创建时间",
       prop: "createdAt",
       minWidth: 170,
+      align: "left",
       formatter: ({ createdAt }) =>
         dayjs(createdAt).format("YYYY-MM-DD HH:mm:ss")
     },
-    { label: "操作", fixed: "right", width: 260, slot: "operation" }
+    { label: "操作", fixed: "right", width: 152, slot: "operation" }
   ];
 
   async function refreshCurrentPermissions() {
@@ -81,7 +83,7 @@ export function useRoles() {
       }
       user.SET_PERMS(result.data.permissions);
       await initRouter();
-      message("当前会话权限已刷新", { type: "success" });
+      message("已重新读取当前账号的权限", { type: "success" });
     } catch (error) {
       message(bizErrorMessage(error, "刷新当前会话权限失败"), {
         type: "error"
