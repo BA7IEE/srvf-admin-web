@@ -725,31 +725,37 @@ onMounted(async () => {
                     >
                       审核拒绝
                     </el-button>
-                    <!-- 后悔药:仅已驳回的行给「退回待审」,单独码门 -->
-                    <el-button
-                      v-if="regCanReopen && row.statusCode === 'reject'"
-                      class="reset-margin"
-                      link
-                      type="primary"
-                      :size="size"
-                      @click="regHandleReopen(row)"
-                    >
-                      退回待审
-                    </el-button>
-                    <el-button
+                    <el-dropdown
                       v-if="
-                        regCanCancel &&
-                        (row.statusCode === 'pending' ||
-                          row.statusCode === 'pass')
+                        (regCanReopen && row.statusCode === 'reject') ||
+                        (regCanCancel &&
+                          (row.statusCode === 'pending' ||
+                            row.statusCode === 'pass'))
                       "
-                      class="reset-margin"
-                      link
-                      type="warning"
-                      :size="size"
-                      @click="regHandleCancel(row)"
+                      trigger="click"
                     >
-                      代取消
-                    </el-button>
+                      <el-button link :size="size">更多</el-button>
+                      <template #dropdown>
+                        <el-dropdown-menu>
+                          <el-dropdown-item
+                            v-if="regCanReopen && row.statusCode === 'reject'"
+                            @click="regHandleReopen(row)"
+                          >
+                            退回待审
+                          </el-dropdown-item>
+                          <el-dropdown-item
+                            v-if="
+                              regCanCancel &&
+                              (row.statusCode === 'pending' ||
+                                row.statusCode === 'pass')
+                            "
+                            @click="regHandleCancel(row)"
+                          >
+                            代取消
+                          </el-dropdown-item>
+                        </el-dropdown-menu>
+                      </template>
+                    </el-dropdown>
                   </template>
                 </pure-table>
               </template>
