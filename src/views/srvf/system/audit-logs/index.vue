@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { SrvfListPage } from "@/srvf-kit";
+import { SrvfFilterBar, SrvfListPage } from "@/srvf-kit";
 import {
   auditEvents,
   auditResources,
@@ -37,35 +37,50 @@ const {
     :data-list="dataList"
     :pagination="pagination"
     flow-on-narrow
+    compact-empty
     empty-action="查看审计日志"
     empty-code="audit-log.read.entry"
     @refresh="onSearch"
     @page-size-change="handleSizeChange"
     @page-current-change="handleCurrentChange"
   >
-    <template #banner>
-      <form class="audit-filters" @submit.prevent="apply">
-        <label>
-          开始日期（北京时间）
-          <input v-model="filters.start" type="date" max="9999-12-31" />
-        </label>
-        <label>
-          结束日期（含当日）
-          <input v-model="filters.end" type="date" max="9999-12-31" />
-        </label>
-        <div class="audit-lookup">
-          <label for="audit-event-filter">事件</label>
+    <template #filters>
+      <SrvfFilterBar @apply="apply" @reset="clear">
+        <el-form-item label="开始日期" for="audit-start-date">
+          <el-date-picker
+            id="audit-start-date"
+            v-model="filters.start"
+            type="date"
+            value-format="YYYY-MM-DD"
+            format="YYYY-MM-DD"
+            placeholder="选择开始日期"
+            :editable="false"
+            :value-on-clear="''"
+          />
+        </el-form-item>
+        <el-form-item label="结束日期（含当日）" for="audit-end-date">
+          <el-date-picker
+            id="audit-end-date"
+            v-model="filters.end"
+            type="date"
+            value-format="YYYY-MM-DD"
+            format="YYYY-MM-DD"
+            placeholder="选择结束日期"
+            :editable="false"
+            :value-on-clear="''"
+          />
+        </el-form-item>
+        <el-form-item label="事件" for="audit-event-filter">
           <el-autocomplete
             id="audit-event-filter"
             v-model="filters.event"
             :fetch-suggestions="input => auditSuggestions(auditEvents, input)"
             :debounce="0"
             :maxlength="128"
-            placeholder="选择或输入事件名称／原始码"
+            placeholder="选择或输入事件"
           />
-        </div>
-        <div class="audit-lookup">
-          <label for="audit-resource-filter">资源类型</label>
+        </el-form-item>
+        <el-form-item label="资源类型" for="audit-resource-filter">
           <el-autocomplete
             id="audit-resource-filter"
             v-model="filters.resourceType"
@@ -74,23 +89,27 @@ const {
             "
             :debounce="0"
             :maxlength="64"
-            placeholder="选择或输入资源名称／原始码"
+            placeholder="选择或输入资源类型"
           />
-        </div>
-        <label>
-          资源 ID
-          <input
-            v-model="filters.resourceId"
-            maxlength="64"
-            placeholder="输入完整资源 ID"
-          />
-        </label>
-        <div>
-          <el-button type="primary" native-type="submit">查询</el-button>
-          <el-button native-type="button" @click="clear">清除筛选</el-button>
-        </div>
-        <p v-if="formError" role="alert">{{ formError }}</p>
-      </form>
+        </el-form-item>
+        <template #advanced>
+          <el-form-item label="资源 ID" for="audit-resource-id">
+            <el-input
+              id="audit-resource-id"
+              v-model="filters.resourceId"
+              :maxlength="64"
+              placeholder="输入完整资源 ID"
+              clearable
+            />
+          </el-form-item>
+        </template>
+        <template #feedback>
+          <p class="filter-timezone">日期按北京时间计算。</p>
+          <p v-if="formError" class="filter-error" role="alert">
+            {{ formError }}
+          </p>
+        </template>
+      </SrvfFilterBar>
     </template>
     <template #empty>
       <span v-if="loading" role="status">正在查询审计日志…</span>
@@ -118,46 +137,19 @@ const {
 </template>
 
 <style scoped>
-.audit-filters {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
-  gap: 12px;
-  align-items: end;
-  padding: 12px;
-  margin-bottom: 12px;
-  background: var(--el-bg-color);
-  border-radius: 6px;
-}
-
-.audit-filters label,
-.audit-lookup {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.audit-lookup :deep(.el-autocomplete) {
-  width: 100%;
-}
-
-.audit-filters input {
-  width: 100%;
-  min-width: 0;
-  padding: 5px 8px;
-  color: var(--el-text-color-primary);
-  background: var(--el-fill-color-blank);
-  border: 1px solid var(--el-border-color);
-  border-radius: 4px;
-}
-
 :deep(.el-pagination) {
   flex-wrap: wrap;
   row-gap: 6px;
 }
 
-.audit-filters p[role="alert"] {
-  grid-column: 1 / -1;
+.filter-error {
+  margin: 8px 0 0;
   color: var(--el-color-danger);
+}
+
+.filter-timezone {
+  margin: 8px 0 0;
+  color: var(--el-text-color-secondary);
 }
 
 .event-code {
