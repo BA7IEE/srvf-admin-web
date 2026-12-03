@@ -630,6 +630,7 @@ const {
   canCreate: profileCanCreate,
   canUpdate: profileCanUpdate,
   loading: profileLoading,
+  readStatus: profileReadStatus,
   profile: profileData,
   displayRows: profileDisplayRows,
   onSearch: profileOnSearch,
@@ -797,7 +798,8 @@ onMounted(() => {
         <el-button
           v-if="
             profileCanRead &&
-            !profileLoading &&
+            profileReadStatus === 'ready' &&
+            activeTab !== 'profile' &&
             (profileData ? profileCanUpdate : profileCanCreate)
           "
           type="primary"
@@ -902,19 +904,36 @@ onMounted(() => {
                   </el-descriptions-item>
                 </el-descriptions>
               </template>
-              <el-empty
-                v-else-if="!profileLoading"
-                description="该队员尚未填写扩展档案"
+              <p
+                v-else-if="profileReadStatus === 'forbidden'"
+                class="profile-pane__read-state"
+                role="alert"
               >
+                您没有查看该队员档案的权限
+              </p>
+              <div
+                v-else-if="profileReadStatus === 'failed'"
+                class="profile-pane__read-state"
+                role="alert"
+              >
+                <span>暂时无法读取队员档案</span>
+                <el-button link type="primary" @click="profileOnSearch">
+                  重试
+                </el-button>
+              </div>
+              <div
+                v-else-if="profileReadStatus === 'ready'"
+                class="profile-pane__read-state"
+              >
+                <span>该队员尚未填写扩展档案</span>
                 <el-button
                   v-if="profileCanCreate"
                   type="primary"
-                  :icon="useRenderIcon(AddFill)"
                   @click="profileOpenDialog('新建')"
                 >
                   新建档案
                 </el-button>
-              </el-empty>
+              </div>
             </el-card>
           </template>
           <SrvfPermEmpty
@@ -1875,6 +1894,14 @@ onMounted(() => {
     gap: 6px;
     min-width: 0;
   }
+}
+
+.profile-pane__read-state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  color: var(--el-text-color-secondary);
 }
 
 .profile-pane__actions {

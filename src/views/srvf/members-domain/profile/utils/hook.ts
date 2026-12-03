@@ -1,6 +1,7 @@
 import { bizErrorMessage } from "@/api/srvf-error";
 import { ref, computed, h } from "vue";
 import dayjs from "dayjs";
+import { isAxiosError } from "axios";
 import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
@@ -71,7 +72,10 @@ export function useMemberProfile(externalMemberId: string) {
   const memberId = ref<string>(externalMemberId);
   /** 当前档案（无档案 → null） */
   const profile = ref<MemberProfileItem | null>(null);
-  const loading = ref(false);
+  const readStatus = ref<"idle" | "loading" | "ready" | "forbidden" | "failed">(
+    "idle"
+  );
+  const loading = computed(() => readStatus.value === "loading");
   const formRef = ref();
 
   /* ----------------------------- 展示格式化助手 ----------------------------- */
@@ -260,7 +264,7 @@ export function useMemberProfile(externalMemberId: string) {
     title: "新建" | "编辑",
     current?: MemberProfileItem
   ) {
-    if (!memberId.value) return;
+    if (!memberId.value || readStatus.value !== "ready") return;
     await dict.ensureTypes([...PROFILE_DICT_TYPES]);
     const dictOptions: Record<string, { label: string; value: string }[]> = {};
     for (const t of PROFILE_DICT_TYPES) dictOptions[t] = dict.options(t);
@@ -361,20 +365,22 @@ export function useMemberProfile(externalMemberId: string) {
 
   /** 读当前档案（无 canRead / 无 memberId → 空，不请求；无档案 → data:null → 空态） */
   async function onSearch() {
-    if (!canRead || !memberId.value) {
-      profile.value = null;
-      return;
-    }
-    loading.value = true;
+    if (!canRead || !memberId.value || loading.value) return;
+    readStatus.value = "loading";
+    profile.value = null;
     try {
       const { code, data } = await getMemberProfile(memberId.value);
-      if (code === 0) profile.value = data;
-    } catch (error: any) {
-      message(bizErrorMessage(error, "加载队员档案失败"), {
-        type: "error"
-      });
-    } finally {
-      loading.value = false;
+      if (code === 0 && (data === null || data?.id)) {
+        profile.value = data;
+        readStatus.value = "ready";
+      } else {
+        readStatus.value = "failed";
+      }
+    } catch (error) {
+      readStatus.value =
+        isAxiosError(error) && error.response?.status === 403
+          ? "forbidden"
+          : "failed";
     }
   }
 
@@ -384,6 +390,7 @@ export function useMemberProfile(externalMemberId: string) {
     canUpdate,
     canReadSensitive,
     loading,
+    readStatus,
     profile,
     displayRows,
     onSearch,
