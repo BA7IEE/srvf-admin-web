@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
+import {
+  formatVisibleMember,
+  visibleMemberName
+} from "@/srvf-kit/utils/member-label";
 import { bizErrorMessage } from "@/api/srvf-error";
-import { ref, computed, onMounted, h } from "vue";
+import { ref, computed, onMounted, nextTick, watch, h } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { memberListName, memberListQuery } from "./utils/list-context";
 import dayjs from "dayjs";
@@ -71,14 +74,7 @@ const narrow = useMediaQuery("(max-width: 640px)");
 const dict = useSrvfDictStoreHook();
 dict.ensureTypes(["member_grade"]);
 
-/**
- * 显式锚定默认激活 tab：EP el-tabs 无 v-model/default-value 时 currentName 默认 "0"，
- * 与所有具名 tab-pane 都不匹配 → 首屏所有 pane 被 v-show 隐藏，点一下才显示。
- * 本页 tab-pane 恒渲染（权限门在 pane 内部 template v-if 上，无权时退化为空态提示），
- * 故必须显式给一个真实存在的 tab 名才能稳定落屏。
- */
-type CockpitTab =
-  | "overview"
+type CockpitSection =
   | "certificates"
   | "insurances"
   | "emergency-contacts"
@@ -90,38 +86,47 @@ type CockpitTab =
   | "registrations-history"
   | "attendance-records"
   | "contribution";
+type CockpitTab =
+  | "overview"
+  | "organization"
+  | "qualifications"
+  | "activities"
+  | "account";
 
-type CockpitGroup = { label: string; tabs: CockpitTab[] };
+const cockpitSections: Record<CockpitSection, CockpitTab> = {
+  profile: "overview",
+  "emergency-contacts": "overview",
+  memberships: "organization",
+  "position-assignments": "organization",
+  "supervision-scope": "organization",
+  certificates: "qualifications",
+  insurances: "qualifications",
+  contribution: "activities",
+  "registrations-history": "activities",
+  "attendance-records": "activities",
+  account: "account"
+};
 
-const cockpitGroups: CockpitGroup[] = [
-  { label: "队员资料", tabs: ["overview", "profile", "emergency-contacts"] },
-  {
-    label: "组织与任职",
-    tabs: ["memberships", "position-assignments", "supervision-scope"]
-  },
-  {
-    label: "活动与资质",
-    tabs: [
-      "registrations-history",
-      "attendance-records",
-      "contribution",
-      "certificates",
-      "insurances"
-    ]
-  },
-  { label: "账号", tabs: ["account"] }
-];
-
-/**
- * 落地 tab 可由 `?tab=` 指定（证书工作台「查看队员」直接落到证书 tab，省一次点击）。
- * 只认白名单内的值——URL 是外部输入，给个不存在的名字会让所有 pane 都隐藏。
- */
-const queryTab = route.query.tab as string | undefined;
+const linkedSection = computed(() => {
+  const tab = route.query.tab;
+  return typeof tab === "string" && Object.hasOwn(cockpitSections, tab)
+    ? (tab as CockpitSection)
+    : undefined;
+});
 const activeTab = ref<CockpitTab>(
-  cockpitGroups.some(group => group.tabs.includes(queryTab as CockpitTab))
-    ? (queryTab as CockpitTab)
-    : "overview"
+  linkedSection.value ? cockpitSections[linkedSection.value] : "overview"
 );
+const qualificationPanel = ref<string[]>([]);
+
+async function openSection(section: CockpitSection) {
+  activeTab.value = cockpitSections[section];
+  await nextTick();
+  requestAnimationFrame(() => {
+    if (activeTab.value !== cockpitSections[section]) return;
+    document.getElementById(`member-section-${section}`)?.focus();
+  });
+}
+
 const { membershipListSource, selectedMembershipId } =
   router.options.history.state;
 
@@ -688,6 +693,8 @@ const {
   onSearch: contribOnSearch
 } = useMemberContribution(memberId);
 
+const recentRegistrationTitle = ref("");
+
 const contribEmpty = computed(() => {
   const summary = contribParticipation.value;
   // 只有完整汇总可以判空；单独读到 0 分不能说明没有记录。
@@ -700,8 +707,7 @@ const contribEmpty = computed(() => {
   );
 });
 
-const tabAccess: Record<CockpitTab, boolean> = {
-  overview: true,
+const sectionAccess: Record<CockpitSection, boolean> = {
   profile: profileCanRead,
   "emergency-contacts": ecCanRead,
   memberships: msCanRead,
@@ -714,25 +720,24 @@ const tabAccess: Record<CockpitTab, boolean> = {
   insurances: insCanRead,
   account: true
 };
-const visibleGroups = computed(() =>
-  cockpitGroups.filter(group =>
-    group.tabs.some(tab => tabAccess[tab] || tab === activeTab.value)
-  )
-);
-const activeGroup = computed(() =>
-  cockpitGroups.find(group => group.tabs.includes(activeTab.value))
-);
-const visibleTabs = computed(
-  () =>
-    activeGroup.value?.tabs.filter(
-      tab => tabAccess[tab] || tab === activeTab.value
-    ) ?? []
-);
-
-function openGroup(group: CockpitGroup) {
-  const tab = group.tabs.find(item => tabAccess[item]);
-  if (tab && group !== activeGroup.value) activeTab.value = tab;
+function showsSection(section: CockpitSection) {
+  return sectionAccess[section] || linkedSection.value === section;
 }
+
+function showsTab(tab: CockpitTab) {
+  return Object.keys(cockpitSections).some(section => {
+    const key = section as CockpitSection;
+    return cockpitSections[key] === tab && showsSection(key);
+  });
+}
+
+watch(
+  [() => detail.value?.id, linkedSection],
+  ([loadedMemberId, section]) => {
+    if (loadedMemberId && section) void openSection(section);
+  },
+  { flush: "post" }
+);
 
 function editProfile() {
   if (profileData.value) {
@@ -784,7 +789,9 @@ onMounted(() => {
   paOnSearch();
   ssOnSearch();
   profileOnSearch();
-  regOnSearch();
+  void regOnSearch().then(() => {
+    recentRegistrationTitle.value = regDataList.value[0]?.activityTitle ?? "";
+  });
   arecOnSearch();
   contribOnSearch();
 });
@@ -802,21 +809,17 @@ onMounted(() => {
       @back="returnFromCockpit"
     >
       <template #title>
-        <span class="cockpit-header__name">{{
-          formatVisibleMember(detail)
-        }}</span>
+        <span class="cockpit-header__name">
+          {{ visibleMemberName(detail) || formatVisibleMember(detail) }}
+        </span>
+        <span
+          v-if="detail.memberNo && visibleMemberName(detail)"
+          class="member-number"
+        >
+          {{ detail.memberNo }}
+        </span>
         <el-tag :type="detail.status === 'ACTIVE' ? 'success' : 'info'">
           {{ detail.status === "ACTIVE" ? "在队" : "离队" }}
-        </el-tag>
-        <el-tag v-if="!detail.hasAccount" type="info" effect="plain">
-          账号：未开通
-        </el-tag>
-        <el-tag
-          v-else
-          :type="detail.accountStatus === 'ACTIVE' ? 'success' : 'danger'"
-          effect="plain"
-        >
-          账号：{{ detail.accountStatus === "ACTIVE" ? "已开通" : "已停用" }}
         </el-tag>
       </template>
       <template #actions>
@@ -824,7 +827,6 @@ onMounted(() => {
           v-if="
             profileCanRead &&
             profileReadStatus === 'ready' &&
-            activeTab !== 'profile' &&
             (profileData ? profileCanUpdate : profileCanCreate)
           "
           type="primary"
@@ -855,43 +857,11 @@ onMounted(() => {
         </el-dropdown>
       </template>
 
-      <nav v-if="detail" aria-label="队员档案分类" class="cockpit-groups">
-        <el-button
-          v-for="group in visibleGroups"
-          :key="group.label"
-          :type="group === activeGroup ? 'primary' : 'default'"
-          :aria-pressed="group === activeGroup"
-          text
-          :bg="group === activeGroup"
-          @click="openGroup(group)"
-        >
-          {{ group.label }}
-        </el-button>
-      </nav>
-      <el-tabs
-        v-if="detail"
-        v-model="activeTab"
-        class="cockpit-tabs"
-        :class="{ 'cockpit-tabs--single': visibleTabs.length === 1 }"
-      >
-        <el-tab-pane
-          v-if="visibleTabs.includes('overview')"
-          label="概览"
-          name="overview"
-        >
-          <el-descriptions :column="narrow ? 2 : 3" border class="mt-3">
-            <el-descriptions-item label="队员编号">
-              {{ detail.memberNo }}
-            </el-descriptions-item>
+      <el-tabs v-if="detail" v-model="activeTab" class="cockpit-tabs">
+        <el-tab-pane label="概览" name="overview">
+          <el-descriptions :column="narrow ? 2 : 4" border class="mt-3">
             <el-descriptions-item label="等级">
               {{ dict.label("member_grade", detail.gradeCode) }}
-            </el-descriptions-item>
-            <el-descriptions-item label="创建时间">
-              {{
-                detail.createdAt
-                  ? dayjs(detail.createdAt).format("YYYY-MM-DD HH:mm")
-                  : "—"
-              }}
             </el-descriptions-item>
             <el-descriptions-item label="主属部门">
               {{ primaryOrgName || "—" }}
@@ -900,962 +870,1049 @@ onMounted(() => {
               {{ activePositionsText || "—" }}
             </el-descriptions-item>
           </el-descriptions>
-        </el-tab-pane>
-        <!-- Tab：档案（1:1 扩展档案，读 + 新建/编辑；字典字段已翻中文；无档案 → 空态 + 新建） -->
-        <el-tab-pane
-          v-if="visibleTabs.includes('profile')"
-          label="档案"
-          name="profile"
-        >
-          <template v-if="profileCanRead">
-            <el-card v-loading="profileLoading" shadow="never">
-              <template v-if="profileData">
-                <div v-if="profileCanUpdate" class="profile-pane__actions">
-                  <el-button
-                    type="primary"
-                    :icon="useRenderIcon(EditPen)"
-                    @click="profileOpenDialog('编辑', profileData)"
-                  >
-                    编辑档案
+          <dl
+            v-if="certCanRead || insCanRead || contribCanRead || regCanRead"
+            class="member-overview"
+          >
+            <div v-if="certCanRead">
+              <dt>证书</dt>
+              <dd>
+                <span v-if="certLoading">读取中</span>
+                <span v-else-if="certDataList.length">
+                  {{ certDataList.length }} 张
+                </span>
+                <el-button
+                  link
+                  type="primary"
+                  @click="openSection('certificates')"
+                >
+                  查看证书
+                </el-button>
+              </dd>
+            </div>
+            <div v-if="insCanRead">
+              <dt>保险</dt>
+              <dd>
+                <span v-if="insLoading">读取中</span>
+                <span v-else-if="insSummary">
+                  {{
+                    insSummary.hasConfirmedCoverage
+                      ? "已有确认的保险来源"
+                      : "暂无确认的保险来源"
+                  }}
+                </span>
+                <el-button
+                  link
+                  type="primary"
+                  @click="openSection('insurances')"
+                >
+                  查看保险
+                </el-button>
+              </dd>
+            </div>
+            <div v-if="contribCanRead">
+              <dt>累计贡献值</dt>
+              <dd>
+                <span v-if="contribLoading">读取中</span>
+                <span v-else-if="contribPoints !== null">
+                  {{ Number(contribPoints).toFixed(2) }} 分
+                </span>
+                <el-button
+                  link
+                  type="primary"
+                  @click="openSection('contribution')"
+                >
+                  查看参与汇总
+                </el-button>
+              </dd>
+            </div>
+            <div v-if="regCanRead">
+              <dt>最近报名</dt>
+              <dd>
+                <span v-if="regLoading">读取中</span>
+                <span v-else-if="recentRegistrationTitle">
+                  {{ recentRegistrationTitle }}
+                </span>
+                <el-button
+                  link
+                  type="primary"
+                  @click="openSection('registrations-history')"
+                >
+                  查看履历
+                </el-button>
+              </dd>
+            </div>
+          </dl>
+          <section
+            v-if="showsSection('profile')"
+            id="member-section-profile"
+            class="member-section"
+            tabindex="-1"
+          >
+            <h2 class="member-section__heading">档案</h2>
+            <template v-if="profileCanRead">
+              <el-card v-loading="profileLoading" shadow="never">
+                <template v-if="profileData">
+                  <el-descriptions :column="2" border>
+                    <el-descriptions-item
+                      v-for="row in profileDisplayRows"
+                      :key="row.label"
+                      :label="row.label"
+                      :span="row.span ?? 1"
+                    >
+                      {{ row.value }}
+                    </el-descriptions-item>
+                  </el-descriptions>
+                </template>
+                <p
+                  v-else-if="profileReadStatus === 'forbidden'"
+                  class="profile-pane__read-state"
+                  role="alert"
+                >
+                  您没有查看该队员档案的权限
+                </p>
+                <div
+                  v-else-if="profileReadStatus === 'failed'"
+                  class="profile-pane__read-state"
+                  role="alert"
+                >
+                  <span>暂时无法读取队员档案</span>
+                  <el-button link type="primary" @click="profileOnSearch">
+                    重试
                   </el-button>
                 </div>
-                <el-descriptions :column="2" border>
-                  <el-descriptions-item
-                    v-for="row in profileDisplayRows"
-                    :key="row.label"
-                    :label="row.label"
-                    :span="row.span ?? 1"
-                  >
-                    {{ row.value }}
-                  </el-descriptions-item>
-                </el-descriptions>
-              </template>
-              <p
-                v-else-if="profileReadStatus === 'forbidden'"
-                class="profile-pane__read-state"
-                role="alert"
-              >
-                您没有查看该队员档案的权限
-              </p>
-              <div
-                v-else-if="profileReadStatus === 'failed'"
-                class="profile-pane__read-state"
-                role="alert"
-              >
-                <span>暂时无法读取队员档案</span>
-                <el-button link type="primary" @click="profileOnSearch">
-                  重试
-                </el-button>
-              </div>
-              <div
-                v-else-if="profileReadStatus === 'ready'"
-                class="profile-pane__read-state"
-              >
-                <span>该队员尚未填写扩展档案</span>
-                <el-button
-                  v-if="profileCanCreate"
-                  type="primary"
-                  @click="profileOpenDialog('新建')"
+                <div
+                  v-else-if="profileReadStatus === 'ready'"
+                  class="profile-pane__read-state"
                 >
-                  新建档案
-                </el-button>
-              </div>
-            </el-card>
-          </template>
-          <SrvfPermEmpty
-            v-else
-            action="查看队员档案"
-            code="member-profile.read.record"
-          />
-        </el-tab-pane>
-
-        <!-- Tab：组织归属（memberships 多归属;组织名经 resolveLabels 解析；新增/编辑/结束/迁移写操作） -->
-        <el-tab-pane
-          v-if="visibleTabs.includes('memberships')"
-          label="组织归属"
-          name="memberships"
-        >
-          <template v-if="msCanRead">
-            <PureTableBar
-              title="组织归属（多归属）"
-              :columns="msColumns"
-              @refresh="msOnSearch"
-            >
-              <template #buttons>
-                <el-button
-                  v-if="msCanSet"
-                  type="primary"
-                  :icon="useRenderIcon(AddFill)"
-                  @click="msOpenDialog('新增')"
-                >
-                  新增归属
-                </el-button>
-              </template>
-              <template v-slot="{ size, dynamicColumns }">
-                <pure-table
-                  row-key="id"
-                  adaptive
-                  :adaptiveConfig="{ offsetBottom: 108 }"
-                  align-whole="center"
-                  table-layout="auto"
-                  :loading="msLoading"
-                  :size="size"
-                  :data="msDataList"
-                  :columns="dynamicColumns"
-                  :row-class-name="membershipRowClass"
-                  :header-cell-style="{
-                    background: 'var(--el-fill-color-light)',
-                    color: 'var(--el-text-color-primary)'
-                  }"
-                >
-                  <template #organization="{ row }">
-                    {{ msOrgLabel(row.organizationId) }}
-                  </template>
-                  <template #membershipType="{ row }">
-                    <el-tag
-                      :type="
-                        row.membershipType === 'PRIMARY' ? 'primary' : 'info'
-                      "
-                    >
-                      {{ msTypeLabel(row.membershipType) }}
-                    </el-tag>
-                  </template>
-                  <template #status="{ row }">
-                    <SrvfStatusTag
-                      :value="row.status"
-                      :label-dict="MEMBERSHIP_STATUS_LABEL"
-                      :tag-dict="MEMBERSHIP_STATUS_TAG"
-                    />
-                  </template>
-                  <template #operation="{ row }">
-                    <el-button
-                      v-if="msCanSet"
-                      class="reset-margin"
-                      link
-                      :size="size"
-                      :icon="useRenderIcon(EditPen)"
-                      @click="msOpenDialog('编辑', row)"
-                    >
-                      编辑
-                    </el-button>
-                    <el-button
-                      v-if="msCanTransfer && row.status === 'ACTIVE'"
-                      class="reset-margin"
-                      link
-                      type="warning"
-                      :size="size"
-                      @click="msOpenTransferDialog(row)"
-                    >
-                      迁移
-                    </el-button>
-                    <el-button
-                      v-if="msCanEnd && row.status === 'ACTIVE'"
-                      class="reset-margin"
-                      link
-                      type="danger"
-                      :size="size"
-                      @click="msHandleEnd(row)"
-                    >
-                      结束
-                    </el-button>
-                  </template>
-                </pure-table>
-              </template>
-            </PureTableBar>
-          </template>
-          <SrvfPermEmpty
-            v-else
-            action="查看组织归属"
-            code="membership.list.record"
-          />
-        </el-tab-pane>
-
-        <!-- Tab：任职（队员轴,只读全历史;任命/撤销在组织架构页「在任职务」面板） -->
-        <el-tab-pane
-          v-if="visibleTabs.includes('position-assignments')"
-          label="任职"
-          name="position-assignments"
-        >
-          <template v-if="paCanRead">
-            <PureTableBar
-              title="任职记录"
-              :columns="paColumns"
-              @refresh="paOnSearch"
-            >
-              <template v-slot="{ size, dynamicColumns }">
-                <pure-table
-                  row-key="id"
-                  adaptive
-                  :adaptiveConfig="{ offsetBottom: 108 }"
-                  align-whole="center"
-                  table-layout="auto"
-                  :loading="paLoading"
-                  :size="size"
-                  :data="paDataList"
-                  :columns="dynamicColumns"
-                  :header-cell-style="{
-                    background: 'var(--el-fill-color-light)',
-                    color: 'var(--el-text-color-primary)'
-                  }"
-                >
-                  <template #position="{ row }">
-                    {{ paPositionLabel(row.positionId) }}
-                  </template>
-                  <template #organization="{ row }">
-                    {{ paOrgLabel(row.organizationId) }}
-                  </template>
-                  <template #status="{ row }">
-                    <SrvfStatusTag
-                      :value="row.status"
-                      :label-dict="ASSIGNMENT_STATUS_LABEL"
-                      :tag-dict="ASSIGNMENT_STATUS_TAG"
-                    />
-                  </template>
-                  <template #isConcurrent="{ row }">
-                    <el-tag :type="row.isConcurrent ? 'warning' : 'info'">
-                      {{ row.isConcurrent ? "是" : "否" }}
-                    </el-tag>
-                  </template>
-                </pure-table>
-              </template>
-            </PureTableBar>
-          </template>
-          <SrvfPermEmpty
-            v-else
-            action="查看任职"
-            code="position-assignment.read.record"
-          />
-        </el-tab-pane>
-
-        <!-- Tab：分管范围（该队员若是分管人,只读;新建/撤销在分管总表页） -->
-        <el-tab-pane
-          v-if="visibleTabs.includes('supervision-scope')"
-          label="分管范围"
-          name="supervision-scope"
-        >
-          <template v-if="ssCanRead">
-            <PureTableBar
-              title="分管范围"
-              :columns="ssColumns"
-              @refresh="ssOnSearch"
-            >
-              <template v-slot="{ size, dynamicColumns }">
-                <pure-table
-                  row-key="supervisionAssignmentId"
-                  adaptive
-                  :adaptiveConfig="{ offsetBottom: 108 }"
-                  align-whole="center"
-                  table-layout="auto"
-                  :loading="ssLoading"
-                  :size="size"
-                  :data="ssDataList"
-                  :columns="dynamicColumns"
-                  :header-cell-style="{
-                    background: 'var(--el-fill-color-light)',
-                    color: 'var(--el-text-color-primary)'
-                  }"
-                >
-                  <template #scopeMode="{ row }">
-                    <el-tag
-                      :type="row.scopeMode === 'TREE' ? 'primary' : 'info'"
-                    >
-                      {{ ssScopeModeLabel(row.scopeMode) }}
-                    </el-tag>
-                  </template>
-                </pure-table>
-                <p v-if="ssDataList.length" class="ss-expanded-hint">
-                  <template
-                    v-for="(row, i) in ssDataList"
-                    :key="row.supervisionAssignmentId"
-                  >
-                    展开覆盖：{{ ssExpandedLabels(row)
-                    }}<template v-if="i < ssDataList.length - 1"
-                      ><br
-                    /></template>
-                  </template>
-                </p>
-              </template>
-            </PureTableBar>
-          </template>
-          <SrvfPermEmpty
-            v-else
-            action="查看分管范围"
-            code="supervision-assignment.read.record"
-          />
-        </el-tab-pane>
-
-        <el-tab-pane
-          v-if="visibleTabs.includes('certificates')"
-          label="证书"
-          name="certificates"
-        >
-          <template v-if="certCanRead">
-            <details class="qual-check">
-              <summary>核查证书是否有效</summary>
-              <div class="qual-check-row">
-                <el-select
-                  v-model="qualCheckType"
-                  aria-label="核查方式"
-                  class="qual-check-type"
-                  :disabled="qualCheckLoading"
-                >
-                  <el-option label="按证书类别" value="category" />
-                  <el-option label="按具体标准" value="standard" />
-                </el-select>
-                <el-select
-                  v-model="qualCheckCode"
-                  aria-label="选择要核查的证书类别或标准"
-                  filterable
-                  clearable
-                  :disabled="qualCheckLoading"
-                  :placeholder="
-                    qualCheckType === 'category'
-                      ? '选择证书类别'
-                      : '选择证书标准'
-                  "
-                  no-data-text="暂无可选项"
-                  class="qual-check-criterion"
-                >
-                  <el-option
-                    v-for="opt in qualCriterionOptions"
-                    :key="opt.value"
-                    :label="opt.label"
-                    :value="opt.value"
-                  />
-                </el-select>
-                <el-button
-                  type="primary"
-                  :loading="qualCheckLoading"
-                  :disabled="!qualCheckCode"
-                  @click="checkQualification"
-                >
-                  核查
-                </el-button>
-              </div>
-              <p
-                v-if="qualCheckFailed"
-                class="qual-check-feedback"
-                role="alert"
-              >
-                暂时无法核查。请确认所选类别或标准仍可用，再试一次。
-              </p>
-              <p
-                v-else-if="qualCheckResult"
-                class="qual-check-feedback"
-                role="status"
-              >
-                <template v-if="qualCheckResult.qualified">
-                  <strong>有符合条件的有效证书</strong>
-                  <span>
-                    {{
-                      qualCheckResult.expiredAt
-                        ? `有效期至 ${qualCheckResult.expiredAt.slice(0, 10)}`
-                        : "长期有效"
-                    }}
-                  </span>
-                </template>
-                <strong v-else>未找到符合条件的有效证书</strong>
-              </p>
-            </details>
-            <PureTableBar
-              title="队员证书"
-              :columns="certColumns"
-              @refresh="certOnSearch"
-            >
-              <template #buttons>
-                <el-button
-                  v-if="certCanCreate"
-                  type="primary"
-                  :icon="useRenderIcon(AddFill)"
-                  @click="certOpenDialog('新建')"
-                >
-                  新建
-                </el-button>
-              </template>
-              <template v-slot="{ size, dynamicColumns }">
-                <pure-table
-                  row-key="id"
-                  adaptive
-                  :adaptiveConfig="{ offsetBottom: 108 }"
-                  align-whole="center"
-                  table-layout="auto"
-                  :loading="certLoading"
-                  :size="size"
-                  :data="certDataList"
-                  :columns="dynamicColumns"
-                  :header-cell-style="{
-                    background: 'var(--el-fill-color-light)',
-                    color: 'var(--el-text-color-primary)'
-                  }"
-                >
-                  <template #certStatusCode="{ row }">
-                    <el-tag :type="certStatusTagType(row.certStatusCode)">
-                      {{ dict.label("cert_status", row.certStatusCode) }}
-                    </el-tag>
-                  </template>
-                  <template #operation="{ row }">
-                    <el-button
-                      v-if="certCanUpdate"
-                      class="reset-margin"
-                      link
-                      :size="size"
-                      :icon="useRenderIcon(EditPen)"
-                      @click="certOpenDialog('编辑', row)"
-                    >
-                      编辑
-                    </el-button>
-                    <el-button
-                      v-if="certCanVerify && row.certStatusCode === 'pending'"
-                      class="reset-margin"
-                      link
-                      type="success"
-                      :size="size"
-                      @click="certHandleVerify(row)"
-                    >
-                      核验通过
-                    </el-button>
-                    <el-button
-                      v-if="certCanReject && row.certStatusCode === 'pending'"
-                      class="reset-margin"
-                      link
-                      type="warning"
-                      :size="size"
-                      @click="certHandleReject(row)"
-                    >
-                      核验驳回
-                    </el-button>
-                    <el-button
-                      v-if="certCanDelete"
-                      class="reset-margin"
-                      link
-                      type="danger"
-                      :size="size"
-                      :icon="useRenderIcon(Delete)"
-                      @click="certHandleDelete(row)"
-                    >
-                      删除
-                    </el-button>
-                  </template>
-                </pure-table>
-              </template>
-            </PureTableBar>
-          </template>
-          <SrvfPermEmpty
-            v-else
-            action="查看证书"
-            code="certificate.read.record"
-          />
-        </el-tab-pane>
-
-        <!-- Tab：保险（主源=统一概览：自购可审 + 队内覆盖只读投影） -->
-        <el-tab-pane
-          v-if="visibleTabs.includes('insurances')"
-          label="保险"
-          name="insurances"
-        >
-          <template v-if="insCanRead">
-            <el-card v-loading="insLoading" shadow="never" class="mb-4">
-              <template #header>
-                <div class="ins-head">
-                  <span>保险概览</span>
-                  <el-tag
-                    v-if="insSummary"
-                    :type="insSummary.hasConfirmedCoverage ? 'success' : 'info'"
-                  >
-                    {{
-                      insSummary.hasConfirmedCoverage
-                        ? "已有确认的保险来源"
-                        : "暂无确认的保险来源"
-                    }}
-                  </el-tag>
+                  <span>该队员尚未填写扩展档案</span>
                 </div>
-              </template>
-              <div v-if="insSummary" class="ins-summary">
-                <el-statistic
-                  title="自购·日期有效"
-                  :value="insSummary.dateActiveSelfPurchasedCount"
-                />
-                <el-statistic
-                  title="自购·已确认"
-                  :value="insSummary.confirmedActiveSelfPurchasedCount"
-                />
-                <el-statistic
-                  title="队内覆盖·日期有效"
-                  :value="insSummary.dateActiveTeamProvidedCount"
-                />
-              </div>
-              <div class="ins-note">
-                按 {{ insAsOfDate || "今日" }} 计算。
-                <template v-if="insSummary?.confirmedCoverageThrough">
-                  已确认的保险最晚覆盖到
-                  {{
-                    dayjs(insSummary.confirmedCoverageThrough).format(
-                      "YYYY-MM-DD"
-                    )
-                  }}。
+              </el-card>
+            </template>
+            <SrvfPermEmpty
+              v-else
+              action="查看队员档案"
+              code="member-profile.read.record"
+            />
+          </section>
+          <section
+            v-if="showsSection('emergency-contacts')"
+            id="member-section-emergency-contacts"
+            class="member-section"
+            tabindex="-1"
+          >
+            <h2 class="member-section__heading">紧急联系人</h2>
+            <template v-if="ecCanRead">
+              <PureTableBar
+                title="紧急联系人"
+                :columns="ecColumns"
+                @refresh="ecOnSearch"
+              >
+                <template #buttons>
+                  <el-button
+                    v-if="ecCanCreate"
+                    type="primary"
+                    :icon="useRenderIcon(AddFill)"
+                    @click="ecOpenDialog('新建')"
+                  >
+                    新建
+                  </el-button>
                 </template>
-                <strong
-                  >这只是保险资料的核对结果，不能替代活动审批或入队时的资格判定。</strong
-                >
-              </div>
-            </el-card>
-
-            <PureTableBar
-              title="个人自购"
-              :columns="insSelfColumns"
-              @refresh="insOnSearch"
-            >
-              <template v-slot="{ size, dynamicColumns }">
-                <pure-table
-                  row-key="id"
-                  align-whole="center"
-                  table-layout="auto"
-                  :loading="insLoading"
-                  :size="size"
-                  :data="insSelfPurchased"
-                  :columns="dynamicColumns"
-                  :header-cell-style="{
-                    background: 'var(--el-fill-color-light)',
-                    color: 'var(--el-text-color-primary)'
-                  }"
-                >
-                  <template #empty>
-                    <el-empty description="该队员没有自己买的保险记录" />
-                  </template>
-                  <template #dateStatus="{ row }">
-                    <el-tag :type="insDateStatusMeta(row.dateStatus).type">
-                      {{ insDateStatusMeta(row.dateStatus).text }}
-                    </el-tag>
-                  </template>
-                  <template #reviewStatus="{ row }">
-                    <el-tag
-                      :type="insReviewStatusMeta(row.reviewStatusCode).type"
-                    >
-                      {{ insReviewStatusMeta(row.reviewStatusCode).text }}
-                    </el-tag>
-                  </template>
-                  <template #operation="{ row, size: btnSize }">
-                    <!-- 只有待核验的行才给动作;其余状态后端只会返 26012 -->
-                    <template v-if="insCanReviewRow(row)">
+                <template v-slot="{ size, dynamicColumns }">
+                  <pure-table
+                    row-key="id"
+                    adaptive
+                    :adaptiveConfig="{ offsetBottom: 108 }"
+                    align-whole="left"
+                    table-layout="auto"
+                    :loading="ecLoading"
+                    :size="size"
+                    :data="ecDataList"
+                    :columns="dynamicColumns"
+                    :header-cell-style="{
+                      background: 'var(--el-fill-color-light)',
+                      color: 'var(--el-text-color-primary)'
+                    }"
+                  >
+                    <template #operation="{ row }">
                       <el-button
+                        v-if="ecCanUpdate"
+                        class="reset-margin"
+                        link
+                        :size="size"
+                        :icon="useRenderIcon(EditPen)"
+                        @click="ecOpenDialog('编辑', row)"
+                      >
+                        编辑
+                      </el-button>
+                      <el-button
+                        v-if="ecCanDelete"
+                        class="reset-margin"
+                        link
+                        type="danger"
+                        :size="size"
+                        :icon="useRenderIcon(Delete)"
+                        @click="ecHandleDelete(row)"
+                      >
+                        删除
+                      </el-button>
+                    </template>
+                  </pure-table>
+                </template>
+              </PureTableBar>
+            </template>
+            <SrvfPermEmpty
+              v-else
+              action="查看紧急联系人"
+              code="emergency-contact.read.record"
+            />
+          </section>
+        </el-tab-pane>
+        <el-tab-pane
+          v-if="showsTab('organization')"
+          label="组织与任职"
+          name="organization"
+        >
+          <section
+            v-if="showsSection('memberships')"
+            id="member-section-memberships"
+            class="member-section"
+            tabindex="-1"
+          >
+            <h2 class="member-section__heading">组织归属</h2>
+            <template v-if="msCanRead">
+              <PureTableBar
+                title="组织归属（多归属）"
+                :columns="msColumns"
+                @refresh="msOnSearch"
+              >
+                <template #buttons>
+                  <el-button
+                    v-if="msCanSet"
+                    type="primary"
+                    :icon="useRenderIcon(AddFill)"
+                    @click="msOpenDialog('新增')"
+                  >
+                    新增归属
+                  </el-button>
+                </template>
+                <template v-slot="{ size, dynamicColumns }">
+                  <pure-table
+                    row-key="id"
+                    adaptive
+                    :adaptiveConfig="{ offsetBottom: 108 }"
+                    align-whole="left"
+                    table-layout="auto"
+                    :loading="msLoading"
+                    :size="size"
+                    :data="msDataList"
+                    :columns="dynamicColumns"
+                    :row-class-name="membershipRowClass"
+                    :header-cell-style="{
+                      background: 'var(--el-fill-color-light)',
+                      color: 'var(--el-text-color-primary)'
+                    }"
+                  >
+                    <template #organization="{ row }">
+                      {{ msOrgLabel(row.organizationId) }}
+                    </template>
+                    <template #membershipType="{ row }">
+                      <el-tag
+                        :type="
+                          row.membershipType === 'PRIMARY' ? 'primary' : 'info'
+                        "
+                      >
+                        {{ msTypeLabel(row.membershipType) }}
+                      </el-tag>
+                    </template>
+                    <template #status="{ row }">
+                      <SrvfStatusTag
+                        :value="row.status"
+                        :label-dict="MEMBERSHIP_STATUS_LABEL"
+                        :tag-dict="MEMBERSHIP_STATUS_TAG"
+                      />
+                    </template>
+                    <template #operation="{ row }">
+                      <el-button
+                        v-if="msCanSet"
+                        class="reset-margin"
+                        link
+                        :size="size"
+                        :icon="useRenderIcon(EditPen)"
+                        @click="msOpenDialog('编辑', row)"
+                      >
+                        编辑
+                      </el-button>
+                      <el-button
+                        v-if="msCanTransfer && row.status === 'ACTIVE'"
+                        class="reset-margin"
+                        link
+                        type="warning"
+                        :size="size"
+                        @click="msOpenTransferDialog(row)"
+                      >
+                        迁移
+                      </el-button>
+                      <el-button
+                        v-if="msCanEnd && row.status === 'ACTIVE'"
+                        class="reset-margin"
+                        link
+                        type="danger"
+                        :size="size"
+                        @click="msHandleEnd(row)"
+                      >
+                        结束
+                      </el-button>
+                    </template>
+                  </pure-table>
+                </template>
+              </PureTableBar>
+            </template>
+            <SrvfPermEmpty
+              v-else
+              action="查看组织归属"
+              code="membership.list.record"
+            />
+          </section>
+          <section
+            v-if="showsSection('position-assignments')"
+            id="member-section-position-assignments"
+            class="member-section"
+            tabindex="-1"
+          >
+            <h2 class="member-section__heading">任职</h2>
+            <template v-if="paCanRead">
+              <PureTableBar
+                title="任职记录"
+                :columns="paColumns"
+                @refresh="paOnSearch"
+              >
+                <template v-slot="{ size, dynamicColumns }">
+                  <pure-table
+                    row-key="id"
+                    adaptive
+                    :adaptiveConfig="{ offsetBottom: 108 }"
+                    align-whole="left"
+                    table-layout="auto"
+                    :loading="paLoading"
+                    :size="size"
+                    :data="paDataList"
+                    :columns="dynamicColumns"
+                    :header-cell-style="{
+                      background: 'var(--el-fill-color-light)',
+                      color: 'var(--el-text-color-primary)'
+                    }"
+                  >
+                    <template #position="{ row }">
+                      {{ paPositionLabel(row.positionId) }}
+                    </template>
+                    <template #organization="{ row }">
+                      {{ paOrgLabel(row.organizationId) }}
+                    </template>
+                    <template #status="{ row }">
+                      <SrvfStatusTag
+                        :value="row.status"
+                        :label-dict="ASSIGNMENT_STATUS_LABEL"
+                        :tag-dict="ASSIGNMENT_STATUS_TAG"
+                      />
+                    </template>
+                    <template #isConcurrent="{ row }">
+                      <el-tag :type="row.isConcurrent ? 'warning' : 'info'">
+                        {{ row.isConcurrent ? "是" : "否" }}
+                      </el-tag>
+                    </template>
+                  </pure-table>
+                </template>
+              </PureTableBar>
+            </template>
+            <SrvfPermEmpty
+              v-else
+              action="查看任职"
+              code="position-assignment.read.record"
+            />
+          </section>
+          <section
+            v-if="showsSection('supervision-scope')"
+            id="member-section-supervision-scope"
+            class="member-section"
+            tabindex="-1"
+          >
+            <h2 class="member-section__heading">分管范围</h2>
+            <template v-if="ssCanRead">
+              <PureTableBar
+                title="分管范围"
+                :columns="ssColumns"
+                @refresh="ssOnSearch"
+              >
+                <template v-slot="{ size, dynamicColumns }">
+                  <pure-table
+                    row-key="supervisionAssignmentId"
+                    adaptive
+                    :adaptiveConfig="{ offsetBottom: 108 }"
+                    align-whole="left"
+                    table-layout="auto"
+                    :loading="ssLoading"
+                    :size="size"
+                    :data="ssDataList"
+                    :columns="dynamicColumns"
+                    :header-cell-style="{
+                      background: 'var(--el-fill-color-light)',
+                      color: 'var(--el-text-color-primary)'
+                    }"
+                  >
+                    <template #scopeMode="{ row }">
+                      <el-tag
+                        :type="row.scopeMode === 'TREE' ? 'primary' : 'info'"
+                      >
+                        {{ ssScopeModeLabel(row.scopeMode) }}
+                      </el-tag>
+                    </template>
+                  </pure-table>
+                  <p v-if="ssDataList.length" class="ss-expanded-hint">
+                    <template
+                      v-for="(row, i) in ssDataList"
+                      :key="row.supervisionAssignmentId"
+                    >
+                      展开覆盖：{{ ssExpandedLabels(row)
+                      }}<template v-if="i < ssDataList.length - 1"
+                        ><br
+                      /></template>
+                    </template>
+                  </p>
+                </template>
+              </PureTableBar>
+            </template>
+            <SrvfPermEmpty
+              v-else
+              action="查看分管范围"
+              code="supervision-assignment.read.record"
+            />
+          </section>
+        </el-tab-pane>
+        <el-tab-pane
+          v-if="showsTab('qualifications')"
+          label="资质与保险"
+          name="qualifications"
+        >
+          <section
+            v-if="showsSection('certificates')"
+            id="member-section-certificates"
+            class="member-section"
+            tabindex="-1"
+          >
+            <h2 class="member-section__heading">证书</h2>
+            <template v-if="certCanRead">
+              <el-collapse v-model="qualificationPanel" class="qual-check">
+                <el-collapse-item title="核查证书是否有效" name="qualification">
+                  <div class="qual-check-row">
+                    <el-select
+                      v-model="qualCheckType"
+                      aria-label="核查方式"
+                      class="qual-check-type"
+                      :disabled="qualCheckLoading"
+                    >
+                      <el-option label="按证书类别" value="category" />
+                      <el-option label="按具体标准" value="standard" />
+                    </el-select>
+                    <el-select
+                      v-model="qualCheckCode"
+                      aria-label="选择要核查的证书类别或标准"
+                      filterable
+                      clearable
+                      :disabled="qualCheckLoading"
+                      :placeholder="
+                        qualCheckType === 'category'
+                          ? '选择证书类别'
+                          : '选择证书标准'
+                      "
+                      no-data-text="暂无可选项"
+                      class="qual-check-criterion"
+                    >
+                      <el-option
+                        v-for="opt in qualCriterionOptions"
+                        :key="opt.value"
+                        :label="opt.label"
+                        :value="opt.value"
+                      />
+                    </el-select>
+                    <el-button
+                      type="primary"
+                      :loading="qualCheckLoading"
+                      :disabled="!qualCheckCode"
+                      @click="checkQualification"
+                    >
+                      核查
+                    </el-button>
+                  </div>
+                  <p
+                    v-if="qualCheckFailed"
+                    class="qual-check-feedback"
+                    role="alert"
+                  >
+                    暂时无法核查。请确认所选类别或标准仍可用，再试一次。
+                  </p>
+                  <p
+                    v-else-if="qualCheckResult"
+                    class="qual-check-feedback"
+                    role="status"
+                  >
+                    <template v-if="qualCheckResult.qualified">
+                      <strong>有符合条件的有效证书</strong>
+                      <span>
+                        {{
+                          qualCheckResult.expiredAt
+                            ? `有效期至 ${qualCheckResult.expiredAt.slice(0, 10)}`
+                            : "长期有效"
+                        }}
+                      </span>
+                    </template>
+                    <strong v-else>未找到符合条件的有效证书</strong>
+                  </p>
+                </el-collapse-item>
+              </el-collapse>
+              <PureTableBar
+                title="队员证书"
+                :columns="certColumns"
+                @refresh="certOnSearch"
+              >
+                <template #buttons>
+                  <el-button
+                    v-if="certCanCreate"
+                    type="primary"
+                    :icon="useRenderIcon(AddFill)"
+                    @click="certOpenDialog('新建')"
+                  >
+                    新建
+                  </el-button>
+                </template>
+                <template v-slot="{ size, dynamicColumns }">
+                  <pure-table
+                    row-key="id"
+                    adaptive
+                    :adaptiveConfig="{ offsetBottom: 108 }"
+                    align-whole="left"
+                    table-layout="auto"
+                    :loading="certLoading"
+                    :size="size"
+                    :data="certDataList"
+                    :columns="dynamicColumns"
+                    :header-cell-style="{
+                      background: 'var(--el-fill-color-light)',
+                      color: 'var(--el-text-color-primary)'
+                    }"
+                  >
+                    <template #certStatusCode="{ row }">
+                      <el-tag :type="certStatusTagType(row.certStatusCode)">
+                        {{ dict.label("cert_status", row.certStatusCode) }}
+                      </el-tag>
+                    </template>
+                    <template #operation="{ row }">
+                      <el-button
+                        v-if="certCanUpdate"
+                        class="reset-margin"
+                        link
+                        :size="size"
+                        :icon="useRenderIcon(EditPen)"
+                        @click="certOpenDialog('编辑', row)"
+                      >
+                        编辑
+                      </el-button>
+                      <el-button
+                        v-if="certCanVerify && row.certStatusCode === 'pending'"
                         class="reset-margin"
                         link
                         type="success"
-                        :size="btnSize"
-                        :loading="insReviewingId === row.id"
-                        @click="insHandleReview(row, 'verified')"
+                        :size="size"
+                        @click="certHandleVerify(row)"
                       >
                         核验通过
                       </el-button>
                       <el-button
+                        v-if="certCanReject && row.certStatusCode === 'pending'"
+                        class="reset-margin"
+                        link
+                        type="warning"
+                        :size="size"
+                        @click="certHandleReject(row)"
+                      >
+                        核验驳回
+                      </el-button>
+                      <el-button
+                        v-if="certCanDelete"
                         class="reset-margin"
                         link
                         type="danger"
-                        :size="btnSize"
-                        :loading="insReviewingId === row.id"
-                        @click="insHandleReview(row, 'rejected')"
+                        :size="size"
+                        :icon="useRenderIcon(Delete)"
+                        @click="certHandleDelete(row)"
                       >
-                        驳回
+                        删除
                       </el-button>
                     </template>
-                    <span v-else class="ins-muted">已审核</span>
+                  </pure-table>
+                </template>
+              </PureTableBar>
+            </template>
+            <SrvfPermEmpty
+              v-else
+              action="查看证书"
+              code="certificate.read.record"
+            />
+          </section>
+          <section
+            v-if="showsSection('insurances')"
+            id="member-section-insurances"
+            class="member-section"
+            tabindex="-1"
+          >
+            <h2 class="member-section__heading">保险</h2>
+            <template v-if="insCanRead">
+              <el-card v-loading="insLoading" shadow="never" class="mb-4">
+                <template #header>
+                  <div class="ins-head">
+                    <span>保险概览</span>
+                    <el-tag
+                      v-if="insSummary"
+                      :type="
+                        insSummary.hasConfirmedCoverage ? 'success' : 'info'
+                      "
+                    >
+                      {{
+                        insSummary.hasConfirmedCoverage
+                          ? "已有确认的保险来源"
+                          : "暂无确认的保险来源"
+                      }}
+                    </el-tag>
+                  </div>
+                </template>
+                <div v-if="insSummary" class="ins-summary">
+                  <el-statistic
+                    title="自购·日期有效"
+                    :value="insSummary.dateActiveSelfPurchasedCount"
+                  />
+                  <el-statistic
+                    title="自购·已确认"
+                    :value="insSummary.confirmedActiveSelfPurchasedCount"
+                  />
+                  <el-statistic
+                    title="队内覆盖·日期有效"
+                    :value="insSummary.dateActiveTeamProvidedCount"
+                  />
+                </div>
+                <div class="ins-note">
+                  按 {{ insAsOfDate || "今日" }} 计算。
+                  <template v-if="insSummary?.confirmedCoverageThrough">
+                    已确认的保险最晚覆盖到
+                    {{
+                      dayjs(insSummary.confirmedCoverageThrough).format(
+                        "YYYY-MM-DD"
+                      )
+                    }}。
                   </template>
-                </pure-table>
-              </template>
-            </PureTableBar>
+                  <strong
+                    >这只是保险资料的核对结果，不能替代活动审批或入队时的资格判定。</strong
+                  >
+                </div>
+              </el-card>
 
-            <PureTableBar
-              title="队内统一投保"
-              :columns="insTeamColumns"
-              class="mt-4"
-              @refresh="insOnSearch"
-            >
-              <template v-slot="{ size, dynamicColumns }">
-                <pure-table
-                  row-key="coverageId"
-                  align-whole="center"
-                  table-layout="auto"
-                  :loading="insLoading"
-                  :size="size"
-                  :data="insTeamProvided"
-                  :columns="dynamicColumns"
-                  :header-cell-style="{
-                    background: 'var(--el-fill-color-light)',
-                    color: 'var(--el-text-color-primary)'
-                  }"
+              <PureTableBar
+                title="个人自购"
+                :columns="insSelfColumns"
+                @refresh="insOnSearch"
+              >
+                <template v-slot="{ size, dynamicColumns }">
+                  <pure-table
+                    row-key="id"
+                    align-whole="left"
+                    table-layout="auto"
+                    :loading="insLoading"
+                    :size="size"
+                    :data="insSelfPurchased"
+                    :columns="dynamicColumns"
+                    :header-cell-style="{
+                      background: 'var(--el-fill-color-light)',
+                      color: 'var(--el-text-color-primary)'
+                    }"
+                  >
+                    <template #empty>
+                      <el-empty description="该队员没有自己买的保险记录" />
+                    </template>
+                    <template #dateStatus="{ row }">
+                      <el-tag :type="insDateStatusMeta(row.dateStatus).type">
+                        {{ insDateStatusMeta(row.dateStatus).text }}
+                      </el-tag>
+                    </template>
+                    <template #reviewStatus="{ row }">
+                      <el-tag
+                        :type="insReviewStatusMeta(row.reviewStatusCode).type"
+                      >
+                        {{ insReviewStatusMeta(row.reviewStatusCode).text }}
+                      </el-tag>
+                    </template>
+                    <template #operation="{ row, size: btnSize }">
+                      <!-- 只有待核验的行才给动作;其余状态后端只会返 26012 -->
+                      <template v-if="insCanReviewRow(row)">
+                        <el-button
+                          class="reset-margin"
+                          link
+                          type="success"
+                          :size="btnSize"
+                          :loading="insReviewingId === row.id"
+                          @click="insHandleReview(row, 'verified')"
+                        >
+                          核验通过
+                        </el-button>
+                        <el-button
+                          class="reset-margin"
+                          link
+                          type="danger"
+                          :size="btnSize"
+                          :loading="insReviewingId === row.id"
+                          @click="insHandleReview(row, 'rejected')"
+                        >
+                          驳回
+                        </el-button>
+                      </template>
+                      <span v-else class="ins-muted">已审核</span>
+                    </template>
+                  </pure-table>
+                </template>
+              </PureTableBar>
+
+              <PureTableBar
+                title="队内统一投保"
+                :columns="insTeamColumns"
+                class="mt-4"
+                @refresh="insOnSearch"
+              >
+                <template v-slot="{ size, dynamicColumns }">
+                  <pure-table
+                    row-key="coverageId"
+                    align-whole="left"
+                    table-layout="auto"
+                    :loading="insLoading"
+                    :size="size"
+                    :data="insTeamProvided"
+                    :columns="dynamicColumns"
+                    :header-cell-style="{
+                      background: 'var(--el-fill-color-light)',
+                      color: 'var(--el-text-color-primary)'
+                    }"
+                  >
+                    <template #empty>
+                      <el-empty
+                        description="该队员不在任何队内统一保单的覆盖名单里"
+                      />
+                    </template>
+                    <template #dateStatus="{ row }">
+                      <el-tag :type="insDateStatusMeta(row.dateStatus).type">
+                        {{ insDateStatusMeta(row.dateStatus).text }}
+                      </el-tag>
+                    </template>
+                  </pure-table>
+                </template>
+              </PureTableBar>
+              <div class="ins-note mt-2">
+                队内统一投保这一块是只读投影：这里不显示保单号与备注，也没有审核动作。
+                保单明细与覆盖名单请到「队员 → 队保单」维护。
+              </div>
+            </template>
+            <SrvfPermEmpty
+              v-else
+              action="查看保险"
+              code="member-insurance.read.other"
+            />
+          </section>
+        </el-tab-pane>
+        <el-tab-pane
+          v-if="showsTab('activities')"
+          label="活动与考勤"
+          name="activities"
+        >
+          <section
+            v-if="showsSection('contribution')"
+            id="member-section-contribution"
+            class="member-section"
+            tabindex="-1"
+          >
+            <h2 class="member-section__heading">贡献值</h2>
+            <template v-if="contribCanRead">
+              <el-card v-loading="contribLoading" shadow="never">
+                <template #header>参与汇总</template>
+                <p class="contribution-scope">
+                  这里显示该队员截至目前的累计数据，不限活动或日期。贡献值按已生效的计分记录和适用规则统计。
+                </p>
+                <p v-if="contribEmpty" role="status">暂无已生效的参与记录</p>
+                <div
+                  v-else-if="contribPoints !== null || contribParticipation"
+                  class="participation-summary"
                 >
-                  <template #empty>
-                    <el-empty
-                      description="该队员不在任何队内统一保单的覆盖名单里"
+                  <el-statistic
+                    v-if="contribPoints !== null"
+                    title="累计贡献值"
+                    :value="Number(contribPoints)"
+                    :precision="2"
+                    suffix="分"
+                  />
+                  <template v-if="contribParticipation">
+                    <el-statistic
+                      title="服务时长（小时）"
+                      :value="Number(contribParticipation.totalServiceHours)"
+                      :precision="2"
+                    />
+                    <el-statistic
+                      title="参与活动数"
+                      :value="contribParticipation.activityCount"
+                    />
+                    <el-statistic
+                      title="参与记录数"
+                      :value="contribParticipation.recordCount"
                     />
                   </template>
-                  <template #dateStatus="{ row }">
-                    <el-tag :type="insDateStatusMeta(row.dateStatus).type">
-                      {{ insDateStatusMeta(row.dateStatus).text }}
-                    </el-tag>
-                  </template>
-                </pure-table>
-              </template>
-            </PureTableBar>
-            <div class="ins-note mt-2">
-              队内统一投保这一块是只读投影：这里不显示保单号与备注，也没有审核动作。
-              保单明细与覆盖名单请到「队员 → 队保单」维护。
-            </div>
-          </template>
-          <SrvfPermEmpty
-            v-else
-            action="查看保险"
-            code="member-insurance.read.other"
-          />
-        </el-tab-pane>
-
-        <!-- Tab：紧急联系人（CRUD，复用 list hook，无需再选队员） -->
-        <el-tab-pane
-          v-if="visibleTabs.includes('emergency-contacts')"
-          label="紧急联系人"
-          name="emergency-contacts"
-        >
-          <template v-if="ecCanRead">
-            <PureTableBar
-              title="紧急联系人"
-              :columns="ecColumns"
-              @refresh="ecOnSearch"
-            >
-              <template #buttons>
-                <el-button
-                  v-if="ecCanCreate"
-                  type="primary"
-                  :icon="useRenderIcon(AddFill)"
-                  @click="ecOpenDialog('新建')"
-                >
-                  新建
-                </el-button>
-              </template>
-              <template v-slot="{ size, dynamicColumns }">
-                <pure-table
-                  row-key="id"
-                  adaptive
-                  :adaptiveConfig="{ offsetBottom: 108 }"
-                  align-whole="center"
-                  table-layout="auto"
-                  :loading="ecLoading"
-                  :size="size"
-                  :data="ecDataList"
-                  :columns="dynamicColumns"
-                  :header-cell-style="{
-                    background: 'var(--el-fill-color-light)',
-                    color: 'var(--el-text-color-primary)'
-                  }"
-                >
-                  <template #operation="{ row }">
-                    <el-button
-                      v-if="ecCanUpdate"
-                      class="reset-margin"
-                      link
-                      :size="size"
-                      :icon="useRenderIcon(EditPen)"
-                      @click="ecOpenDialog('编辑', row)"
-                    >
-                      编辑
-                    </el-button>
-                    <el-button
-                      v-if="ecCanDelete"
-                      class="reset-margin"
-                      link
-                      type="danger"
-                      :size="size"
-                      :icon="useRenderIcon(Delete)"
-                      @click="ecHandleDelete(row)"
-                    >
-                      删除
-                    </el-button>
-                  </template>
-                </pure-table>
-              </template>
-            </PureTableBar>
-          </template>
-          <SrvfPermEmpty
-            v-else
-            action="查看紧急联系人"
-            code="emergency-contact.read.record"
-          />
-        </el-tab-pane>
-
-        <!-- Tab：活动履历（队员跨活动报名,只读;状态可过滤） -->
-        <el-tab-pane
-          v-if="visibleTabs.includes('registrations-history')"
-          label="活动履历"
-          name="registrations-history"
-        >
-          <template v-if="regCanRead">
-            <PureTableBar
-              title="活动履历"
-              :columns="regColumns"
-              @refresh="regOnSearch"
-            >
-              <template #buttons>
-                <el-select
-                  v-model="regStatusFilter"
-                  class="w-40!"
-                  placeholder="按状态过滤"
-                  @change="regOnFilterChange"
-                >
-                  <el-option
-                    v-for="opt in regStatusOptions"
-                    :key="opt.value"
-                    :label="opt.label"
-                    :value="opt.value"
-                  />
-                </el-select>
-              </template>
-              <template v-slot="{ size, dynamicColumns }">
-                <pure-table
-                  row-key="id"
-                  adaptive
-                  :adaptiveConfig="{ offsetBottom: 108 }"
-                  align-whole="center"
-                  table-layout="auto"
-                  :loading="regLoading"
-                  :size="size"
-                  :data="regDataList"
-                  :columns="dynamicColumns"
-                  :pagination="regPagination"
-                  :paginationSmall="size === 'small' ? true : false"
-                  :header-cell-style="{
-                    background: 'var(--el-fill-color-light)',
-                    color: 'var(--el-text-color-primary)'
-                  }"
-                  @page-size-change="regHandleSizeChange"
-                  @page-current-change="regHandleCurrentChange"
-                >
-                  <template #statusCode="{ row }">
-                    <el-tag :type="regStatusMeta(row.statusCode).type">
-                      {{ regStatusMeta(row.statusCode).text }}
-                    </el-tag>
-                  </template>
-                </pure-table>
-              </template>
-            </PureTableBar>
-          </template>
-          <SrvfPermEmpty
-            v-else
-            action="查看活动履历"
-            code="activity-registration.read.record"
-          />
-        </el-tab-pane>
-
-        <!-- Tab：考勤记录（仅 approved sheet 内已生效 records,只读） -->
-        <el-tab-pane
-          v-if="visibleTabs.includes('attendance-records')"
-          label="考勤记录"
-          name="attendance-records"
-        >
-          <template v-if="arecCanRead">
-            <PureTableBar
-              title="考勤记录（仅已生效）"
-              :columns="arecColumns"
-              @refresh="arecOnSearch"
-            >
-              <template v-slot="{ size, dynamicColumns }">
-                <pure-table
-                  row-key="id"
-                  adaptive
-                  :adaptiveConfig="{ offsetBottom: 108 }"
-                  align-whole="center"
-                  table-layout="auto"
-                  :loading="arecLoading"
-                  :size="size"
-                  :data="arecDataList"
-                  :columns="dynamicColumns"
-                  :pagination="arecPagination"
-                  :paginationSmall="size === 'small' ? true : false"
-                  :header-cell-style="{
-                    background: 'var(--el-fill-color-light)',
-                    color: 'var(--el-text-color-primary)'
-                  }"
-                  @page-size-change="arecHandleSizeChange"
-                  @page-current-change="arecHandleCurrentChange"
-                />
-              </template>
-            </PureTableBar>
-          </template>
-          <SrvfPermEmpty
-            v-else
-            action="查看考勤记录"
-            code="attendance.read.sheet"
-          />
-        </el-tab-pane>
-
-        <!-- Tab：贡献值与参与汇总 -->
-        <el-tab-pane
-          v-if="visibleTabs.includes('contribution')"
-          label="贡献值"
-          name="contribution"
-        >
-          <template v-if="contribCanRead">
-            <el-card v-loading="contribLoading" shadow="never">
-              <template #header>参与汇总</template>
-              <p class="contribution-scope">
-                这里显示该队员截至目前的累计数据，不限活动或日期。贡献值按已生效的计分记录和适用规则统计。
-              </p>
-              <p v-if="contribEmpty" role="status">暂无已生效的参与记录</p>
-              <div
-                v-else-if="contribPoints !== null || contribParticipation"
-                class="participation-summary"
-              >
-                <el-statistic
-                  v-if="contribPoints !== null"
-                  title="累计贡献值"
-                  :value="Number(contribPoints)"
-                  :precision="2"
-                  suffix="分"
-                />
-                <template v-if="contribParticipation">
-                  <el-statistic
-                    title="服务时长（小时）"
-                    :value="Number(contribParticipation.totalServiceHours)"
-                    :precision="2"
-                  />
-                  <el-statistic
-                    title="参与活动数"
-                    :value="contribParticipation.activityCount"
-                  />
-                  <el-statistic
-                    title="参与记录数"
-                    :value="contribParticipation.recordCount"
-                  />
-                </template>
-              </div>
-              <div
-                v-if="!contribLoading && contribPartialRead"
-                class="contribution-hint"
-                role="alert"
-              >
-                {{
-                  contribPoints !== null
-                    ? "暂时读不到服务时长和参与记录。"
-                    : "暂时读不到参与汇总。"
-                }}
-                <el-button link type="primary" @click="contribOnSearch">
-                  重试
-                </el-button>
-              </div>
-            </el-card>
-          </template>
-          <SrvfPermEmpty
-            v-else
-            action="查看贡献值"
-            code="attendance.read.sheet"
-          />
-        </el-tab-pane>
-
-        <!-- Tab：账号（队员账号闭环；字段随头部详情一并到手，开号/绑定归 ops-admin，启停复用用户管理码） -->
-        <el-tab-pane
-          v-if="visibleTabs.includes('account')"
-          label="账号"
-          name="account"
-        >
-          <el-card v-loading="detailLoading" shadow="never">
-            <template v-if="detail">
-              <el-descriptions :column="1" border>
-                <el-descriptions-item label="账号状态">
-                  <el-tag v-if="!detail.hasAccount" type="info">未开通</el-tag>
-                  <el-tag
-                    v-else
-                    :type="
-                      detail.accountStatus === 'ACTIVE' ? 'success' : 'danger'
-                    "
-                  >
-                    {{
-                      detail.accountStatus === "ACTIVE"
-                        ? "已开通 · 正常"
-                        : "已开通 · 已停用"
-                    }}
-                  </el-tag>
-                  <span v-if="detail.userId" class="account-id-caption">
-                    <el-button link type="primary" @click="copyAccountId">
-                      复制账号标识
-                    </el-button>
-                  </span>
-                </el-descriptions-item>
-                <el-descriptions-item
-                  v-if="detail.hasAccount && linkedAccountLastLoginAt"
-                  label="最近登录"
+                </div>
+                <div
+                  v-if="!contribLoading && contribPartialRead"
+                  class="contribution-hint"
+                  role="alert"
                 >
                   {{
-                    dayjs(linkedAccountLastLoginAt).format("YYYY-MM-DD HH:mm")
+                    contribPoints !== null
+                      ? "暂时读不到服务时长和参与记录。"
+                      : "暂时读不到参与汇总。"
                   }}
-                </el-descriptions-item>
-              </el-descriptions>
-              <div class="account-actions">
-                <template v-if="!detail.hasAccount">
-                  <el-button
-                    v-if="canGrantAccount && detail.status === 'ACTIVE'"
-                    type="primary"
-                    @click="handleGrantAccount"
-                  >
-                    开通账号
+                  <el-button link type="primary" @click="contribOnSearch">
+                    重试
                   </el-button>
-                  <el-button
-                    v-if="canBindAccount"
-                    @click="openBindAccountDialog"
-                  >
-                    绑定既有账号
-                  </el-button>
-                </template>
-                <template v-else>
-                  <el-button
-                    v-if="canViewAccountAuthz"
-                    type="primary"
-                    plain
-                    @click="goAccountAuthz"
-                  >
-                    查看授权
-                  </el-button>
-                  <el-dropdown
-                    v-if="canChangeLinkedAccount"
-                    trigger="click"
-                    @command="handleAccountCommand"
-                  >
-                    <el-button>账号操作</el-button>
-                    <template #dropdown>
-                      <el-dropdown-menu>
-                        <el-dropdown-item
-                          v-if="canUpdateAccountStatus"
-                          command="toggle"
-                        >
-                          {{
-                            detail.accountStatus === "ACTIVE"
-                              ? "停用账号"
-                              : "启用账号"
-                          }}
-                        </el-dropdown-item>
-                        <el-dropdown-item
-                          v-if="canGrantAccount && detail.status === 'ACTIVE'"
-                          command="reopen"
-                        >
-                          作废并重新开通
-                        </el-dropdown-item>
-                        <el-dropdown-item
-                          v-if="canBindAccount"
-                          command="unbind"
-                        >
-                          解绑账号
-                        </el-dropdown-item>
-                      </el-dropdown-menu>
-                    </template>
-                  </el-dropdown>
-                </template>
-              </div>
-              <p v-if="!canManageAccountInCurrentState" class="account-hint">
-                如需办理账号变更，请联系账号管理员。
-              </p>
+                </div>
+              </el-card>
             </template>
-            <el-empty
-              v-else-if="!detailLoading"
-              description="未找到该队员或无权查看"
+            <SrvfPermEmpty
+              v-else
+              action="查看贡献值"
+              code="attendance.read.sheet"
             />
-          </el-card>
+          </section>
+          <section
+            v-if="showsSection('registrations-history')"
+            id="member-section-registrations-history"
+            class="member-section"
+            tabindex="-1"
+          >
+            <h2 class="member-section__heading">活动履历</h2>
+            <template v-if="regCanRead">
+              <PureTableBar
+                title="活动履历"
+                :columns="regColumns"
+                @refresh="regOnSearch"
+              >
+                <template #buttons>
+                  <el-select
+                    v-model="regStatusFilter"
+                    class="w-40!"
+                    placeholder="按状态过滤"
+                    @change="regOnFilterChange"
+                  >
+                    <el-option
+                      v-for="opt in regStatusOptions"
+                      :key="opt.value"
+                      :label="opt.label"
+                      :value="opt.value"
+                    />
+                  </el-select>
+                </template>
+                <template v-slot="{ size, dynamicColumns }">
+                  <pure-table
+                    row-key="id"
+                    adaptive
+                    :adaptiveConfig="{ offsetBottom: 108 }"
+                    align-whole="left"
+                    table-layout="auto"
+                    :loading="regLoading"
+                    :size="size"
+                    :data="regDataList"
+                    :columns="dynamicColumns"
+                    :pagination="
+                      regPagination.total ? regPagination : undefined
+                    "
+                    :paginationSmall="size === 'small' ? true : false"
+                    :header-cell-style="{
+                      background: 'var(--el-fill-color-light)',
+                      color: 'var(--el-text-color-primary)'
+                    }"
+                    @page-size-change="regHandleSizeChange"
+                    @page-current-change="regHandleCurrentChange"
+                  >
+                    <template #statusCode="{ row }">
+                      <el-tag :type="regStatusMeta(row.statusCode).type">
+                        {{ regStatusMeta(row.statusCode).text }}
+                      </el-tag>
+                    </template>
+                  </pure-table>
+                </template>
+              </PureTableBar>
+            </template>
+            <SrvfPermEmpty
+              v-else
+              action="查看活动履历"
+              code="activity-registration.read.record"
+            />
+          </section>
+          <section
+            v-if="showsSection('attendance-records')"
+            id="member-section-attendance-records"
+            class="member-section"
+            tabindex="-1"
+          >
+            <h2 class="member-section__heading">考勤记录</h2>
+            <template v-if="arecCanRead">
+              <PureTableBar
+                title="考勤记录（仅已生效）"
+                :columns="arecColumns"
+                @refresh="arecOnSearch"
+              >
+                <template v-slot="{ size, dynamicColumns }">
+                  <pure-table
+                    row-key="id"
+                    adaptive
+                    :adaptiveConfig="{ offsetBottom: 108 }"
+                    align-whole="left"
+                    table-layout="auto"
+                    :loading="arecLoading"
+                    :size="size"
+                    :data="arecDataList"
+                    :columns="dynamicColumns"
+                    :pagination="
+                      arecPagination.total ? arecPagination : undefined
+                    "
+                    :paginationSmall="size === 'small' ? true : false"
+                    :header-cell-style="{
+                      background: 'var(--el-fill-color-light)',
+                      color: 'var(--el-text-color-primary)'
+                    }"
+                    @page-size-change="arecHandleSizeChange"
+                    @page-current-change="arecHandleCurrentChange"
+                  />
+                </template>
+              </PureTableBar>
+            </template>
+            <SrvfPermEmpty
+              v-else
+              action="查看考勤记录"
+              code="attendance.read.sheet"
+            />
+          </section>
+        </el-tab-pane>
+        <el-tab-pane v-if="showsTab('account')" label="账号" name="account">
+          <section
+            v-if="showsSection('account')"
+            id="member-section-account"
+            class="member-section"
+            tabindex="-1"
+          >
+            <el-card v-loading="detailLoading" shadow="never">
+              <template v-if="detail">
+                <el-descriptions :column="1" border>
+                  <el-descriptions-item label="账号状态">
+                    <el-tag v-if="!detail.hasAccount" type="info"
+                      >未开通</el-tag
+                    >
+                    <el-tag
+                      v-else
+                      :type="
+                        detail.accountStatus === 'ACTIVE' ? 'success' : 'danger'
+                      "
+                    >
+                      {{
+                        detail.accountStatus === "ACTIVE"
+                          ? "已开通 · 正常"
+                          : "已开通 · 已停用"
+                      }}
+                    </el-tag>
+                    <span v-if="detail.userId" class="account-id-caption">
+                      <el-button link type="primary" @click="copyAccountId">
+                        复制账号标识
+                      </el-button>
+                    </span>
+                  </el-descriptions-item>
+                  <el-descriptions-item
+                    v-if="detail.hasAccount && linkedAccountLastLoginAt"
+                    label="最近登录"
+                  >
+                    {{
+                      dayjs(linkedAccountLastLoginAt).format("YYYY-MM-DD HH:mm")
+                    }}
+                  </el-descriptions-item>
+                </el-descriptions>
+                <div class="account-actions">
+                  <template v-if="!detail.hasAccount">
+                    <el-button
+                      v-if="canGrantAccount && detail.status === 'ACTIVE'"
+                      type="primary"
+                      @click="handleGrantAccount"
+                    >
+                      开通账号
+                    </el-button>
+                    <el-button
+                      v-if="canBindAccount"
+                      @click="openBindAccountDialog"
+                    >
+                      绑定既有账号
+                    </el-button>
+                  </template>
+                  <template v-else>
+                    <el-button
+                      v-if="canViewAccountAuthz"
+                      type="primary"
+                      plain
+                      @click="goAccountAuthz"
+                    >
+                      查看授权
+                    </el-button>
+                    <el-dropdown
+                      v-if="canChangeLinkedAccount"
+                      trigger="click"
+                      @command="handleAccountCommand"
+                    >
+                      <el-button>账号操作</el-button>
+                      <template #dropdown>
+                        <el-dropdown-menu>
+                          <el-dropdown-item
+                            v-if="canUpdateAccountStatus"
+                            command="toggle"
+                          >
+                            {{
+                              detail.accountStatus === "ACTIVE"
+                                ? "停用账号"
+                                : "启用账号"
+                            }}
+                          </el-dropdown-item>
+                          <el-dropdown-item
+                            v-if="canGrantAccount && detail.status === 'ACTIVE'"
+                            command="reopen"
+                          >
+                            作废并重新开通
+                          </el-dropdown-item>
+                          <el-dropdown-item
+                            v-if="canBindAccount"
+                            command="unbind"
+                          >
+                            解绑账号
+                          </el-dropdown-item>
+                        </el-dropdown-menu>
+                      </template>
+                    </el-dropdown>
+                  </template>
+                </div>
+                <p v-if="!canManageAccountInCurrentState" class="account-hint">
+                  如需办理账号变更，请联系账号管理员。
+                </p>
+              </template>
+              <el-empty
+                v-else-if="!detailLoading"
+                description="未找到该队员或无权查看"
+              />
+            </el-card>
+          </section>
         </el-tab-pane>
       </el-tabs>
     </SrvfDetailShell>
@@ -1882,11 +1939,6 @@ onMounted(() => {
   margin-bottom: 12px;
   border: 1px solid var(--el-border-color-light);
   border-radius: var(--el-border-radius-base);
-}
-
-.qual-check summary {
-  color: var(--el-color-primary);
-  cursor: pointer;
 }
 
 .qual-check-row {
@@ -1935,26 +1987,51 @@ onMounted(() => {
   color: var(--el-text-color-secondary);
 }
 
-.profile-pane__actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 16px;
+.member-number {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
 }
 
-.cockpit-groups {
+.member-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 12px 20px;
+  padding: 12px 0;
+  margin: 0;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.member-overview dt {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+
+.member-overview dd {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding-block: 10px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
-
-  .el-button + .el-button {
-    margin-left: 0;
-  }
+  gap: 0 8px;
+  align-items: center;
+  margin: 4px 0 0;
 }
 
-.cockpit-tabs--single :deep(.el-tabs__header) {
-  display: none;
+.member-section {
+  padding-block: 12px;
+  scroll-margin-top: 72px;
+}
+
+.member-section:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: -2px;
+}
+
+.member-section + .member-section {
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.member-section__heading {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .account-actions {
