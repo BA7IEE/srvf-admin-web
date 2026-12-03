@@ -5,7 +5,7 @@ import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
-import { fetchAllPages } from "@/srvf-kit";
+import { fetchAllPages, useSrvfList } from "@/srvf-kit";
 import {
   getActivityCheckIns,
   getAttendanceSheetDraft,
@@ -64,9 +64,22 @@ export function useActivityCheckIns(externalActivityId: string) {
   const canUseDraft = computed(() => canSubmit && !isCancelled.value);
 
   /* ----------------------------- 上半：打卡证据 ----------------------------- */
-  const loading = ref(false);
-  const dataList = ref<ActivityCheckInItem[]>([]);
-  const pagination = ref({ total: 0, pageSize: 10, currentPage: 1 });
+  const {
+    dataList,
+    loading,
+    loadFailed,
+    pagination,
+    onSearch,
+    retryFailedLoad,
+    handleSizeChange,
+    handleCurrentChange
+  } = useSrvfList<ActivityCheckInItem>({
+    fetch: params => getActivityCheckIns(activityId.value, params),
+    buildParams: () => ({}),
+    canRead: canRead && !!activityId.value,
+    clearRowsOnLoad: true,
+    errorMessage: "加载打卡记录失败"
+  });
 
   const columns: TableColumnList = [
     {
@@ -110,38 +123,6 @@ export function useActivityCheckIns(externalActivityId: string) {
 
   function rowFlags(row: ActivityCheckInItem) {
     return describeCheckInFlags(row);
-  }
-
-  async function onSearch() {
-    if (!canRead || !activityId.value) {
-      dataList.value = [];
-      return;
-    }
-    loading.value = true;
-    try {
-      const { code, data } = await getActivityCheckIns(activityId.value, {
-        page: pagination.value.currentPage,
-        pageSize: pagination.value.pageSize
-      });
-      if (code === 0) {
-        dataList.value = data.items;
-        pagination.value.total = data.total;
-      }
-    } catch (error: any) {
-      message(bizErrorMessage(error, "加载打卡记录失败"), { type: "error" });
-    } finally {
-      loading.value = false;
-    }
-  }
-
-  function handleSizeChange(val: number) {
-    pagination.value.pageSize = val;
-    pagination.value.currentPage = 1;
-    onSearch();
-  }
-  function handleCurrentChange(val: number) {
-    pagination.value.currentPage = val;
-    onSearch();
   }
 
   /* ----------------------------- 下半：考勤草稿 ----------------------------- */
@@ -321,6 +302,8 @@ export function useActivityCheckIns(externalActivityId: string) {
     setActivityStatus,
     // 证据表
     loading,
+    loadFailed,
+    retryFailedLoad,
     columns,
     dataList,
     pagination,

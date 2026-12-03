@@ -2,6 +2,7 @@ import dayjs from "dayjs";
 import { ref, computed } from "vue";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
+import { useSrvfList } from "@/srvf-kit";
 import { bizErrorMessage } from "@/api/srvf-error";
 import {
   getActivityFeedbackSummary,
@@ -22,11 +23,25 @@ export function useActivityFeedbacks(externalActivityId: string) {
   const canRead = hasPerms("attendance.read.sheet");
 
   const activityId = ref<string>(externalActivityId);
-  const loading = ref(false);
   const summaryLoading = ref(false);
+  const summaryFailed = ref(false);
   const summary = ref<ActivityFeedbackSummary | null>(null);
-  const dataList = ref<ActivityFeedbackItem[]>([]);
-  const pagination = ref({ total: 0, pageSize: 10, currentPage: 1 });
+  const {
+    dataList,
+    loading,
+    loadFailed,
+    pagination,
+    onSearch,
+    retryFailedLoad,
+    handleSizeChange,
+    handleCurrentChange
+  } = useSrvfList<ActivityFeedbackItem>({
+    fetch: params => getActivityFeedbacks(activityId.value, params),
+    buildParams: () => ({}),
+    canRead: canRead && !!activityId.value,
+    clearRowsOnLoad: true,
+    errorMessage: "加载评价列表失败"
+  });
 
   /**
    * 五星分布条的渲染数据：倒序（5 星在上，符合看评价的习惯），
@@ -73,37 +88,19 @@ export function useActivityFeedbacks(externalActivityId: string) {
   ];
 
   async function fetchSummary() {
-    if (!canRead || !activityId.value) return;
+    if (!canRead || !activityId.value || summaryLoading.value) return;
     summaryLoading.value = true;
+    summaryFailed.value = false;
+    summary.value = null;
     try {
       const { code, data } = await getActivityFeedbackSummary(activityId.value);
-      if (code === 0) summary.value = data;
+      if (code === 0 && data) summary.value = data;
+      else summaryFailed.value = true;
     } catch (error: any) {
+      summaryFailed.value = true;
       message(bizErrorMessage(error, "加载评价汇总失败"), { type: "error" });
     } finally {
       summaryLoading.value = false;
-    }
-  }
-
-  async function onSearch() {
-    if (!canRead || !activityId.value) {
-      dataList.value = [];
-      return;
-    }
-    loading.value = true;
-    try {
-      const { code, data } = await getActivityFeedbacks(activityId.value, {
-        page: pagination.value.currentPage,
-        pageSize: pagination.value.pageSize
-      });
-      if (code === 0) {
-        dataList.value = data.items;
-        pagination.value.total = data.total;
-      }
-    } catch (error: any) {
-      message(bizErrorMessage(error, "加载评价列表失败"), { type: "error" });
-    } finally {
-      loading.value = false;
     }
   }
 
@@ -112,20 +109,14 @@ export function useActivityFeedbacks(externalActivityId: string) {
     await Promise.allSettled([fetchSummary(), onSearch()]);
   }
 
-  function handleSizeChange(val: number) {
-    pagination.value.pageSize = val;
-    pagination.value.currentPage = 1;
-    onSearch();
-  }
-  function handleCurrentChange(val: number) {
-    pagination.value.currentPage = val;
-    onSearch();
-  }
-
   return {
     canRead,
     loading,
+    loadFailed,
+    retryFailedLoad,
     summaryLoading,
+    summaryFailed,
+    fetchSummary,
     summary,
     ratingBars,
     feedbackRatePercent,
