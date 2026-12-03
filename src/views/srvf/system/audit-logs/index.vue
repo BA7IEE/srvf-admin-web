@@ -102,7 +102,9 @@ const {
     </template>
     <template #event="{ row }">
       <div>{{ eventLabel(row.event) }}</div>
-      <code class="event-code">{{ row.event }}</code>
+      <code v-if="!auditEvents.has(row.event)" class="event-code">
+        {{ row.event }}
+      </code>
     </template>
     <template #success="{ row }">
       <el-tag :type="row.success ? 'success' : 'danger'">

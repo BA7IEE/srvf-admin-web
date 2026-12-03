@@ -58,6 +58,20 @@ export function eventLabel(code: string) {
   return auditEvents.get(code) ?? "未识别事件";
 }
 
+export function auditResourceLabel(code: string) {
+  return auditResources.get(code) ?? code;
+}
+
+const auditActorRoles = new Map([
+  ["SUPER_ADMIN", "超级管理员"],
+  ["ADMIN", "管理员"],
+  ["USER", "普通用户"]
+]);
+
+export function auditActorLabel(role: string | null) {
+  return role ? (auditActorRoles.get(role) ?? "未识别角色") : "—";
+}
+
 const siteTime = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Shanghai",
   dateStyle: "short",

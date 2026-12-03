@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { ref, onMounted } from "vue";
-import { eventLabel, formatAuditTime } from "./utils/business";
+import {
+  auditActorLabel,
+  auditResourceLabel,
+  eventLabel,
+  formatAuditTime
+} from "./utils/business";
 import {
   getAuditLogDetail,
   auditLogErrorMessage,
@@ -52,11 +57,22 @@ onMounted(load);
         <el-descriptions-item label="事件">
           {{ eventLabel(detail.event) }} · <code>{{ detail.event }}</code>
         </el-descriptions-item>
-        <el-descriptions-item label="资源">
-          {{ detail.resourceType }} / {{ detail.resourceId ?? "—" }}
+        <el-descriptions-item label="资源类型">
+          {{ auditResourceLabel(detail.resourceType) }}
+          <code
+            v-if="
+              auditResourceLabel(detail.resourceType) !== detail.resourceType
+            "
+          >
+            {{ detail.resourceType }}
+          </code>
         </el-descriptions-item>
-        <el-descriptions-item label="操作者角色快照">
-          {{ detail.actorRoleSnap ?? "—" }}
+        <el-descriptions-item label="资源 ID">
+          {{ detail.resourceId ?? "—" }}
+        </el-descriptions-item>
+        <el-descriptions-item label="操作时角色">
+          {{ auditActorLabel(detail.actorRoleSnap) }}
+          <code v-if="detail.actorRoleSnap">{{ detail.actorRoleSnap }}</code>
         </el-descriptions-item>
         <el-descriptions-item label="结果">
           <el-tag :type="detail.success ? 'success' : 'danger'">
