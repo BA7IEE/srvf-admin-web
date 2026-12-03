@@ -16,6 +16,7 @@ const {
   canRead,
   canCreate,
   canUpdate,
+  canEdit,
   canDelete,
   canPublish,
   loading,
@@ -27,6 +28,7 @@ const {
   pagination,
   onSearch,
   onFilterChange,
+  clearFilters,
   openDialog,
   runStateAction,
   handleDelete,
@@ -49,36 +51,54 @@ onMounted(() => {
     :loading="loading"
     :data-list="dataList"
     :pagination="pagination"
+    flow-on-narrow
     empty-action="查看内容"
     empty-code="content.read.record"
     @refresh="onSearch"
     @page-size-change="handleSizeChange"
     @page-current-change="handleCurrentChange"
   >
-    <template #buttons>
-      <el-select
-        v-model="statusFilter"
-        class="w-32!"
-        placeholder="状态"
-        @change="onFilterChange"
+    <template #banner>
+      <el-form
+        inline
+        class="content-filters"
+        aria-label="内容筛选"
+        @submit.prevent="onFilterChange"
       >
-        <el-option
-          v-for="opt in statusOptions"
-          :key="opt.value"
-          :label="opt.label"
-          :value="opt.value"
-        />
-      </el-select>
-      <el-input
-        v-model="keyword"
-        class="w-52!"
-        placeholder="标题/正文关键词"
-        clearable
-        :prefix-icon="useRenderIcon(Search)"
-        @keyup.enter="onFilterChange"
-        @clear="onFilterChange"
-      />
-      <el-button @click="onFilterChange">搜索</el-button>
+        <el-form-item label="状态" for="content-status">
+          <el-select
+            id="content-status"
+            v-model="statusFilter"
+            class="w-32!"
+            placeholder="全部状态"
+            @change="onFilterChange"
+          >
+            <el-option
+              v-for="opt in statusOptions"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="关键词" for="content-keyword">
+          <el-input
+            id="content-keyword"
+            v-model="keyword"
+            class="w-44!"
+            placeholder="标题/正文关键词"
+            clearable
+            :prefix-icon="useRenderIcon(Search)"
+            @clear="onFilterChange"
+          />
+        </el-form-item>
+        <el-form-item>
+          <el-button native-type="submit" type="primary">搜索</el-button>
+          <el-button @click="clearFilters">清除筛选</el-button>
+        </el-form-item>
+      </el-form>
+    </template>
+    <template #buttons>
       <el-button
         v-if="canCreate"
         type="primary"
@@ -87,6 +107,18 @@ onMounted(() => {
       >
         新建内容
       </el-button>
+    </template>
+    <template #title="{ row }">
+      <el-button
+        v-if="canEdit(row)"
+        link
+        type="primary"
+        class="content-title"
+        @click="openDialog('编辑', row)"
+      >
+        {{ row.title }}
+      </el-button>
+      <span v-else>{{ row.title }}</span>
     </template>
     <template #statusCode="{ row }">
       <SrvfStatusTag
@@ -97,7 +129,7 @@ onMounted(() => {
     </template>
     <template #operation="{ row, size }">
       <el-button
-        v-if="canUpdate && row.statusCode !== 'archived'"
+        v-if="canEdit(row)"
         class="reset-margin"
         link
         :size="size"
@@ -162,3 +194,29 @@ onMounted(() => {
     </template>
   </SrvfListPage>
 </template>
+
+<style scoped>
+.content-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+
+.content-filters :deep(.el-form-item) {
+  margin: 0;
+}
+
+.content-title {
+  max-width: 100%;
+  height: auto;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.content-title:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+</style>
