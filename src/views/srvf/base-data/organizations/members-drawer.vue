@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { bizErrorMessage } from "@/api/srvf-error";
 import dayjs from "dayjs";
-import { h, ref, reactive, onMounted } from "vue";
+import { computed, h, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import type { PaginationProps } from "@pureadmin/table";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { deviceDetection } from "@pureadmin/utils";
@@ -16,7 +15,8 @@ import {
   MEMBERSHIP_TYPE_LABEL,
   MEMBERSHIP_STATUS_LABEL,
   MEMBERSHIP_STATUS_TAG,
-  type MembershipItem
+  type MembershipItem,
+  type MembershipListQuery
 } from "@/api/srvf-membership";
 import { getOrgScopedMemberOptions } from "@/api/srvf-organization";
 import { SrvfStatusTag } from "@/srvf-kit";
@@ -40,70 +40,123 @@ const props = defineProps<{
 
 const router = useRouter();
 const canAdd = hasPerms("membership.set.record");
+// 组织会籍的读权限不等于队员档案的读权限。
+const canReadMember = computed(() => hasPerms("member.read.record"));
 const addFormRef = ref();
 const memberOptionsCache = ref<{ label: string; value: string }[]>([]);
 /** 抽屉是父页单实例、orgId 随行切换复用——缓存必须按 orgId 失效，不能只判空 */
 let memberOptionsCacheOrgId: string | null = null;
 
 const dataList = ref<MembershipItem[]>([]);
-const loading = ref(false);
+const readState = ref<"loading" | "ready" | "failed" | "forbidden">("loading");
+const readError = ref("");
 /** 默认只看在册（关 = 含 ENDED/SUSPENDED 历史） */
 const activeOnly = ref(true);
 /** 是否含全部后代组织（默认仅本节点直属） */
 const includeDescendants = ref(false);
 const keyword = ref("");
-const pagination = reactive<PaginationProps>({
+const appliedKeyword = ref("");
+const pagination = reactive({
   total: 0,
   pageSize: 10,
-  currentPage: 1,
-  background: true
+  currentPage: 1
 });
+
+type MemberRead = {
+  orgId: string;
+  params: MembershipListQuery;
+  key: string;
+};
+let currentRead: MemberRead | undefined;
+let disposed = false;
 
 function typeLabel(code: string) {
   return MEMBERSHIP_TYPE_LABEL[code] ?? code;
 }
 
-async function onSearch() {
-  if (!props.orgId) return;
-  loading.value = true;
+async function loadMembers(request: MemberRead) {
+  currentRead = request;
+  dataList.value = [];
+  readState.value = "loading";
+  readError.value = "";
   try {
-    const { code, data } = await getOrganizationMemberships(props.orgId, {
-      page: pagination.currentPage,
-      pageSize: pagination.pageSize,
-      expand: "member",
-      ...(activeOnly.value ? { status: "ACTIVE" } : {}),
-      ...(includeDescendants.value ? { includeDescendants: true } : {}),
-      ...(keyword.value.trim() ? { q: keyword.value.trim() } : {})
-    });
-    if (code === 0) {
-      dataList.value = data.items;
-      pagination.total = data.total;
-      pagination.pageSize = data.pageSize;
-      pagination.currentPage = data.page;
+    const { code, data } = await getOrganizationMemberships(
+      request.orgId,
+      request.params
+    );
+    if (currentRead !== request) return;
+    if (code !== 0) {
+      readState.value = code === 30100 ? "forbidden" : "failed";
+      readError.value = "加载组织成员失败";
+      return;
     }
-  } catch (error: any) {
-    message(bizErrorMessage(error, "加载组织成员失败"), {
-      type: "error"
-    });
-  } finally {
-    loading.value = false;
+    dataList.value = data.items;
+    pagination.total = data.total;
+    pagination.pageSize = data.pageSize;
+    pagination.currentPage = data.page;
+    readState.value = "ready";
+  } catch (error: unknown) {
+    if (currentRead !== request) return;
+    const response = (
+      error as {
+        response?: { status?: number; data?: { code?: number } };
+      } | null
+    )?.response;
+    const forbidden =
+      response?.status === 403 || response?.data?.code === 30100;
+    readState.value = forbidden ? "forbidden" : "failed";
+    readError.value = bizErrorMessage(error, "加载组织成员失败");
   }
+}
+
+function onSearch(refresh = false) {
+  if (disposed || !props.orgId || readState.value === "forbidden") return;
+  const params: MembershipListQuery = {
+    page: pagination.currentPage,
+    pageSize: pagination.pageSize,
+    expand: "member",
+    ...(activeOnly.value ? { status: "ACTIVE" } : {}),
+    ...(includeDescendants.value ? { includeDescendants: true } : {}),
+    ...(appliedKeyword.value ? { q: appliedKeyword.value } : {})
+  };
+  const key = JSON.stringify(params);
+  if (!refresh && currentRead?.orgId === props.orgId && currentRead.key === key)
+    return;
+  void loadMembers({ orgId: props.orgId, params, key });
+}
+
+function retryRead() {
+  if (readState.value === "failed" && currentRead) {
+    // 保留失败时的页码和已提交条件，不读取后来改动的输入框。
+    void loadMembers({ ...currentRead });
+  }
+}
+
+function submitKeyword() {
+  const value = keyword.value.trim();
+  if (value === appliedKeyword.value) return;
+  appliedKeyword.value = value;
+  onFilterChange();
+}
+
+function clearKeyword() {
+  keyword.value = "";
+  submitKeyword();
 }
 
 function onFilterChange() {
   pagination.currentPage = 1;
   onSearch();
 }
-function handleSizeChange(val: number) {
-  pagination.pageSize = val;
-  onSearch();
-}
-function handleCurrentChange(val: number) {
-  pagination.currentPage = val;
+
+function changePage(page: number, pageSize: number) {
+  pagination.currentPage = page;
+  pagination.pageSize = pageSize;
   onSearch();
 }
 
 function goMember(row: MembershipItem) {
+  if (!canReadMember.value || !dataList.value.includes(row)) return;
   router.push(`/srvf/members-domain/members/${row.memberId}`);
 }
 
@@ -157,7 +210,7 @@ async function openAddMemberDialog() {
           });
           message("添加成功", { type: "success" });
           done();
-          onSearch();
+          onSearch(true);
         } catch (error: any) {
           message(membershipBizErrorMessage(error, "添加失败"), {
             type: "error"
@@ -169,8 +222,28 @@ async function openAddMemberDialog() {
   });
 }
 
-/** 挂载即加载（函数式抽屉每次打开都是全新实例，pagination 天然复位） */
-onMounted(onSearch);
+watch(
+  () => props.orgId,
+  () => {
+    currentRead = undefined;
+    dataList.value = [];
+    readState.value = "loading";
+    keyword.value = "";
+    appliedKeyword.value = "";
+    activeOnly.value = true;
+    includeDescendants.value = false;
+    pagination.total = 0;
+    pagination.currentPage = 1;
+    pagination.pageSize = 10;
+    onSearch();
+  },
+  { immediate: true, flush: "sync" }
+);
+
+onBeforeUnmount(() => {
+  disposed = true;
+  currentRead = undefined;
+});
 </script>
 
 <template>
@@ -181,15 +254,34 @@ onMounted(onSearch);
     <el-input
       v-model="keyword"
       class="w-48!"
-      placeholder="搜队员（回车）"
+      placeholder="搜队员"
       clearable
-      @keyup.enter="onFilterChange"
-      @clear="onFilterChange"
+      :disabled="readState === 'forbidden'"
+      @keyup.enter="submitKeyword"
+      @clear="clearKeyword"
     />
-    <el-checkbox v-model="activeOnly" @change="onFilterChange">
+    <el-button
+      type="primary"
+      :disabled="readState === 'forbidden'"
+      @click="submitKeyword"
+    >
+      查询
+    </el-button>
+    <el-button :disabled="readState === 'forbidden'" @click="clearKeyword">
+      清除
+    </el-button>
+    <el-checkbox
+      v-model="activeOnly"
+      :disabled="readState === 'forbidden'"
+      @change="onFilterChange"
+    >
       仅在册
     </el-checkbox>
-    <el-checkbox v-model="includeDescendants" @change="onFilterChange">
+    <el-checkbox
+      v-model="includeDescendants"
+      :disabled="readState === 'forbidden'"
+      @change="onFilterChange"
+    >
       含下级组织
     </el-checkbox>
   </div>
@@ -197,7 +289,7 @@ onMounted(onSearch);
     row-key="id"
     align-whole="center"
     table-layout="auto"
-    :loading="loading"
+    :loading="readState === 'loading'"
     :data="dataList"
     :columns="[
       {
@@ -232,14 +324,21 @@ onMounted(onSearch);
       },
       { label: '操作', fixed: 'right', width: 110, slot: 'operation' }
     ]"
-    :pagination="pagination"
     :header-cell-style="{
       background: 'var(--el-fill-color-light)',
       color: 'var(--el-text-color-primary)'
     }"
-    @page-size-change="handleSizeChange"
-    @page-current-change="handleCurrentChange"
   >
+    <template #empty>
+      <div v-if="readState === 'failed'" class="drawer-read-error">
+        <span role="alert">{{ readError }}</span>
+        <el-button @click="retryRead">重试</el-button>
+      </div>
+      <span v-else-if="readState === 'forbidden'" role="alert">
+        无权查看组织成员
+      </span>
+      <span v-else-if="readState === 'ready'">暂无组织成员</span>
+    </template>
     <template #membershipType="{ row }">
       <el-tag :type="row.membershipType === 'PRIMARY' ? 'primary' : 'info'">
         {{ typeLabel(row.membershipType) }}
@@ -253,9 +352,24 @@ onMounted(onSearch);
       />
     </template>
     <template #operation="{ row }">
-      <el-button link @click="goMember(row)"> 队员档案 </el-button>
+      <el-button v-if="canReadMember" link @click="goMember(row)">
+        队员档案
+      </el-button>
     </template>
   </pure-table>
+  <el-pagination
+    v-if="readState === 'ready'"
+    class="drawer-pagination"
+    background
+    layout="total, sizes, prev, pager, next, jumper"
+    :page-sizes="[5, 10, 15, 20]"
+    :total="pagination.total"
+    :current-page="pagination.currentPage"
+    :page-size="pagination.pageSize"
+    @update:current-page="pagination.currentPage = $event"
+    @update:page-size="pagination.pageSize = $event"
+    @change="changePage"
+  />
 </template>
 
 <style scoped lang="scss">
@@ -265,5 +379,18 @@ onMounted(onSearch);
   gap: 8px 12px;
   align-items: center;
   margin-bottom: 12px;
+}
+
+.drawer-read-error {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+}
+
+.drawer-pagination {
+  flex-wrap: wrap;
+  margin: 16px 0;
 }
 </style>
