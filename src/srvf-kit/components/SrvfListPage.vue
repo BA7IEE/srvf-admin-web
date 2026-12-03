@@ -31,8 +31,10 @@ withDefaults(
     flowOnNarrow?: boolean;
     /** 空结果时按内容显示，分页器只在有记录时出现。 */
     compactEmpty?: boolean;
+    /** 已迁入统一列表规范的页面用左对齐，列定义仍可单独指定。 */
+    contentAlign?: "center" | "left";
   }>(),
-  { rowKey: "id", emptyCode: "", intro: "" }
+  { rowKey: "id", emptyCode: "", intro: "", contentAlign: "center" }
 );
 
 defineEmits<{
@@ -73,7 +75,7 @@ const columnSlotNames = computed(() =>
           adaptive
           :class="{ 'compact-empty': compactEmpty && !dataList.length }"
           :adaptiveConfig="{ offsetBottom: 108 }"
-          align-whole="center"
+          :align-whole="contentAlign"
           table-layout="auto"
           :loading="loading"
           :size="size"
@@ -106,6 +108,25 @@ const columnSlotNames = computed(() =>
 <style scoped lang="scss">
 .main {
   margin: 24px 24px 0 !important;
+}
+
+:deep(.srvf-list-link) {
+  font-weight: 400;
+  color: var(--srvf-navy);
+
+  &:hover {
+    color: var(--srvf-navy-mid);
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 2px solid currentcolor;
+    outline-offset: 2px;
+  }
+}
+
+.dark .main :deep(.srvf-list-link) {
+  color: var(--srvf-navy-tint);
 }
 
 :deep(.el-table.compact-empty) {

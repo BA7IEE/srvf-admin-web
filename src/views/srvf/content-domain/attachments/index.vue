@@ -64,12 +64,14 @@ onMounted(() => {
       :data-list="dataList"
       :pagination="pagination"
       flow-on-narrow
+      compact-empty
+      content-align="left"
       empty-action="查看附件库"
       @refresh="onSearch"
       @page-size-change="handleSizeChange"
       @page-current-change="handleCurrentChange"
     >
-      <template #banner>
+      <template #filters>
         <AttachmentFilters
           :model-value="filters"
           :type-configs="typeConfigs"
