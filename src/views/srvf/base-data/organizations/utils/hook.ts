@@ -59,11 +59,13 @@ export function useOrganizations() {
   const loading = ref(false);
   /** 读权限（后端真实 RBAC 码）；无权限不请求、不渲染表格 */
   const canRead = hasPerms("org.read.node");
-  // 表格与对话框共享本页的读取结果。通用字典缓存不区分失败和空列表。
+  // 表格和对话框共用请求，但关闭弹窗只使弹窗的结果失效。
   const nodeTypeState = ref<NodeTypeState>("loading");
   const nodeTypeOptions = ref<Array<{ label: string; value: string }>>([]);
+  const tableNodeTypeOptions = ref<typeof nodeTypeOptions.value>([]);
   let typeId: string | undefined;
-  let pendingNodeTypes: Promise<void> | undefined;
+  let pendingNodeTypes: Promise<NodeTypeState> | undefined;
+  let nodeTypesForbidden = false;
   let nodeTypeGeneration = 0;
   let needsNodeTypes = true;
 
@@ -81,55 +83,48 @@ export function useOrganizations() {
     // 关闭后重开也不并发读取；旧结果不会写入新对话框。
     if (pendingNodeTypes) await pendingNodeTypes;
     if (!isCurrent()) return;
+    if (nodeTypesForbidden) {
+      nodeTypeState.value = "forbidden";
+      return;
+    }
 
-    async function read() {
+    async function read(): Promise<NodeTypeState> {
       try {
         if (!typeId) {
           const { code, data } = await getDictTypes({
             status: "ACTIVE",
             pageSize: 100
           });
-          if (!isCurrent()) return;
-          if (code !== 0) {
-            nodeTypeState.value = nodeTypeFailure(undefined, code);
-            return;
-          }
+          if (code !== 0) return nodeTypeFailure(undefined, code);
           typeId = data.items.find(item => item.code === "node_type")?.id;
-          if (!typeId) {
-            nodeTypeState.value = "empty";
-            return;
-          }
+          if (!typeId) return "empty";
         }
         const { code, data } = await getDictItems({
           typeId,
           status: "ACTIVE",
           pageSize: 100
         });
-        if (!isCurrent()) return;
-        if (code !== 0) {
-          nodeTypeState.value = nodeTypeFailure(undefined, code);
-          return;
-        }
-        nodeTypeOptions.value = data.items
+        if (code !== 0) return nodeTypeFailure(undefined, code);
+        tableNodeTypeOptions.value = data.items
           .filter(item => item.status === "ACTIVE")
           .map(item => ({ label: item.label, value: item.code }));
-        nodeTypeState.value = nodeTypeOptions.value.length ? "ready" : "empty";
+        return tableNodeTypeOptions.value.length ? "ready" : "empty";
       } catch (error) {
-        if (!isCurrent()) return;
         const response = (
           error as { response?: { status?: number; data?: { code?: number } } }
         )?.response;
-        nodeTypeState.value = nodeTypeFailure(
-          response?.status,
-          response?.data?.code
-        );
+        return nodeTypeFailure(response?.status, response?.data?.code);
       }
     }
 
     const task = read();
     pendingNodeTypes = task;
-    await task;
-    if (pendingNodeTypes === task) pendingNodeTypes = undefined;
+    const state = await task;
+    pendingNodeTypes = undefined;
+    nodeTypesForbidden = state === "forbidden";
+    if (!isCurrent()) return;
+    nodeTypeOptions.value = state === "ready" ? tableNodeTypeOptions.value : [];
+    nodeTypeState.value = state;
   }
 
   if (canRead) void loadNodeTypes();
@@ -171,7 +166,7 @@ export function useOrganizations() {
       prop: "nodeTypeCode",
       minWidth: 130,
       formatter: ({ nodeTypeCode }) =>
-        nodeTypeOptions.value.find(option => option.value === nodeTypeCode)
+        tableNodeTypeOptions.value.find(option => option.value === nodeTypeCode)
           ?.label ??
         (nodeTypeCode || "—")
     },
@@ -301,12 +296,13 @@ export function useOrganizations() {
         }),
       beforeSure: (done, { options, closeLoading }) => {
         const curData = options.props.formInline as OrgFormModel;
-        if (closed || !formRef.value?.canSubmitNodeType()) {
+        const form = formRef.value;
+        if (closed || !form) {
           closeLoading();
           return;
         }
-        formRef.value.getRef().validate(async (valid: boolean) => {
-          if (!valid || closed) {
+        form.getRef().validate(async (valid: boolean) => {
+          if (!valid || closed || !form.canSubmitNodeType()) {
             closeLoading();
             return;
           }
