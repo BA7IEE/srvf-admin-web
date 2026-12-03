@@ -125,18 +125,17 @@ const { membershipListSource, selectedMembershipId } =
   router.options.history.state;
 
 function returnFromCockpit() {
-  if (membershipListSource !== true) {
-    return router.push("/srvf/members-domain/members");
-  }
+  const returnRoute =
+    membershipListSource === true ? "SrvfMemberships" : "SrvfMembers";
   const previousRoute = router.options.history.state.back;
   if (
     typeof previousRoute === "string" &&
-    router.resolve(previousRoute).name === "SrvfMemberships"
+    router.resolve(previousRoute).name === returnRoute
   ) {
     router.back();
     return;
   }
-  return router.push({ name: "SrvfMemberships" });
+  return router.push({ name: returnRoute });
 }
 
 function membershipRowClass({ row }: { row: { id: string } }) {

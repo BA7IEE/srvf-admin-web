@@ -1,7 +1,4 @@
-import {
-  formatVisibleMember,
-  visibleMemberName
-} from "@/srvf-kit/utils/member-label";
+import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { h, ref, reactive } from "vue";
 import { useRouter } from "vue-router";
@@ -12,6 +9,7 @@ import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
+import { useUserStoreHook } from "@/store/modules/user";
 import { useSrvfList } from "@/srvf-kit";
 import MemberForm, {
   type MemberFormModel,
@@ -31,6 +29,22 @@ import {
 } from "@/api/srvf-member";
 import { getDictTypes, getDictItems } from "@/api/srvf-dict";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
+
+function emptyFilters() {
+  return {
+    q: "",
+    gradeCode: "",
+    status: "" as "" | MemberStatus,
+    hasAccount: "" as "" | "true" | "false"
+  };
+}
+
+type MemberListState = {
+  username: string;
+  filters: ReturnType<typeof emptyFilters>;
+  page?: number;
+  pageSize?: number;
+};
 
 export function useMembers() {
   const router = useRouter();
@@ -63,13 +77,14 @@ export function useMembers() {
   }
 
   /** 列表筛选（均为契约既有参数：q 模糊命中姓名、昵称或编号；gradeCode / status 精确；hasAccount 布尔） */
-  const searchForm = reactive({
-    q: "",
-    gradeCode: "",
-    status: "" as "" | MemberStatus,
-    /** 字符串三态（""=全部）；提交时转真布尔，契约参数本身是 boolean */
-    hasAccount: "" as "" | "true" | "false"
-  });
+  const user = useUserStoreHook();
+  const stored = window.history.state?.srvfMemberList as
+    | MemberListState
+    | undefined;
+  const saved =
+    canRead && user.username === stored?.username ? stored : undefined;
+  const searchForm = reactive({ ...(saved?.filters ?? emptyFilters()) });
+  const appliedFilters = { ...searchForm };
 
   const columns: TableColumnList = [
     // 勾选列仅供「批量开通账号」用；无该权限时不渲染，避免摆一列没有对应动作的空勾选框
@@ -77,19 +92,18 @@ export function useMembers() {
       ? [{ type: "selection" as const, width: 50, align: "center" as const }]
       : []),
     {
-      label: "队员编号",
-      prop: "memberNo",
+      label: "队员",
+      prop: "realName",
       minWidth: 150,
       align: "left",
-      slot: "number"
+      slot: "name"
     },
     {
-      label: "称呼",
-      prop: "realName",
+      label: "队员编号",
+      prop: "memberNo",
       minWidth: 120,
       align: "left",
-      formatter: (row: MemberItem) =>
-        visibleMemberName(row) || row.label?.trim() || "—"
+      formatter: ({ memberNo }) => memberNo?.trim() || "—"
     },
     {
       label: "等级",
@@ -98,8 +112,20 @@ export function useMembers() {
       align: "left",
       formatter: ({ gradeCode }) => dict.label("member_grade", gradeCode)
     },
-    { label: "状态", prop: "status", minWidth: 100, slot: "status" },
-    { label: "账号", prop: "hasAccount", minWidth: 110, slot: "account" },
+    {
+      label: "状态",
+      prop: "status",
+      minWidth: 100,
+      align: "left",
+      slot: "status"
+    },
+    {
+      label: "账号",
+      prop: "hasAccount",
+      minWidth: 110,
+      align: "left",
+      slot: "account"
+    },
     {
       label: "创建时间",
       prop: "createdAt",
@@ -108,14 +134,17 @@ export function useMembers() {
       formatter: ({ createdAt }) =>
         dayjs(createdAt).format("YYYY-MM-DD HH:mm:ss")
     },
-    // 「管理」(进作战室)对任何可见此列表的用户开放(列表已 member.read.record 门控,作战室同码),
-    // 故操作列恒显;写操作(编辑/启停/删除)仍按各自 RBAC 码做按钮级显隐。
-    {
-      label: "操作",
-      fixed: "right" as const,
-      width: 132,
-      slot: "operation"
-    }
+    ...(canUpdate || canUpdateStatus || canDelete
+      ? [
+          {
+            label: "操作",
+            fixed: "right" as const,
+            align: "right" as const,
+            width: 94,
+            slot: "operation"
+          }
+        ]
+      : [])
   ];
 
   const {
@@ -129,16 +158,34 @@ export function useMembers() {
   } = useSrvfList<MemberItem, MemberListQuery>({
     fetch: getMembers,
     buildParams: () => ({
-      ...(searchForm.q.trim() ? { q: searchForm.q.trim() } : {}),
-      ...(searchForm.gradeCode ? { gradeCode: searchForm.gradeCode } : {}),
-      ...(searchForm.status ? { status: searchForm.status } : {}),
-      ...(searchForm.hasAccount
-        ? { hasAccount: searchForm.hasAccount === "true" }
+      ...(appliedFilters.q ? { q: appliedFilters.q } : {}),
+      ...(appliedFilters.gradeCode
+        ? { gradeCode: appliedFilters.gradeCode }
+        : {}),
+      ...(appliedFilters.status ? { status: appliedFilters.status } : {}),
+      ...(appliedFilters.hasAccount
+        ? { hasAccount: appliedFilters.hasAccount === "true" }
         : {})
     }),
     errorMessage: "加载队员列表失败",
     canRead
   });
+
+  if (saved) {
+    pagination.currentPage = saved.page ?? 1;
+    pagination.pageSize = saved.pageSize ?? 10;
+  }
+
+  function applyFilters() {
+    searchForm.q = searchForm.q.trim();
+    Object.assign(appliedFilters, searchForm);
+    onFilterChange();
+  }
+
+  function resetFilters() {
+    Object.assign(searchForm, emptyFilters());
+    applyFilters();
+  }
 
   /**
    * 懒加载 member_grade 字典做等级下拉。
@@ -391,13 +438,23 @@ export function useMembers() {
    *  动态 params 路由需显式 push 页签（pure-admin 范式，参考完整版 tabs/params-detail），
    *  页签标题带队员名，多开档案页可区分。 */
   function openCockpit(row: MemberItem) {
+    const saved: MemberListState = {
+      username: user.username,
+      filters: { ...appliedFilters },
+      page: pagination.currentPage,
+      pageSize: pagination.pageSize
+    };
+    window.history.replaceState(
+      { ...window.history.state, srvfMemberList: saved },
+      ""
+    );
     useMultiTagsStoreHook().handleTags("push", {
       path: `/srvf/members-domain/members/${row.id}`,
       name: "SrvfMemberCockpit",
       params: { id: row.id },
       meta: { title: `队员 · ${formatVisibleMember(row)}` }
     });
-    router.push(`/srvf/members-domain/members/${row.id}`);
+    router.push({ name: "SrvfMemberCockpit", params: { id: row.id } });
   }
 
   return {
@@ -415,7 +472,8 @@ export function useMembers() {
     gradeOptions,
     ensureGradeOptions,
     onSearch,
-    onFilterChange,
+    applyFilters,
+    resetFilters,
     handleSelectionChange,
     openBulkGrantDialog,
     openDialog,
