@@ -76,11 +76,18 @@ export function useMembers() {
     ...(canBulkGrant
       ? [{ type: "selection" as const, width: 50, align: "center" as const }]
       : []),
-    { label: "队员编号", prop: "memberNo", minWidth: 150 },
+    {
+      label: "队员编号",
+      prop: "memberNo",
+      minWidth: 150,
+      align: "left",
+      slot: "number"
+    },
     {
       label: "称呼",
       prop: "realName",
       minWidth: 120,
+      align: "left",
       formatter: (row: MemberItem) =>
         visibleMemberName(row) || row.label?.trim() || "—"
     },
@@ -88,6 +95,7 @@ export function useMembers() {
       label: "等级",
       prop: "gradeCode",
       minWidth: 110,
+      align: "left",
       formatter: ({ gradeCode }) => dict.label("member_grade", gradeCode)
     },
     { label: "状态", prop: "status", minWidth: 100, slot: "status" },
@@ -96,6 +104,7 @@ export function useMembers() {
       label: "创建时间",
       prop: "createdAt",
       minWidth: 170,
+      align: "left",
       formatter: ({ createdAt }) =>
         dayjs(createdAt).format("YYYY-MM-DD HH:mm:ss")
     },
@@ -104,7 +113,7 @@ export function useMembers() {
     {
       label: "操作",
       fixed: "right" as const,
-      width: 260,
+      width: 132,
       slot: "operation"
     }
   ];
@@ -251,12 +260,16 @@ export function useMembers() {
   /** 启用 / 停用（专用 status 端点 + member.update.status；ACTIVE↔INACTIVE） */
   function handleToggleStatus(row: MemberItem) {
     const next = row.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
-    const action = next === "ACTIVE" ? "启用" : "停用";
+    const action = next === "ACTIVE" ? "恢复在队" : "办理离队";
+    const effect =
+      next === "ACTIVE"
+        ? "原组织归属、任职、授权和账号状态需要另行处理。"
+        : "在有效期内的组织归属、任职和授权将结束，关联的队员账号将停用。";
     ElMessageBox.confirm(
-      `确定要${action}队员「${formatVisibleMember(row)}」吗？`,
-      "系统提示",
+      `确认对「${formatVisibleMember(row)}」办理「${action}」？${effect}`,
+      action,
       {
-        confirmButtonText: "确定",
+        confirmButtonText: `确认${action}`,
         cancelButtonText: "取消",
         type: "warning"
       }
@@ -278,10 +291,10 @@ export function useMembers() {
   /** 删除（删前 confirm；后端软删，有 active 部门 / 绑定 user 会拒绝并回传 message） */
   function handleDelete(row: MemberItem) {
     ElMessageBox.confirm(
-      `确定要删除队员「${formatVisibleMember(row)}」吗？`,
-      "系统提示",
+      `删除后，「${formatVisibleMember(row)}」将从队员列表移除。`,
+      "删除队员档案",
       {
-        confirmButtonText: "确定",
+        confirmButtonText: "删除档案",
         cancelButtonText: "取消",
         type: "warning"
       }

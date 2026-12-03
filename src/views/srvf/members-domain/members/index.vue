@@ -2,11 +2,11 @@
 import { onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useMembers } from "./utils/hook";
+import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { SrvfListPage } from "@/srvf-kit";
 
-import Delete from "~icons/ep/delete";
-import EditPen from "~icons/ep/edit-pen";
+import ArrowDown from "~icons/ep/arrow-down";
 import AddFill from "~icons/ri/add-circle-line";
 
 defineOptions({
@@ -49,6 +49,8 @@ const {
   handleCurrentChange
 } = useMembers();
 
+const canManageRows = canUpdate || canUpdateStatus || canDelete;
+
 onMounted(() => {
   consumeQuickCreate();
   onSearch();
@@ -61,7 +63,6 @@ onMounted(() => {
   <SrvfListPage
     :can-read="canRead"
     title="队员列表"
-    intro="全队队员花名册：点「档案」查看某位队员的完整信息（证书、归属、履历、贡献值等都在档案里）。"
     :columns="columns"
     :loading="loading"
     :data-list="dataList"
@@ -74,59 +75,73 @@ onMounted(() => {
     @selection-change="handleSelectionChange"
   >
     <template #buttons>
-      <el-input
-        v-model="searchForm.q"
-        class="w-48! mr-2!"
-        placeholder="搜编号 / 称呼（回车）"
-        clearable
-        @keyup.enter="onFilterChange"
-        @clear="onFilterChange"
-      />
-      <el-select
-        v-model="searchForm.gradeCode"
-        class="w-36! mr-2!"
-        placeholder="等级"
-        clearable
-        @change="onFilterChange"
-      >
-        <el-option
-          v-for="opt in gradeOptions"
-          :key="opt.value"
-          :label="opt.label"
-          :value="opt.value"
-        />
-      </el-select>
-      <el-select
-        v-model="searchForm.status"
-        class="w-28! mr-2!"
-        placeholder="状态"
-        clearable
-        @change="onFilterChange"
-      >
-        <el-option label="在队" value="ACTIVE" />
-        <el-option label="离队" value="INACTIVE" />
-      </el-select>
-      <el-select
-        v-model="searchForm.hasAccount"
-        class="w-28! mr-2!"
-        placeholder="账号"
-        clearable
-        @change="onFilterChange"
-      >
-        <el-option label="已开通" value="true" />
-        <el-option label="未开通" value="false" />
-      </el-select>
+      <div class="member-filters">
+        <div class="member-query">
+          <el-input
+            v-model="searchForm.q"
+            aria-label="搜索队员"
+            placeholder="姓名、称呼或队员编号"
+            clearable
+            @keyup.enter="onFilterChange"
+            @clear="onFilterChange"
+          />
+          <el-button @click="onFilterChange">搜索</el-button>
+        </div>
+        <el-select
+          v-model="searchForm.gradeCode"
+          aria-label="队员等级"
+          placeholder="队员等级"
+          clearable
+          @change="onFilterChange"
+        >
+          <el-option
+            v-for="opt in gradeOptions"
+            :key="opt.value"
+            :label="opt.label"
+            :value="opt.value"
+          />
+        </el-select>
+        <el-select
+          v-model="searchForm.status"
+          aria-label="在队状态"
+          placeholder="在队状态"
+          clearable
+          @change="onFilterChange"
+        >
+          <el-option label="在队" value="ACTIVE" />
+          <el-option label="离队" value="INACTIVE" />
+        </el-select>
+        <el-select
+          v-model="searchForm.hasAccount"
+          aria-label="账号状态"
+          placeholder="账号状态"
+          clearable
+          @change="onFilterChange"
+        >
+          <el-option label="已开通" value="true" />
+          <el-option label="未开通" value="false" />
+        </el-select>
+      </div>
       <el-button
         v-if="canCreate"
         type="primary"
         :icon="useRenderIcon(AddFill)"
         @click="openDialog('新建')"
       >
-        新建
+        新建队员
       </el-button>
       <el-button v-if="canBulkGrant" @click="openBulkGrantDialog">
         批量开通账号
       </el-button>
+    </template>
+    <template #number="{ row }">
+      <router-link
+        class="member-number"
+        :to="`/srvf/members-domain/members/${row.id}`"
+        @click.prevent="openCockpit(row)"
+      >
+        {{ row.memberNo?.trim() || "查看档案" }}
+      </router-link>
     </template>
     <template #status="{ row }">
       <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'">
@@ -151,37 +166,83 @@ onMounted(() => {
       >
         档案
       </el-button>
-      <el-button
-        v-if="canUpdate"
-        class="reset-margin"
-        link
-        :size="size"
-        :icon="useRenderIcon(EditPen)"
-        @click="openDialog('编辑', row)"
-      >
-        编辑
-      </el-button>
-      <el-button
-        v-if="canUpdateStatus"
-        class="reset-margin"
-        link
-        :type="row.status === 'ACTIVE' ? 'warning' : 'success'"
-        :size="size"
-        @click="handleToggleStatus(row)"
-      >
-        {{ row.status === "ACTIVE" ? "停用" : "启用" }}
-      </el-button>
-      <el-button
-        v-if="canDelete"
-        class="reset-margin"
-        link
-        type="danger"
-        :size="size"
-        :icon="useRenderIcon(Delete)"
-        @click="handleDelete(row)"
-      >
-        删除
-      </el-button>
+      <el-dropdown v-if="canManageRows" trigger="click" class="member-menu">
+        <el-button
+          link
+          :size="size"
+          :aria-label="`${formatVisibleMember(row)}的更多操作`"
+        >
+          更多
+          <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+        </el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item v-if="canUpdate" @click="openDialog('编辑', row)">
+              编辑队员资料
+            </el-dropdown-item>
+            <el-dropdown-item
+              v-if="canUpdateStatus"
+              @click="handleToggleStatus(row)"
+            >
+              {{ row.status === "ACTIVE" ? "办理离队" : "恢复在队" }}
+            </el-dropdown-item>
+            <el-dropdown-item
+              v-if="canDelete"
+              divided
+              @click="handleDelete(row)"
+            >
+              <span class="member-delete">删除档案</span>
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
     </template>
   </SrvfListPage>
 </template>
+
+<style scoped>
+.member-filters,
+.member-query {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.member-filters {
+  flex-wrap: wrap;
+  max-width: 100%;
+  margin-right: 8px;
+}
+
+.member-query {
+  width: 252px;
+  max-width: 100%;
+}
+
+.member-filters > :deep(.el-select) {
+  width: 112px;
+}
+
+.member-number {
+  color: var(--el-text-color-regular);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.member-menu {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.member-delete {
+  color: var(--el-color-danger);
+}
+
+@media (width <= 640px) {
+  .member-filters {
+    width: 100%;
+    margin-right: 0;
+  }
+}
+</style>
