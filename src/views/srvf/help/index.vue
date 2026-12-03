@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { useRouter } from "vue-router";
-import { SrvfPageIntro } from "@/srvf-kit";
+import { useRoute } from "vue-router";
+import {
+  APPROVALS_PATH,
+  visibleApprovalQueues
+} from "@/views/srvf/workbench/utils/queues";
 
 defineOptions({
   name: "SrvfHelp"
@@ -11,7 +14,29 @@ defineOptions({
  * 使用手册（UX 升级蓝图 §4.7 帮助体系）：按「你想做什么」组织的任务指南,
  * 每篇 ≤ 一屏、步骤贴当前界面的真实按钮名。静态内容,随界面演进人工同步。
  */
-const router = useRouter();
+const { query } = useRoute();
+const fromWorkbench = query.from === "workbench";
+const originalQueue = fromWorkbench
+  ? visibleApprovalQueues().find(queue => queue.task === query.task)
+  : undefined;
+
+const goBack = fromWorkbench
+  ? {
+      label: originalQueue ? `返回${originalQueue.label}` : "返回工作台",
+      to: {
+        path: APPROVALS_PATH,
+        query: originalQueue && {
+          task: originalQueue.task,
+          ...(originalQueue.task === "registrations" &&
+          query.status === "waitlisted"
+            ? { status: "waitlisted" }
+            : {})
+        }
+      }
+    }
+  : query.from === "home"
+    ? { label: "返回首页", to: "/welcome" }
+    : undefined;
 
 type Guide = {
   key: string;
@@ -25,55 +50,53 @@ type Guide = {
 const GUIDES: Guide[] = [
   {
     key: "activity",
-    title: "怎么办一场活动（从发布到考勤生效）",
+    title: "筹备活动、发布和处理考勤",
     audience: "活动负责人",
     steps: [
-      "左侧「活动 → 活动列表」，点「新建」填写活动信息（分三段：基本信息 / 报名设置 / 说明文字），保存后是「草稿」。",
-      "在列表里点该活动的「管理」进入活动详情——页头的进度条会告诉你现在处于哪一步。",
-      "点页头「发布」，队员即可报名；报名在「报名」页签逐条「审核通过 / 审核拒绝」。",
-      "活动结束后，切到「考勤」页签点「提交考勤单据」，为每位参加者录入出勤与时长。",
-      "考勤要过两道审核：先「一级通过」，再由有终审权的人「终审通过」——通过后贡献值自动落分。注意：提交人本人不能终审自己提交的单据。"
+      "在「活动列表」打开筹备入口，填好活动安排后保存草稿。已有活动可直接点名称进入。",
+      "提交前核对场次、报名条件和发布范围。提交后先看审核状态，显示「已发布」后再确认报名是否开放。",
+      "在活动详情的「报名」里处理申请。先核对活动、场次和报名人，再选择相应操作。",
+      "活动结束后，先核对参加人员、打卡和时长，再按当前活动提供的入口提交考勤。",
+      "提交后在「考勤」查看进度。初审通过后由有终审权限的人处理，提交人不能终审自己提交的单据。"
     ],
     tips: [
-      "「活动类型」下拉是空的？说明字典还没配：请管理员到「队务设置 → 字典管理」配置 activity_type。"
+      "找不到适用的活动类型时，请管理员在「队务设置 → 字典管理」确认可用选项。"
     ],
     entry: { label: "去活动列表", path: "/srvf/activities-domain/activities" }
   },
   {
     key: "approval",
-    title: "怎么清完今天的待办审批",
-    audience: "值班/队部管理员",
+    title: "处理待办审批",
+    audience: "值班人员、队部管理员",
     steps: [
-      "登录后进「工作台」，顶部数字卡就是你的待办：待审报名 / 考勤待一级审核 / 考勤待终审。",
-      "点任意数字卡直达对应列表，逐条处理；需要看完整上下文时点「活动详情」进入该活动。",
-      "处理完刷新摘要，数字清零即完成。"
+      "在「工作台」首屏的「工作台待办列表」选审批队列。右上角「我的待办」也可以直达对应队列。",
+      "核对活动、申请人和具体内容。发布审核可打开申请详情，核对提交内容后处理。",
+      "办完后查看该条记录的状态。待办还有其他记录时，留在本队列继续处理。"
     ],
     entry: { label: "去工作台", path: "/srvf/workbench/approvals" }
   },
   {
     key: "recruitment",
-    title: "怎么跑一届招新（两道门）",
+    title: "招募志愿者和办理入队",
     audience: "招募负责人",
     steps: [
-      "「招新 → 招新总览」一眼看两道门各阶段人数；首次使用先到「招新轮次」新建本年度轮次。",
-      "门一（招新）：进轮次「管理」页处理报名——实名核验、标考核门槛、评定，最后「发放队员编号」（俗称发号），通过者即成为志愿者、出现在「队员列表」。",
-      "门二（入队）：到「入队轮次」新建轮次，志愿者提交入队申请后，标考核、综合评定，最后「一键入队」选定部门，成为正式队员。"
+      "在「招新总览」查看进度。要组织本轮报名，从「招新轮次」打开已有轮次，或按计划新建。",
+      "打开招新轮次处理报名及考核。符合条件后，先用「发号预检」核对名单，再发放队员编号。",
+      "在「入队轮次」处理已提交的入队申请。通过评定后，从申请人允许加入的部门中选一个办理入队。"
     ],
-    tips: [
-      "发放编号前系统会先预检，缺登录方式或资料不全者会列为「需手动建档」，可逐个补录后单独建档。"
-    ],
+    tips: ["预检发现资料不全时，按该人的提示补齐，再确认能否发放编号。"],
     entry: { label: "去招新总览", path: "/srvf/recruitment-domain/overview" }
   },
   {
     key: "notify",
-    title: "怎么发一条通知（含紧急短信）",
-    audience: "通知/宣传员",
+    title: "发布通知和发送提醒",
+    audience: "通知、宣传负责人",
     steps: [
-      "「内容与通知 → 通知管理」，点「新建通知」填标题、正文、可见范围与渠道，保存后是草稿。",
-      "点「发布」：站内消息立刻送达；勾了微信的会向已订阅的队员推送。",
-      "需要短信兜底（如紧急召集）：发布后在该条通知的行操作里点「发送短信」——短信按条计费，系统会先显示人数请你二次确认。"
+      "在「通知管理」填写正文、可见范围和提醒渠道。保存草稿便于复核，队员此时还看不到。",
+      "确认收件范围后点「发布」。目标受众可在站内查看。微信提醒取决于所选渠道、订阅或绑定情况。",
+      "确需发短信时，在已发布的通知行内点「发送短信」。核对收件人数和费用后再确认。"
     ],
-    tips: ["勾选「短信」渠道只是声明可以发短信，发布本身永远不会自动发短信。"],
+    tips: ["发布后可查站内通知，外部提醒以实际发送结果为准。"],
     entry: {
       label: "去通知管理",
       path: "/srvf/notification-domain/notifications"
@@ -81,51 +104,53 @@ const GUIDES: Guide[] = [
   },
   {
     key: "member",
-    title: "怎么查一位队员的全部情况",
-    audience: "任何干部",
+    title: "查队员档案",
+    audience: "有队员查看权限的人员",
     steps: [
-      "最快：按 Ctrl/Cmd + K 打开全局搜索，输入姓名或编号，回车直达其档案。",
-      "档案页默认打开「档案」页签；组织归属、任职、证书、活动履历、考勤记录、贡献值都在同页的其他页签里。",
-      "贡献值取的是按规则封顶后的正式数字，考勤终审通过后自动更新。"
+      "点右上角「搜业务记录」，或按 Ctrl/Cmd + K。用姓名或编号查找，再从结果选中正确的队员。",
+      "打开档案先看概览。然后按要办的事切换到组织归属、任职、证书、活动履历或考勤等资料。",
+      "需要核对生效的时长或贡献值，可在对应记录查看统计范围。"
     ],
     entry: { label: "去队员列表", path: "/srvf/members-domain/members" }
   },
   {
     key: "grant",
-    title: "怎么任命职务、给人授权",
-    audience: "系统/人事管理员",
+    title: "办理任命和授权",
+    audience: "系统、人事管理员",
     steps: [
-      "任命职务：「组织与人事 → 组织架构」找到对应队/组，行内「更多 → 在任职务」发起任命（前提：「队务设置 → 职务定义」里已定义该职务）。",
-      "给账号授权限：「队务设置 → 系统账号」行内「业务角色绑定」授予全局角色；需要限定范围（如只管某中队）则用「队务设置 → 角色绑定」。",
-      "考勤终审权比较特殊：需要在「角色绑定」里把 attendance-final-reviewer 绑到对应任职上；范围化授权目前只对考勤终审与活动/报名/考勤的单点操作生效。",
-      "拿不准某人为什么能/不能做某事：「角色绑定」页的「权限诊断」可以直接查。"
+      "在「组织架构」找到办理的队或组，通过「在任职务」发起任命。新职务先确认已定义。",
+      "账号需要全队适用的角色时，从「系统账号」打开「业务角色绑定」。仅管某组织或活动时，从「角色绑定」选定范围。",
+      "给人办授权前，先确认要办的事、角色和适用范围。约定只处理一个组织时，核对授权对象及组织名称。",
+      "需要确认实际权限时，可用「角色绑定」里的「权限诊断」按人员和事项核对。"
     ],
     entry: { label: "去队务设置", path: "/srvf/settings-center" }
   },
   {
     key: "setup",
-    title: "第一次启用系统要配什么",
+    title: "首次准备队务设置",
     audience: "系统管理员",
     steps: [
-      "全部配置入口都在左侧「队务设置」里，按分区从上往下配：",
-      "① 基础数据：字典（活动类型、证件类型等下拉选项）→ 职务定义与职务规则 → 贡献值规则。",
-      "② 账号与权限：创建干部的登录账号、按分工授予角色。",
-      "③ 平台参数（谨慎）：存储 / 短信 / 微信 / 实名核验的云服务配置，配置错误会影响全队使用。",
-      "配完后新建一场测试活动走一遍报名→考勤流程，验证下拉选项与记分是否符合预期。"
+      "从「队务设置」开始，按负责人分工完成各项配置。",
+      "先确认活动类型、职务定义和贡献值规则，方便录入和汇总。",
+      "为业务负责人准备登录账号，按实际分工授予权限。",
+      "需要启用存储、短信、微信或实名核验时，由负责该服务的管理员配置。",
+      "在隔离验收环境试办一次从报名到考勤的流程，核对可见范围、填写项和结果。"
     ],
     entry: { label: "去队务设置", path: "/srvf/settings-center" }
   }
 ];
 
-const activeGuide = ref<string[]>([GUIDES[0].key]);
+const activeGuide = ref<string[]>([fromWorkbench ? "approval" : "activity"]);
 </script>
 
 <template>
   <div class="main">
-    <SrvfPageIntro
-      class="mb-2"
-      title="按「你想做什么」查步骤，每篇一分钟读完；步骤里的按钮名与当前界面一致。找不到功能时先试全局搜索（Ctrl/Cmd + K）。"
-    />
+    <header class="guide-header">
+      <h1>使用手册</h1>
+      <RouterLink v-if="goBack" :to="goBack.to">
+        {{ goBack.label }}
+      </RouterLink>
+    </header>
     <el-card shadow="never">
       <el-collapse v-model="activeGuide">
         <el-collapse-item
@@ -135,10 +160,10 @@ const activeGuide = ref<string[]>([GUIDES[0].key]);
           class="guide-item"
         >
           <template #title>
-            <span class="guide-title">{{ g.title }}</span>
-            <el-tag size="small" type="info" class="ml-2">
-              {{ g.audience }}
-            </el-tag>
+            <span class="guide-heading">
+              <span class="guide-title">{{ g.title }}</span>
+              <span class="guide-audience">{{ g.audience }}</span>
+            </span>
           </template>
           <ol class="guide-steps">
             <li v-for="(s, i) in g.steps" :key="i">{{ s }}</li>
@@ -152,16 +177,9 @@ const activeGuide = ref<string[]>([GUIDES[0].key]);
             :closable="false"
             class="mt-2"
           />
-          <div v-if="g.entry" class="mt-3">
-            <el-button
-              type="primary"
-              plain
-              size="small"
-              @click="router.push(g.entry.path)"
-            >
-              {{ g.entry.label }}
-            </el-button>
-          </div>
+          <RouterLink v-if="g.entry" class="guide-entry" :to="g.entry.path">
+            {{ g.entry.label }}
+          </RouterLink>
         </el-collapse-item>
       </el-collapse>
     </el-card>
@@ -173,8 +191,40 @@ const activeGuide = ref<string[]>([GUIDES[0].key]);
   margin: 24px 24px 0 !important;
 }
 
+.guide-header,
+.guide-heading {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  align-items: center;
+}
+
+.guide-header {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.guide-header h1 {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.guide-header a,
+.guide-entry {
+  color: var(--el-color-primary);
+}
+
+.guide-entry {
+  display: inline-block;
+  margin-top: 12px;
+}
+
 .guide-title {
   font-weight: 600;
+}
+
+.guide-audience {
+  color: var(--el-text-color-secondary);
 }
 
 .guide-steps {
