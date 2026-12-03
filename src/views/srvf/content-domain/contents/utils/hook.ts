@@ -62,10 +62,7 @@ export function useContents() {
     canRead
   });
 
-  /** content_type 字典下拉 + 可见部门下拉(懒加载;空 → 退化) */
-  const typeOptions = ref<Option[]>([]);
   const orgOptions = ref<Option[]>([]);
-  let typeResolved = false;
   let orgResolved = false;
 
   const statusOptions = [
@@ -118,30 +115,36 @@ export function useContents() {
     };
   }
 
-  async function ensureTypeOptions() {
-    if (typeResolved) return;
-    typeResolved = true;
+  async function loadTypeOptions(): Promise<{
+    options: Option[];
+    complete: boolean;
+  }> {
+    const unavailable = { options: [], complete: false };
     try {
       const { code, data } = await getDictTypes({
         status: "ACTIVE",
         pageSize: 100
       });
-      if (code !== 0) return;
-      const t = data.items.find(x => x.code === "content_type");
-      if (!t) return;
+      if (code !== 0) return unavailable;
+      const contentType = data.items.find(item => item.code === "content_type");
+      if (!contentType) {
+        return { options: [], complete: data.items.length >= data.total };
+      }
       const res = await getDictItems({
-        typeId: t.id,
+        typeId: contentType.id,
         status: "ACTIVE",
         pageSize: 100
       });
-      if (res.code === 0) {
-        typeOptions.value = res.data.items.map(i => ({
-          label: i.label,
-          value: i.code
-        }));
-      }
+      if (res.code !== 0) return unavailable;
+      return {
+        options: res.data.items.map(item => ({
+          label: item.label,
+          value: item.code
+        })),
+        complete: res.data.items.length >= res.data.total
+      };
     } catch {
-      // 无 dict 读权限 / 不可达 → 保持空 → 表单退化为手填码
+      return unavailable;
     }
   }
 
@@ -166,7 +169,10 @@ export function useContents() {
 
   /** 新建 / 编辑（编辑先取详情拿 body + 可见部门；archived 冻结由后端拒绝 → 弹 message） */
   async function openDialog(title: "新建" | "编辑", row?: ContentListItem) {
-    await Promise.all([ensureTypeOptions(), ensureOrgOptions()]);
+    const [typeCatalog] = await Promise.all([
+      loadTypeOptions(),
+      ensureOrgOptions()
+    ]);
     const isEdit = title === "编辑";
     let initial: ContentFormModel = {
       title: "",
@@ -202,6 +208,7 @@ export function useContents() {
       }
     }
     let persistedId = isEdit && row ? row.id : "";
+    let savedType = initial.contentTypeCode;
     let ensureInFlight: Promise<string> | null = null;
 
     function buildPayload(curData: ContentFormModel, bodyOverride?: string) {
@@ -246,11 +253,13 @@ export function useContents() {
           throw new Error("请先选择可见部门，系统会自动保存草稿并插入图片");
         }
         try {
-          const { code, data } = await createContent(buildPayload(curData));
+          const payload = buildPayload(curData);
+          const { code, data } = await createContent(payload);
           if (code !== 0 || !data?.id) {
             throw new Error("自动保存草稿失败");
           }
           persistedId = data.id;
+          savedType = payload.contentTypeCode;
           dialogOptions.props = {
             ...dialogOptions.props,
             contentId: persistedId
@@ -280,7 +289,9 @@ export function useContents() {
       sureBtnLoading: true,
       props: {
         formInline: initial,
-        typeOptions: typeOptions.value,
+        typeOptions: typeCatalog.options,
+        typeOptionsComplete: typeCatalog.complete,
+        originalType: initial.contentTypeCode,
         orgOptions: orgOptions.value,
         contentId: persistedId,
         ensureUploadContentId: ensureDraft
@@ -298,7 +309,11 @@ export function useContents() {
           const payload = buildPayload(curData, curData.body);
           try {
             if (persistedId) {
-              await updateContent(persistedId, payload);
+              const { contentTypeCode, ...otherChanges } = payload;
+              await updateContent(
+                persistedId,
+                contentTypeCode === savedType ? otherChanges : payload
+              );
               message(isEdit ? "修改成功" : "新建草稿成功", {
                 type: "success"
               });
