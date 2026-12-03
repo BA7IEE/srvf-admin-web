@@ -72,6 +72,7 @@ function onSubmit() {
 
 <template>
   <div class="main">
+    <h1 class="mb-3 text-lg font-semibold">个人中心</h1>
     <el-card shadow="never" class="mb-2">
       <template #header>账号信息</template>
       <el-descriptions :column="2" border>

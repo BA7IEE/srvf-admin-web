@@ -35,9 +35,8 @@ const {
   toggleSideBar
 } = useNav();
 
-const curActive = ref(0);
+const curActive = ref(-1);
 const childMenu = ref([]);
-const subMenuData = ref([]);
 
 const pureSetting = useSettingStoreHook();
 const menuData = computed(() => usePermissionStoreHook().wholeMenus);
@@ -47,38 +46,17 @@ const defaultActive = computed(() =>
 );
 
 function getSubMenuData() {
-  let path = "";
-  path = defaultActive.value;
-  subMenuData.value = [];
-  // path的上级路由组成的数组
-  const parentPathArr = getParentPaths(
-    path,
-    usePermissionStoreHook().wholeMenus
+  const path = defaultActive.value;
+  const parentPath = getParentPaths(path, menuData.value)[0] ?? path;
+  const parentRoute = findRouteByPath(parentPath, menuData.value);
+  const index = menuData.value.findIndex(
+    menu => menu.path === parentRoute?.path
   );
-  // 当前路由的父级路由信息
-  const parenetRoute = findRouteByPath(
-    parentPathArr[0] || path,
-    usePermissionStoreHook().wholeMenus
-  );
-  if (!parenetRoute?.children) return;
-  subMenuData.value = parenetRoute?.children;
-  childMenu.value = parenetRoute?.children;
-  useAppStoreHook().showDouble(
-    childMenu.value.length > 1 || childMenu.value[0]?.meta?.showParent
-      ? true
-      : false
-  );
-  curActive.value = menuData.value.findIndex(v => v.path === parenetRoute.path);
-}
 
-function handleChildMenu(menu, index) {
-  childMenu.value = menu.children;
-  router.push(menu.path);
   curActive.value = index;
+  childMenu.value = index === -1 ? [] : (parentRoute.children ?? []);
   useAppStoreHook().showDouble(
-    childMenu.value.length > 1 || childMenu.value[0]?.meta?.showParent
-      ? true
-      : false
+    childMenu.value.length > 1 || !!childMenu.value[0]?.meta?.showParent
   );
 }
 
@@ -124,7 +102,8 @@ onBeforeUnmount(() => {
             v-for="(menu, index) in menuData"
             :key="index"
             :class="curActive === index ? 'is-active' : ''"
-            @click="handleChildMenu(menu, index)"
+            :aria-current="curActive === index ? 'location' : undefined"
+            @click="router.push(menu.path)"
           >
             <div
               :class="[
