@@ -1,4 +1,8 @@
 <script setup lang="ts">
+withDefaults(defineProps<{ advancedLabel?: string; loading?: boolean }>(), {
+  advancedLabel: "更多筛选"
+});
+
 const emit = defineEmits<{ apply: []; reset: [] }>();
 </script>
 
@@ -13,13 +17,18 @@ const emit = defineEmits<{ apply: []; reset: [] }>();
       <slot />
     </div>
     <el-collapse v-if="$slots.advanced" class="advanced-filters">
-      <el-collapse-item name="advanced" title="更多筛选">
+      <el-collapse-item name="advanced" :title="advancedLabel">
         <div class="filter-fields"><slot name="advanced" /></div>
       </el-collapse-item>
     </el-collapse>
     <slot name="feedback" />
     <div class="filter-actions">
-      <el-button class="filter-apply" type="primary" native-type="submit">
+      <el-button
+        class="filter-apply"
+        type="primary"
+        native-type="submit"
+        :loading="loading"
+      >
         查询
       </el-button>
       <el-button native-type="button" @click="emit('reset')">重置</el-button>
@@ -56,6 +65,7 @@ const emit = defineEmits<{ apply: []; reset: [] }>();
 .filter-fields :deep(.el-autocomplete),
 .filter-fields :deep(.el-date-editor) {
   width: 100%;
+  min-width: 0;
 }
 
 .filter-actions {

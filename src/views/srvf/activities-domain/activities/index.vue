@@ -6,7 +6,7 @@ import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 
 import type { ActivityItem } from "@/api/srvf-activity";
 import EditPen from "~icons/ep/edit-pen";
-import { SrvfListPage } from "@/srvf-kit";
+import { SrvfFilterBar, SrvfListPage } from "@/srvf-kit";
 import SimpleEntry from "./simple/entry.vue";
 
 defineOptions({
@@ -111,6 +111,8 @@ onMounted(() => {
 <template>
   <SrvfListPage
     flow-on-narrow
+    :compact-empty="!pendingCompletion"
+    content-align="left"
     :can-read="true"
     :title="pendingCompletion ? '待完结活动' : '活动列表'"
     :columns="columns"
@@ -122,30 +124,21 @@ onMounted(() => {
     @page-size-change="handleSizeChange"
     @page-current-change="handleCurrentChange"
   >
-    <template #banner>
-      <el-alert
-        v-if="pendingCompletion"
-        class="mb-2"
-        title="只显示当前页中已发布且已结束的活动。分页和总数按全部符合条件的已发布活动计算，本页无匹配时也可继续翻页。"
-        type="info"
-        :closable="false"
-      />
-      <SimpleEntry :quick-create="quickCreate" />
-      <form
-        class="mb-3 flex flex-wrap items-end gap-2"
-        @submit.prevent="submitName"
-      >
-        <label class="flex flex-col gap-1">
-          活动名称
-          <el-input v-model="nameDraft" maxlength="200" />
-        </label>
-        <label class="flex flex-col gap-1">
-          业务状态
+    <template #filters>
+      <SrvfFilterBar @apply="submitName" @reset="clearFilters">
+        <el-form-item label="活动名称">
+          <el-input
+            v-model="nameDraft"
+            aria-label="活动名称"
+            placeholder="输入活动名称"
+            maxlength="200"
+          />
+        </el-form-item>
+        <el-form-item label="业务状态">
           <el-select
             v-model="statusCode"
             aria-label="业务状态"
             placeholder="全部可见状态"
-            class="w-36!"
             :disabled="restricted || pendingCompletion"
             @change="onFilterChange"
           >
@@ -157,18 +150,26 @@ onMounted(() => {
               :value="option.code"
             />
           </el-select>
-        </label>
-        <el-checkbox v-model="initiatedByMe" @change="onFilterChange">
-          我发起的
-        </el-checkbox>
-        <div>
-          <el-button native-type="submit" type="primary">查询</el-button>
-          <el-button @click="clearFilters">清除筛选</el-button>
-        </div>
-      </form>
-      <p v-if="restricted" class="mb-2">
-        当前角色只能查看已发布和已完结活动，不能按业务状态筛选。
-      </p>
+        </el-form-item>
+        <el-form-item label="发起范围">
+          <el-checkbox v-model="initiatedByMe" @change="onFilterChange">
+            我发起的
+          </el-checkbox>
+        </el-form-item>
+        <template v-if="restricted" #feedback>
+          <p class="mb-0 mt-2 text-sm">当前角色可查看已发布和已完结活动。</p>
+        </template>
+      </SrvfFilterBar>
+    </template>
+    <template #banner>
+      <el-alert
+        v-if="pendingCompletion"
+        class="mb-2"
+        title="只显示当前页中已发布且已结束的活动。分页和总数按全部符合条件的已发布活动计算，本页无匹配时也可继续翻页。"
+        type="info"
+        :closable="false"
+      />
+      <SimpleEntry :quick-create="quickCreate" />
       <RouterLink
         v-if="pendingCompletion"
         :to="{ path: route.path, query: { statusCode: 'published' } }"
@@ -203,7 +204,7 @@ onMounted(() => {
       <el-button
         link
         type="primary"
-        class="activity-name"
+        class="activity-name srvf-list-link"
         :size="size"
         @click="openCockpit(row)"
       >
