@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { bizErrorMessage } from "@/api/srvf-error";
 import dayjs from "dayjs";
-import { computed, h, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { h, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
+import { http } from "@/utils/http";
+import { actionStateBatch } from "@/api/srvf-authz";
 import { deviceDetection } from "@pureadmin/utils";
 import { addDialog } from "@/components/ReDialog";
 import AddMemberForm, { type AddMemberFormModel } from "./add-member-form.vue";
@@ -40,14 +42,14 @@ const props = defineProps<{
 
 const router = useRouter();
 const canAdd = hasPerms("membership.set.record");
-// 组织会籍的读权限不等于队员档案的读权限。
-const canReadMember = computed(() => hasPerms("member.read.record"));
+const memberReadCode = "member.read.record";
 const addFormRef = ref();
 const memberOptionsCache = ref<{ label: string; value: string }[]>([]);
 /** 抽屉是父页单实例、orgId 随行切换复用——缓存必须按 orgId 失效，不能只判空 */
 let memberOptionsCacheOrgId: string | null = null;
 
 const dataList = ref<MembershipItem[]>([]);
+const readableMemberIds = ref(new Set<string>());
 const readState = ref<"loading" | "ready" | "failed" | "forbidden">("loading");
 const readError = ref("");
 /** 默认只看在册（关 = 含 ENDED/SUSPENDED 历史） */
@@ -69,14 +71,61 @@ type MemberRead = {
 };
 let currentRead: MemberRead | undefined;
 let disposed = false;
+let globalMemberRead: Promise<boolean> | undefined;
 
 function typeLabel(code: string) {
   return MEMBERSHIP_TYPE_LABEL[code] ?? code;
 }
 
+async function checkMemberLinks(request: MemberRead, rows: MembershipItem[]) {
+  if (!rows.length || !hasPerms(memberReadCode)) return;
+  const memberIds = [...new Set(rows.map(row => row.memberId))];
+  // 登录缓存合并了全局和范围授权；组织会籍行不能证明队员档案在授权范围内。
+  try {
+    globalMemberRead ??= http
+      .request<{
+        code: number;
+        data: { permissions: string[] };
+      }>("get", "/api/system/v1/rbac/me/permissions")
+      .then(
+        ({ code, data }) =>
+          code === 0 && data.permissions.includes(memberReadCode)
+      );
+    const hasGlobalRead = await globalMemberRead;
+    if (currentRead !== request) return;
+    if (hasGlobalRead) {
+      readableMemberIds.value = new Set(memberIds);
+      return;
+    }
+    if (!hasPerms("authz.action-state.decision")) return;
+    const { code, data } = await actionStateBatch(
+      memberIds.map(resourceId => ({
+        action: memberReadCode,
+        resourceType: "member",
+        resourceId
+      }))
+    );
+    if (currentRead === request && code === 0) {
+      readableMemberIds.value = new Set(
+        data.items
+          .filter(
+            item =>
+              item.allowed &&
+              item.action === memberReadCode &&
+              item.resourceType === "member"
+          )
+          .map(item => item.resourceId)
+      );
+    }
+  } catch {
+    // 不能确认授权时继续展示组织会籍，但不提供目标入口。
+  }
+}
+
 async function loadMembers(request: MemberRead) {
   currentRead = request;
   dataList.value = [];
+  readableMemberIds.value = new Set();
   readState.value = "loading";
   readError.value = "";
   try {
@@ -95,6 +144,7 @@ async function loadMembers(request: MemberRead) {
     pagination.pageSize = data.pageSize;
     pagination.currentPage = data.page;
     readState.value = "ready";
+    void checkMemberLinks(request, data.items);
   } catch (error: unknown) {
     if (currentRead !== request) return;
     const response = (
@@ -156,7 +206,12 @@ function changePage(page: number, pageSize: number) {
 }
 
 function goMember(row: MembershipItem) {
-  if (!canReadMember.value || !dataList.value.includes(row)) return;
+  if (
+    !hasPerms(memberReadCode) ||
+    !readableMemberIds.value.has(row.memberId) ||
+    !dataList.value.includes(row)
+  )
+    return;
   router.push(`/srvf/members-domain/members/${row.memberId}`);
 }
 
@@ -352,7 +407,11 @@ onBeforeUnmount(() => {
       />
     </template>
     <template #operation="{ row }">
-      <el-button v-if="canReadMember" link @click="goMember(row)">
+      <el-button
+        v-if="readableMemberIds.has(row.memberId)"
+        link
+        @click="goMember(row)"
+      >
         队员档案
       </el-button>
     </template>
