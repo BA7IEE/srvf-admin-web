@@ -171,9 +171,9 @@ const summaryCards = computed<SummaryCard[]>(() => {
   if (current.attendanceSheets && hasPerms("attendance.read.sheet")) {
     cards.push({
       key: "attendanceSheets.pending",
-      title: "考勤待一级审核",
+      title: "历史考勤待一级审核",
       value: current.attendanceSheets.pending,
-      desc: "等待一级审核的考勤单，点击处理",
+      desc: "查看历史一级待审单据",
       accent: "var(--srvf-status-standby)"
     });
     // 无一审动作权限时后端**省略这个字段**——缺失 ≠ 0，此时整张卡不出现。
@@ -181,17 +181,17 @@ const summaryCards = computed<SummaryCard[]>(() => {
     if (current.attendanceSheets.pendingFirstReview != null) {
       cards.push({
         key: "attendanceSheets.pendingFirstReview",
-        title: "待我一级审核",
+        title: "历史考勤 · 原一审范围",
         value: current.attendanceSheets.pendingFirstReview,
-        desc: "数量按我的审核范围统计；入口打开全部可见的一审待办",
+        desc: "数量按我的审核范围统计；点击查看全部可见的一审历史单据",
         accent: "var(--srvf-status-standby)"
       });
     }
     cards.push({
       key: "attendanceSheets.pendingFinalReview",
-      title: "考勤待终审",
+      title: "历史考勤待终审",
       value: current.attendanceSheets.pendingFinalReview,
-      desc: "等待终审的考勤单，点击处理",
+      desc: "查看历史终审待审单据",
       accent: "var(--srvf-status-alert)"
     });
   }
@@ -264,12 +264,6 @@ const {
 } = useApprovalRegistrations();
 
 const {
-  canApprove: attCanApprove,
-  canReject: attCanReject,
-  canFinalApprove: attCanFinalApprove,
-  canFinalReject: attCanFinalReject,
-  stateBlocked: attStateBlocked,
-  stateTip: attStateTip,
   loading: attLoading,
   error: attError,
   statusFilter: attStatusFilter,
@@ -283,10 +277,6 @@ const {
   statusMeta: attStatusMeta,
   onSearch: attOnSearch,
   onFilterChange: attOnFilterChange,
-  handleApprove: attHandleApprove,
-  handleReject: attHandleReject,
-  handleFinalApprove: attHandleFinalApprove,
-  handleFinalReject: attHandleFinalReject,
   goCockpit: attGoCockpit,
   handleSizeChange: attHandleSizeChange,
   handleCurrentChange: attHandleCurrentChange
@@ -549,7 +539,7 @@ onMounted(() => {
     <PureTableBar
       v-else-if="activeQueue?.kind === 'attendances'"
       :key="narrowApprovalQueue ? 'attendance-compact' : 'attendance-wide'"
-      title="考勤审批"
+      title="历史考勤（只读）"
       :columns="narrowApprovalQueue ? attCompactColumns : attColumns"
       @refresh="attOnSearch"
     >
@@ -631,112 +621,6 @@ onMounted(() => {
                 活动详情
               </el-button>
             </div>
-          </template>
-          <template #operation="{ row }">
-            <!--
-                  按钮态由后端逐条裁决：明确被拒才置灰并给出原因
-                  （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
-                  绝不因为这个增强接口挂了把按钮全灰掉。
-                -->
-            <el-tooltip
-              v-if="attCanApprove && row.statusCode === 'pending'"
-              :content="attStateTip(row.id, 'attendance.approve.sheet')"
-              :disabled="!attStateBlocked(row.id, 'attendance.approve.sheet')"
-            >
-              <span class="inline-block">
-                <el-button
-                  class="reset-margin"
-                  type="primary"
-                  :size="size"
-                  :disabled="
-                    attStateBlocked(row.id, 'attendance.approve.sheet')
-                  "
-                  @click="attHandleApprove(row)"
-                >
-                  一级通过
-                </el-button>
-              </span>
-            </el-tooltip>
-            <!--
-                  按钮态由后端逐条裁决：明确被拒才置灰并给出原因
-                  （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
-                  绝不因为这个增强接口挂了把按钮全灰掉。
-                -->
-            <el-tooltip
-              v-if="attCanReject && row.statusCode === 'pending'"
-              :content="attStateTip(row.id, 'attendance.reject.sheet')"
-              :disabled="!attStateBlocked(row.id, 'attendance.reject.sheet')"
-            >
-              <span class="inline-block">
-                <el-button
-                  class="reset-margin"
-                  plain
-                  type="danger"
-                  :size="size"
-                  :disabled="attStateBlocked(row.id, 'attendance.reject.sheet')"
-                  @click="attHandleReject(row)"
-                >
-                  一级驳回
-                </el-button>
-              </span>
-            </el-tooltip>
-            <!--
-                  按钮态由后端逐条裁决：明确被拒才置灰并给出原因
-                  （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
-                  绝不因为这个增强接口挂了把按钮全灰掉。
-                -->
-            <el-tooltip
-              v-if="
-                attCanFinalApprove && row.statusCode === 'pending_final_review'
-              "
-              :content="attStateTip(row.id, 'attendance.final-approve.sheet')"
-              :disabled="
-                !attStateBlocked(row.id, 'attendance.final-approve.sheet')
-              "
-            >
-              <span class="inline-block">
-                <el-button
-                  class="reset-margin"
-                  type="primary"
-                  :size="size"
-                  :disabled="
-                    attStateBlocked(row.id, 'attendance.final-approve.sheet')
-                  "
-                  @click="attHandleFinalApprove(row)"
-                >
-                  终审通过
-                </el-button>
-              </span>
-            </el-tooltip>
-            <!--
-                  按钮态由后端逐条裁决：明确被拒才置灰并给出原因
-                  （「状态不允许」与「没权限」文案分开）；查不到就维持原判断，
-                  绝不因为这个增强接口挂了把按钮全灰掉。
-                -->
-            <el-tooltip
-              v-if="
-                attCanFinalReject && row.statusCode === 'pending_final_review'
-              "
-              :content="attStateTip(row.id, 'attendance.final-reject.sheet')"
-              :disabled="
-                !attStateBlocked(row.id, 'attendance.final-reject.sheet')
-              "
-            >
-              <span class="inline-block">
-                <el-button
-                  class="reset-margin"
-                  plain
-                  type="danger"
-                  :size="size"
-                  :disabled="
-                    attStateBlocked(row.id, 'attendance.final-reject.sheet')
-                  "
-                  @click="attHandleFinalReject(row)"
-                >
-                  终审驳回
-                </el-button>
-              </span>
-            </el-tooltip>
           </template>
         </pure-table>
       </template>
@@ -1064,21 +948,6 @@ onMounted(() => {
   gap: 4px 8px;
   align-items: center;
   color: var(--el-text-color-secondary);
-}
-
-:deep(td.attendance-operation > .cell) {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  justify-content: center;
-  padding-block: 2px;
-}
-
-@media (width <= 640px) {
-  :deep(td.attendance-operation > .cell) {
-    flex-direction: column;
-    align-items: center;
-  }
 }
 
 .queue-feedback {

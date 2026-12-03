@@ -66,7 +66,7 @@ const lifecycle = computed(() => {
         ? { title: statusText("terminated"), description: "活动已提前终止" }
         : {
             title: statusText("completed"),
-            description: "提交考勤单并完成两级审核"
+            description: "查看活动参与情况"
           }
   ];
   if (code === "completed")
@@ -252,28 +252,12 @@ const registrationBulkLimitReached = computed(
 
 const {
   canRead: attCanRead,
-  canCreate: attCanCreate,
-  canUpdate: attCanUpdate,
-  canApprove: attCanApprove,
-  canReject: attCanReject,
-  canFinalApprove: attCanFinalApprove,
-  canFinalReject: attCanFinalReject,
-  canDelete: attCanDelete,
   loading: attLoading,
   columns: attColumns,
   dataList: attDataList,
   pagination: attPagination,
   statusMeta: attStatusMeta,
   onSearch: attOnSearch,
-  openCreateDialog: attOpenCreateDialog,
-  openEditDialog: attOpenEditDialog,
-  handleApprove: attHandleApprove,
-  handleReject: attHandleReject,
-  handleFinalApprove: attHandleFinalApprove,
-  handleFinalReject: attHandleFinalReject,
-  canReopenSheet: attCanReopenSheet,
-  handleReopenSheet: attHandleReopenSheet,
-  handleDelete: attHandleDelete,
   openReviewDetail: attOpenReviewDetail,
   reviewDetailVisible: attReviewDetailVisible,
   reviewDetailLoading: attReviewDetailLoading,
@@ -356,10 +340,6 @@ const durationBuckets = computed(() => {
 /* --------------- Tab：GPS 打卡（证据只读 + 由打卡生成考勤草稿） --------------- */
 const {
   canRead: ciCanRead,
-  canUseDraft: ciCanUseDraft,
-  isCancelled: ciIsCancelled,
-  activityNotEndedYet: ciNotEndedYet,
-  setActivityStatus: ciSetActivityStatus,
   loading: ciLoading,
   loadFailed: ciLoadFailed,
   retryFailedLoad: ciRetryFailedLoad,
@@ -374,15 +354,10 @@ const {
   draftVisible: ciDraftVisible,
   draftRows: ciDraftRows,
   absentRegistrations: ciAbsent,
-  sheetCount: ciSheetCount,
-  willSplit: ciWillSplit,
-  roleOptions: ciRoleOptions,
-  statusOptions: ciStatusOptions,
-  submitting: ciSubmitting,
-  generateDraft: ciGenerateDraft,
-  discardDraft: ciDiscardDraft,
-  removeDraftRow: ciRemoveDraftRow,
-  submitDraft: ciSubmitDraft
+  previewDraft: ciPreviewDraft,
+  closeDraft: ciCloseDraft,
+  roleLabel: ciRoleLabel,
+  statusLabel: ciStatusLabel
 } = useActivityCheckIns(activityId);
 
 onMounted(async () => {
@@ -398,7 +373,6 @@ onMounted(async () => {
   // 核对 hook 要先知道活动状态,才能决定发不发 reconciliation 那个 completed-only 端点
   recSetActivityStatus(detail.value?.statusCode);
   recOnSearch();
-  ciSetActivityStatus(detail.value?.statusCode, detail.value?.phase);
   ciOnSearch();
 });
 </script>
@@ -768,18 +742,13 @@ onMounted(async () => {
           />
         </el-tab-pane>
 
-        <el-tab-pane label="考勤" name="attendances">
+        <el-tab-pane label="历史考勤" name="attendances">
           <template v-if="attCanRead">
             <PureTableBar
-              title="考勤管理"
+              title="历史考勤（只读）"
               :columns="attColumns"
               @refresh="attOnSearch"
             >
-              <template v-if="attCanCreate" #buttons>
-                <el-button type="primary" @click="attOpenCreateDialog">
-                  提交考勤单据
-                </el-button>
-              </template>
               <template v-slot="{ size, dynamicColumns }">
                 <pure-table
                   row-key="id"
@@ -813,85 +782,6 @@ onMounted(async () => {
                       @click="attOpenReviewDetail(row)"
                     >
                       查看明细
-                    </el-button>
-                    <el-button
-                      v-if="attCanUpdate && row.statusCode === 'pending'"
-                      class="reset-margin"
-                      link
-                      :size="size"
-                      @click="attOpenEditDialog(row)"
-                    >
-                      编辑
-                    </el-button>
-                    <el-button
-                      v-if="attCanApprove && row.statusCode === 'pending'"
-                      class="reset-margin"
-                      link
-                      type="success"
-                      :size="size"
-                      @click="attHandleApprove(row)"
-                    >
-                      一级通过
-                    </el-button>
-                    <el-button
-                      v-if="attCanReject && row.statusCode === 'pending'"
-                      class="reset-margin"
-                      link
-                      type="danger"
-                      :size="size"
-                      @click="attHandleReject(row)"
-                    >
-                      一级驳回
-                    </el-button>
-                    <el-button
-                      v-if="
-                        attCanFinalApprove &&
-                        row.statusCode === 'pending_final_review'
-                      "
-                      class="reset-margin"
-                      link
-                      type="success"
-                      :size="size"
-                      @click="attHandleFinalApprove(row)"
-                    >
-                      终审通过
-                    </el-button>
-                    <el-button
-                      v-if="
-                        attCanFinalReject &&
-                        row.statusCode === 'pending_final_review'
-                      "
-                      class="reset-margin"
-                      link
-                      type="danger"
-                      :size="size"
-                      @click="attHandleFinalReject(row)"
-                    >
-                      终审驳回
-                    </el-button>
-                    <!--
-                      撤回终审:仅已终审通过的单据;attendance.reopen.sheet 码
-                      biz-admin 不持有,故按码显隐而不是让人点了才被拒
-                    -->
-                    <el-button
-                      v-if="attCanReopenSheet && row.statusCode === 'approved'"
-                      class="reset-margin"
-                      link
-                      type="warning"
-                      :size="size"
-                      @click="attHandleReopenSheet(row)"
-                    >
-                      撤回终审
-                    </el-button>
-                    <el-button
-                      v-if="attCanDelete && row.statusCode === 'pending'"
-                      class="reset-margin"
-                      link
-                      type="danger"
-                      :size="size"
-                      @click="attHandleDelete(row)"
-                    >
-                      删除
                     </el-button>
                   </template>
                 </pure-table>
@@ -1133,7 +1023,7 @@ onMounted(async () => {
         <el-tab-pane label="GPS 打卡" name="checkins">
           <template v-if="ciCanRead">
             <p class="ci-privacy">
-              打卡记录显示队员与活动地点的距离，具体坐标受隐私保护。
+              队员在移动端扫描场次二维码签到、签退。本页仅供查看打卡凭据，不显示具体坐标。
             </p>
 
             <PureTableBar
@@ -1142,18 +1032,9 @@ onMounted(async () => {
               @refresh="ciOnSearch"
             >
               <template #buttons>
-                <!-- 生成/提交要创建码;活动已取消则不给这条路(审批入口在考勤页签,不受影响) -->
-                <el-button
-                  v-if="ciCanUseDraft"
-                  type="primary"
-                  :loading="ciDraftLoading"
-                  @click="ciGenerateDraft"
-                >
-                  用打卡记录生成考勤草稿
+                <el-button :loading="ciDraftLoading" @click="ciPreviewDraft">
+                  预览历史考勤草稿
                 </el-button>
-                <span v-else-if="ciIsCancelled" class="ci-note">
-                  活动已取消，不能再由打卡生成考勤；已提交的考勤仍可在「考勤」页签继续审核
-                </span>
               </template>
               <template v-slot="{ size, dynamicColumns }">
                 <pure-table
@@ -1205,51 +1086,15 @@ onMounted(async () => {
               </template>
             </PureTableBar>
 
-            <!-- 草稿编辑器：本地可改,未落库;确认后才走既有考勤提交端点 -->
             <el-card v-if="ciDraftVisible" shadow="never" class="mt-4">
               <template #header>
                 <div class="ci-draft-head">
                   <span
-                    >考勤草稿（共 {{ ciDraftRows.length }} 条，尚未提交）</span
+                    >历史考勤草稿（只读，共 {{ ciDraftRows.length }} 条）</span
                   >
-                  <div>
-                    <el-button
-                      type="primary"
-                      :loading="ciSubmitting"
-                      :disabled="ciDraftRows.length === 0"
-                      @click="ciSubmitDraft"
-                    >
-                      提交考勤
-                    </el-button>
-                    <el-button @click="ciDiscardDraft">放弃草稿</el-button>
-                  </div>
+                  <el-button @click="ciCloseDraft">关闭预览</el-button>
                 </div>
               </template>
-
-              <el-alert
-                v-if="ciNotEndedYet"
-                class="mb-3"
-                type="warning"
-                :closable="false"
-                show-icon
-                title="活动还没结束，现在提交多半会被拒"
-              >
-                <span class="text-xs/5">
-                  忘签退的人，草稿会拿「活动结束时间」当签退时间补上，而那个时刻还没到；
-                  后端要求签退时间不得晚于当前时间，会整张单退回。建议活动结束后再生成草稿，
-                  或先把这些人的时长手工改成实际值。
-                </span>
-              </el-alert>
-
-              <el-alert
-                v-if="ciWillSplit"
-                class="mb-3"
-                type="warning"
-                :closable="false"
-                show-icon
-                :title="`记录数超过单张考勤单上限，提交时将拆成 ${ciSheetCount} 张单据`"
-              />
-
               <el-alert
                 v-if="ciAbsent.length"
                 class="mb-3"
@@ -1268,7 +1113,6 @@ onMounted(async () => {
                   </span>
                   <div class="mt-1">
                     这些人<strong>不会</strong>被写进草稿——没打卡就是没打卡，系统不替他们编造考勤记录。
-                    如果确实到场了，请核实后在「考勤」页签手工新建单据补录。
                   </div>
                 </div>
               </el-alert>
@@ -1299,61 +1143,20 @@ onMounted(async () => {
                 </el-table-column>
                 <el-table-column label="考勤角色" min-width="150">
                   <template #default="{ row }">
-                    <el-select v-model="row.roleCode" size="small" filterable>
-                      <el-option
-                        v-for="opt in ciRoleOptions"
-                        :key="opt.value"
-                        :label="opt.label"
-                        :value="opt.value"
-                      />
-                    </el-select>
+                    {{ ciRoleLabel(row.roleCode) }}
                   </template>
                 </el-table-column>
                 <el-table-column label="状态" min-width="130">
                   <template #default="{ row }">
-                    <el-select
-                      v-model="row.attendanceStatusCode"
-                      size="small"
-                      filterable
-                    >
-                      <el-option
-                        v-for="opt in ciStatusOptions"
-                        :key="opt.value"
-                        :label="opt.label"
-                        :value="opt.value"
-                      />
-                    </el-select>
+                    {{ ciStatusLabel(row.attendanceStatusCode) }}
                   </template>
                 </el-table-column>
-                <el-table-column label="时长(小时)" min-width="120">
-                  <template #default="{ row }">
-                    <el-input-number
-                      v-model="row.serviceHours"
-                      size="small"
-                      :min="0"
-                      :precision="2"
-                      :step="0.5"
-                      controls-position="right"
-                    />
-                  </template>
-                </el-table-column>
-                <el-table-column label="操作" width="90" fixed="right">
-                  <template #default="{ $index }">
-                    <el-button
-                      link
-                      type="danger"
-                      size="small"
-                      @click="ciRemoveDraftRow($index)"
-                    >
-                      移除
-                    </el-button>
-                  </template>
-                </el-table-column>
+                <el-table-column
+                  label="时长(小时)"
+                  prop="serviceHours"
+                  min-width="120"
+                />
               </el-table>
-              <div class="ci-note mt-2">
-                草稿只在本页，未保存到服务器；「提交考勤」后才会创建考勤单并进入待一级审核。
-                考勤角色已按各人报名的岗位自动带出，贡献值由后端按该角色计算，无需也不应在这里改成通用角色。
-              </div>
             </el-card>
           </template>
           <SrvfPermEmpty

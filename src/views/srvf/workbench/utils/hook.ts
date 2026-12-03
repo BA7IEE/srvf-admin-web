@@ -6,7 +6,6 @@ import type { PaginationProps } from "@pureadmin/table";
 import { ElMessageBox } from "element-plus";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
-import { useActionStates } from "@/srvf-kit";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import {
   getAllRegistrations,
@@ -20,14 +19,6 @@ import {
   cancelRegistration,
   registrationReviewErrorMessage
 } from "@/api/srvf-registration";
-import {
-  approveAttendanceSheet,
-  rejectAttendanceSheet,
-  finalApproveAttendanceSheet,
-  finalRejectAttendanceSheet,
-  finalReviewErrorMessage,
-  firstReviewErrorMessage
-} from "@/api/srvf-attendance";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 import { resolveLabelMap } from "@/api/srvf-meta";
 
@@ -378,33 +369,6 @@ export function useApprovalAttendance() {
   dict.ensureTypes(["attendance_sheet_status"]);
 
   const canRead = hasPerms("attendance.read.sheet");
-  /**
-   * 批量按钮态：把「有码但超范围」与「状态不允许」提前问清楚，
-   * 并让这两种情况在 tooltip 上区分开（前者找管理员，后者等状态流转）。
-   */
-  const {
-    load: loadStates,
-    isBlocked: stateBlocked,
-    blockTip: stateTip,
-    buildItems: buildStateItems
-  } = useActionStates();
-
-  /** 这一页四个动作各问一次（同一张单子四个按钮） */
-  const SHEET_ACTIONS = [
-    "attendance.approve.sheet",
-    "attendance.reject.sheet",
-    "attendance.final-approve.sheet",
-    "attendance.final-reject.sheet"
-  ];
-  function loadActionStates(sheetIds: string[]) {
-    loadStates(buildStateItems("attendance_sheet", sheetIds, SHEET_ACTIONS));
-  }
-
-  const canApprove = hasPerms("attendance.approve.sheet");
-  const canReject = hasPerms("attendance.reject.sheet");
-  const canFinalApprove = hasPerms("attendance.final-approve.sheet");
-  const canFinalReject = hasPerms("attendance.final-reject.sheet");
-
   const dataList = ref<AdminAttendanceSheetItem[]>([]);
   const loading = ref(false);
   const error = ref("");
@@ -438,12 +402,6 @@ export function useApprovalAttendance() {
     }))
   ]);
 
-  const operationColumn = {
-    label: "办理",
-    className: "attendance-operation",
-    slot: "operation"
-  };
-
   const columns: TableColumnList = [
     {
       label: "活动",
@@ -464,13 +422,11 @@ export function useApprovalAttendance() {
       minWidth: 165,
       formatter: ({ submittedAt }) =>
         submittedAt ? dayjs(submittedAt).format("YYYY-MM-DD HH:mm") : "—"
-    },
-    { ...operationColumn, fixed: "right", width: 220 }
+    }
   ];
 
   const compactColumns: TableColumnList = [
-    { label: "考勤单据", prop: "activityTitle", slot: "attendanceActivity" },
-    { ...operationColumn, width: 110 }
+    { label: "考勤单据", prop: "activityTitle", slot: "attendanceActivity" }
   ];
 
   let latestRead = 0;
@@ -505,14 +461,11 @@ export function useApprovalAttendance() {
       );
       if (read !== latestRead) return;
       submitterLabels.value = { ...submitterLabels.value, ...resolved };
-      // 一次问清这一页按钮该亮该灰：hasPerms 答不了 scope 与状态机两件事，
-      // 由后端逐条裁决。失败/查不到一律降级为「不拦」，见 useActionStates 注释。
-      loadActionStates(data.items.map(i => i.id));
     } catch (cause: unknown) {
       if (read !== latestRead) return;
       dataList.value = [];
       // 读取失败未改变已知页数；清零会让分页控件自动跳回首页。
-      error.value = bizErrorMessage(cause, "加载待审考勤失败");
+      error.value = bizErrorMessage(cause, "加载历史考勤失败");
       message(error.value, { type: "error" });
     } finally {
       if (read === latestRead) loading.value = false;
@@ -535,142 +488,6 @@ export function useApprovalAttendance() {
   }
 
   /** 一级通过（pending → pending_final_review；reviewNote 可空；前置校验由后端裁决 → 弹其 message） */
-  function handleApprove(row: AdminAttendanceSheetItem) {
-    ElMessageBox.prompt(
-      `确定一级通过「${submitterName(row)}」在「${row.activityTitle ?? row.activityId}」提交的考勤单据吗？可填写审核备注（可空）。`,
-      "一级通过",
-      {
-        confirmButtonText: "确定通过",
-        cancelButtonText: "返回",
-        type: "info",
-        inputType: "textarea",
-        inputPlaceholder: "审核备注（可空；≤ 500）",
-        inputValidator: (val: string) => {
-          if (val && val.length > 500) return "审核备注不能超过 500 字";
-          return true;
-        }
-      }
-    )
-      .then(async ({ value }) => {
-        try {
-          await approveAttendanceSheet(
-            row.id,
-            value ? { reviewNote: value } : {}
-          );
-          message("已一级通过", { type: "success" });
-          onSearch();
-        } catch (error: any) {
-          message(firstReviewErrorMessage(error, "一级通过失败"), {
-            type: "error"
-          });
-          // 失败可能是并发审批的输家（22030）：状态已被他人改过，重拉一次让界面回到真实状态
-          onSearch();
-        }
-      })
-      .catch(() => {});
-  }
-
-  /** 一级驳回（pending → rejected；reviewNote 必填；后端拒绝弹其 message） */
-  function handleReject(row: AdminAttendanceSheetItem) {
-    ElMessageBox.prompt(
-      `确定一级驳回「${submitterName(row)}」提交的考勤单据吗？请填写驳回理由（必填）。`,
-      "一级驳回",
-      {
-        confirmButtonText: "确定驳回",
-        cancelButtonText: "返回",
-        type: "warning",
-        inputType: "textarea",
-        inputPlaceholder: "驳回理由（必填；≤ 500）",
-        inputValidator: (val: string) => {
-          if (!val || !val.trim()) return "驳回理由为必填项";
-          if (val.length > 500) return "驳回理由不能超过 500 字";
-          return true;
-        }
-      }
-    )
-      .then(async ({ value }) => {
-        try {
-          await rejectAttendanceSheet(row.id, { reviewNote: value });
-          message("已一级驳回", { type: "success" });
-          onSearch();
-        } catch (error: any) {
-          message(firstReviewErrorMessage(error, "一级驳回失败"), {
-            type: "error"
-          });
-          // 同上：并发冲突时重拉，避免用户对着过期状态再点一次
-          onSearch();
-        }
-      })
-      .catch(() => {});
-  }
-
-  /** 终审通过（pending_final_review → approved；finalReviewNote 可空；贡献值正式生效；后端拒绝弹其 message） */
-  function handleFinalApprove(row: AdminAttendanceSheetItem) {
-    ElMessageBox.prompt(
-      `确定终审通过「${submitterName(row)}」提交的考勤单据吗？贡献值将正式生效。可填写终审备注（可空）。`,
-      "终审通过",
-      {
-        confirmButtonText: "确定终审通过",
-        cancelButtonText: "返回",
-        type: "info",
-        inputType: "textarea",
-        inputPlaceholder: "终审备注（可空；≤ 500）",
-        inputValidator: (val: string) => {
-          if (val && val.length > 500) return "终审备注不能超过 500 字";
-          return true;
-        }
-      }
-    )
-      .then(async ({ value }) => {
-        try {
-          await finalApproveAttendanceSheet(
-            row.id,
-            value ? { finalReviewNote: value } : {}
-          );
-          message("已终审通过", { type: "success" });
-          onSearch();
-        } catch (error: any) {
-          message(finalReviewErrorMessage(error, "终审通过失败"), {
-            type: "error"
-          });
-        }
-      })
-      .catch(() => {});
-  }
-
-  /** 终审驳回（pending_final_review → final_rejected；finalReviewNote 必填；后端拒绝弹其 message） */
-  function handleFinalReject(row: AdminAttendanceSheetItem) {
-    ElMessageBox.prompt(
-      `确定终审驳回「${submitterName(row)}」提交的考勤单据吗？请填写终审驳回理由（必填）。`,
-      "终审驳回",
-      {
-        confirmButtonText: "确定终审驳回",
-        cancelButtonText: "返回",
-        type: "warning",
-        inputType: "textarea",
-        inputPlaceholder: "终审驳回理由（必填；≤ 500）",
-        inputValidator: (val: string) => {
-          if (!val || !val.trim()) return "终审驳回理由为必填项";
-          if (val.length > 500) return "终审驳回理由不能超过 500 字";
-          return true;
-        }
-      }
-    )
-      .then(async ({ value }) => {
-        try {
-          await finalRejectAttendanceSheet(row.id, { finalReviewNote: value });
-          message("已终审驳回", { type: "success" });
-          onSearch();
-        } catch (error: any) {
-          message(finalReviewErrorMessage(error, "终审驳回失败"), {
-            type: "error"
-          });
-        }
-      })
-      .catch(() => {});
-  }
-
-  /** 跳进该单据所属活动的作战室（含考勤审核详情等深操作）；页签标题带活动名 */
   function goCockpit(row: AdminAttendanceSheetItem) {
     useMultiTagsStoreHook().handleTags("push", {
       path: "/srvf/activities-domain/activities/:id",
@@ -683,12 +500,6 @@ export function useApprovalAttendance() {
 
   return {
     canRead,
-    canApprove,
-    canReject,
-    canFinalApprove,
-    canFinalReject,
-    stateBlocked,
-    stateTip,
     loading,
     error,
     statusFilter,
@@ -702,10 +513,6 @@ export function useApprovalAttendance() {
     statusMeta,
     onSearch,
     onFilterChange,
-    handleApprove,
-    handleReject,
-    handleFinalApprove,
-    handleFinalReject,
     goCockpit,
     handleSizeChange,
     handleCurrentChange
