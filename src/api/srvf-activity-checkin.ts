@@ -8,12 +8,6 @@ type PageResult<T> = {
   pageSize: number;
 };
 
-/**
- * 后端单次创建考勤单的 records 上限（`ArrayMaxSize(200)`）。
- * 草稿超过这个数必须**分批建多张单据**，交接文档明令「不能静默截断」。
- */
-export const ATTENDANCE_RECORDS_MAX_PER_SHEET = 200;
-
 /* ============================ GPS 打卡证据 ============================ */
 
 /** 打卡证据里的队员摘要。 */
@@ -123,13 +117,10 @@ export type AttendanceSheetDraft = {
 };
 
 /**
- * 由打卡记录生成考勤提交草稿
+ * 由打卡记录生成只读历史草稿，不是新版结算草稿。
  * `GET /api/admin/v1/activities/{activityId}/attendance-sheet-draft`
  * （rbac: `attendance.read.sheet`）。
  *
- * **只读不落库**：拿到后在前端本地结合 flags 编辑 records，再走既有
- * `POST .../attendance-sheets` 提交。读得到草稿 ≠ 能提交——提交另需
- * `attendance.create.sheet`，两个按钮分别门控。
  */
 export const getAttendanceSheetDraft = (activityId: string) =>
   http.request<Envelope<AttendanceSheetDraft>>(

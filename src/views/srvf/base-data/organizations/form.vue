@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import ReCol from "@/components/ReCol";
 import type { FormRules } from "element-plus";
 
@@ -16,11 +16,20 @@ export type OrgFormModel = {
   sortOrder: number;
 };
 
+export type NodeTypeState =
+  | "loading"
+  | "ready"
+  | "empty"
+  | "forbidden"
+  | "failed";
+
 const props = withDefaults(
   defineProps<{
     formInline?: OrgFormModel;
-    /** 节点类别下拉（node_type 字典；空 = 字典不可用，选择器禁用） */
-    nodeTypeOptions?: Array<{ label: string; value: string }>;
+    nodeTypeOptions: Array<{ label: string; value: string }>;
+    nodeTypeState: NodeTypeState;
+    originalNodeType?: string;
+    retryNodeTypes: () => void;
   }>(),
   {
     formInline: () => ({
@@ -28,13 +37,32 @@ const props = withDefaults(
       code: "",
       nodeTypeCode: "",
       sortOrder: 0
-    }),
-    nodeTypeOptions: () => []
+    })
   }
 );
 
 const ruleFormRef = ref();
 const newFormInline = ref(props.formInline);
+const hasOption = (value?: string) =>
+  props.nodeTypeOptions.some(option => option.value === value);
+const showOriginal = computed(
+  () => !!props.originalNodeType && !hasOption(props.originalNodeType)
+);
+const nodeTypeHint = computed(
+  () =>
+    ({
+      loading: "正在加载节点类别…",
+      ready: "",
+      empty: "没有可用的节点类别，请联系管理员配置",
+      forbidden: "无权读取节点类别，请联系管理员",
+      failed: "节点类别加载失败，请重试"
+    })[props.nodeTypeState]
+);
+
+function canSubmitNodeType() {
+  const value = newFormInline.value.nodeTypeCode;
+  return !!value && (value === props.originalNodeType || hasOption(value));
+}
 
 const rules: FormRules = {
   name: [{ required: true, message: "请输入节点名", trigger: "blur" }],
@@ -54,7 +82,7 @@ function getRef() {
   return ruleFormRef.value;
 }
 
-defineExpose({ getRef });
+defineExpose({ getRef, canSubmitNodeType });
 </script>
 
 <template>
@@ -86,13 +114,20 @@ defineExpose({ getRef });
       <re-col>
         <el-form-item label="节点类别" prop="nodeTypeCode">
           <el-select
-            v-if="nodeTypeOptions.length"
             v-model="newFormInline.nodeTypeCode"
             class="w-full!"
+            :disabled="nodeTypeState !== 'ready'"
+            :loading="nodeTypeState === 'loading'"
             clearable
             filterable
             placeholder="选择节点类别（队 / 部 / 组…）"
           >
+            <el-option
+              v-if="showOriginal"
+              :label="`${originalNodeType}（原类别）`"
+              :value="originalNodeType"
+              disabled
+            />
             <el-option
               v-for="opt in nodeTypeOptions"
               :key="opt.value"
@@ -100,12 +135,17 @@ defineExpose({ getRef });
               :value="opt.value"
             />
           </el-select>
-          <el-input
-            v-else
-            v-model="newFormInline.nodeTypeCode"
-            disabled
-            placeholder="节点类别选项不可用（需字典读取权限），请联系管理员"
-          />
+          <div v-if="nodeTypeHint" class="flex flex-wrap items-center gap-x-2">
+            <span role="status">{{ nodeTypeHint }}</span>
+            <el-button
+              v-if="nodeTypeState === 'failed'"
+              link
+              type="primary"
+              @click="retryNodeTypes()"
+            >
+              重试
+            </el-button>
+          </div>
         </el-form-item>
       </re-col>
       <re-col>

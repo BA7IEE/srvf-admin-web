@@ -12,14 +12,14 @@ const approvalQueues = [
   },
   {
     task: "attendance-first",
-    label: "考勤待一级审核",
+    label: "历史考勤待一级审核",
     permission: "attendance.read.sheet",
     kind: "attendances",
     status: "pending"
   },
   {
     task: "attendance-final",
-    label: "考勤待终审",
+    label: "历史考勤待终审",
     permission: "attendance.read.sheet",
     kind: "attendances",
     status: "pending_final_review"
