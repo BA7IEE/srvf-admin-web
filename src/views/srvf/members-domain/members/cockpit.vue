@@ -665,7 +665,7 @@ const {
   handleCurrentChange: arecHandleCurrentChange
 } = useMemberAttendanceRecords(memberId);
 
-/* --------------- Tab：贡献值（生涯累计 capped 总分,只读单值;直接展示别再算） --------------- */
+/* --------------- Tab：贡献值与参与汇总 --------------- */
 const {
   canRead: contribCanRead,
   loading: contribLoading,
@@ -674,6 +674,18 @@ const {
   participation: contribParticipation,
   onSearch: contribOnSearch
 } = useMemberContribution(memberId);
+
+const contribEmpty = computed(() => {
+  const summary = contribParticipation.value;
+  // 只有完整汇总可以判空；单独读到 0 分不能说明没有记录。
+  return (
+    summary !== null &&
+    summary.recordCount === 0 &&
+    summary.activityCount === 0 &&
+    Number(summary.totalServiceHours) === 0 &&
+    Number(summary.contributionPoints) === 0
+  );
+});
 
 const tabAccess: Record<CockpitTab, boolean> = {
   overview: true,
@@ -1669,8 +1681,12 @@ onMounted(() => {
           <template v-if="contribCanRead">
             <el-card v-loading="contribLoading" shadow="never">
               <template #header>参与汇总</template>
+              <p class="contribution-scope">
+                这里显示该队员截至目前的累计数据，不限活动或日期。贡献值按已生效的计分记录和适用规则统计。
+              </p>
+              <p v-if="contribEmpty" role="status">暂无已生效的参与记录</p>
               <div
-                v-if="contribPoints !== null || contribParticipation"
+                v-else-if="contribPoints !== null || contribParticipation"
                 class="participation-summary"
               >
                 <el-statistic
@@ -1678,6 +1694,7 @@ onMounted(() => {
                   title="累计贡献值"
                   :value="Number(contribPoints)"
                   :precision="2"
+                  suffix="分"
                 />
                 <template v-if="contribParticipation">
                   <el-statistic
@@ -1947,6 +1964,12 @@ onMounted(() => {
 
 .contribution-hint {
   margin-top: 12px;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+
+.contribution-scope {
+  margin: 0 0 16px;
   font-size: 13px;
   color: var(--el-text-color-secondary);
 }
