@@ -276,7 +276,7 @@ const groups = computed(() => {
   color: var(--el-text-color-secondary);
 }
 
-:global(.dark) .settings-link-title {
+.dark .settings-link-title {
   color: var(--srvf-navy-tint);
 }
 

@@ -43,7 +43,7 @@ const route = useRoute();
   outline-offset: 2px;
 }
 
-:global(.dark) .settings-location a {
+.dark .settings-location a {
   color: var(--srvf-navy-tint);
 }
 </style>
