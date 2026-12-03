@@ -4,7 +4,7 @@ import { useRoute } from "vue-router";
 import { useActivities } from "./utils/hook";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 
-import Delete from "~icons/ep/delete";
+import type { ActivityItem } from "@/api/srvf-activity";
 import EditPen from "~icons/ep/edit-pen";
 import { SrvfListPage } from "@/srvf-kit";
 import SimpleEntry from "./simple/entry.vue";
@@ -65,6 +65,37 @@ const visibleActivities = computed(() =>
       )
     : dataList.value
 );
+
+function showPublish(row: ActivityItem) {
+  return canPublish && row.statusCode === "draft";
+}
+
+function showComplete(row: ActivityItem) {
+  return canComplete && row.statusCode === "published" && row.phase === "ended";
+}
+
+function showCancel(row: ActivityItem) {
+  return canCancel && row.statusCode !== "cancelled";
+}
+
+function handleActivityAction(command: unknown, row: ActivityItem) {
+  switch (command) {
+    case "publish":
+      if (showPublish(row) && !stateBlocked(row.id, "activity.publish.record"))
+        handlePublish(row);
+      break;
+    case "complete":
+      if (showComplete(row)) handleComplete(row);
+      break;
+    case "cancel":
+      if (showCancel(row) && !stateBlocked(row.id, "activity.cancel.record"))
+        handleCancel(row);
+      break;
+    case "delete":
+      if (canDelete) handleDelete(row);
+      break;
+  }
+}
 
 onMounted(() => {
   if (quickCreate) {
@@ -178,16 +209,6 @@ onMounted(() => {
       >
         {{ row.title }}
       </el-button>
-      <br />
-      <el-button
-        link
-        type="primary"
-        :size="size"
-        :aria-label="`查看详情：${row.title}`"
-        @click="openCockpit(row)"
-      >
-        查看详情
-      </el-button>
     </template>
     <template #operation="{ row, size }">
       <el-button
@@ -200,74 +221,66 @@ onMounted(() => {
       >
         编辑
       </el-button>
-      <!--
-        按钮态由后端逐条裁决：被状态机拒掉时置灰并说明「不是权限问题」。
-        查不到就维持原有的码门 + 状态判断，不因增强接口失败而灰掉按钮。
-      -->
-      <el-tooltip
-        v-if="canPublish && row.statusCode === 'draft'"
-        :content="stateTip(row.id, 'activity.publish.record')"
-        :disabled="!stateBlocked(row.id, 'activity.publish.record')"
-      >
-        <span class="inline-block">
-          <el-button
-            class="reset-margin"
-            link
-            type="success"
-            :size="size"
-            :disabled="stateBlocked(row.id, 'activity.publish.record')"
-            @click="handlePublish(row)"
-          >
-            发布
-          </el-button>
-        </span>
-      </el-tooltip>
-      <!--
-        完结:唯一完结通路(考勤提交不再推进状态)。
-        显示条件必须同时满足后端 complete 的两个前置(published + phase 已结束),
-        否则点了必返 20030。
-      -->
-      <el-button
+      <el-dropdown
         v-if="
-          canComplete && row.statusCode === 'published' && row.phase === 'ended'
+          showPublish(row) || showComplete(row) || showCancel(row) || canDelete
         "
-        class="reset-margin"
-        link
-        type="primary"
-        :size="size"
-        @click="handleComplete(row)"
+        trigger="click"
+        @command="command => handleActivityAction(command, row)"
       >
-        完结
-      </el-button>
-      <el-tooltip
-        v-if="canCancel && row.statusCode !== 'cancelled'"
-        :content="stateTip(row.id, 'activity.cancel.record')"
-        :disabled="!stateBlocked(row.id, 'activity.cancel.record')"
-      >
-        <span class="inline-block">
-          <el-button
-            class="reset-margin"
-            link
-            type="warning"
-            :size="size"
-            :disabled="stateBlocked(row.id, 'activity.cancel.record')"
-            @click="handleCancel(row)"
-          >
-            取消这场活动
-          </el-button>
-        </span>
-      </el-tooltip>
-      <el-button
-        v-if="canDelete"
-        class="reset-margin"
-        link
-        type="danger"
-        :size="size"
-        :icon="useRenderIcon(Delete)"
-        @click="handleDelete(row)"
-      >
-        删除
-      </el-button>
+        <el-button link :size="size" :aria-label="`更多操作 ${row.title}`">
+          更多
+        </el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item
+              v-if="showPublish(row)"
+              command="publish"
+              :disabled="stateBlocked(row.id, 'activity.publish.record')"
+            >
+              <span class="activity-menu-item">
+                发布
+                <small v-if="stateBlocked(row.id, 'activity.publish.record')">
+                  {{ stateTip(row.id, "activity.publish.record") }}
+                </small>
+              </span>
+            </el-dropdown-item>
+            <el-dropdown-item v-if="showComplete(row)" command="complete">
+              完结
+            </el-dropdown-item>
+            <el-dropdown-item
+              v-if="showCancel(row)"
+              :divided="showPublish(row) || showComplete(row)"
+              command="cancel"
+              :disabled="stateBlocked(row.id, 'activity.cancel.record')"
+            >
+              <span
+                class="activity-menu-item"
+                :class="{
+                  'activity-menu-danger': !stateBlocked(
+                    row.id,
+                    'activity.cancel.record'
+                  )
+                }"
+              >
+                取消这场活动
+                <small v-if="stateBlocked(row.id, 'activity.cancel.record')">
+                  {{ stateTip(row.id, "activity.cancel.record") }}
+                </small>
+              </span>
+            </el-dropdown-item>
+            <el-dropdown-item
+              v-if="canDelete"
+              :divided="
+                !showCancel(row) && (showPublish(row) || showComplete(row))
+              "
+              command="delete"
+            >
+              <span class="activity-menu-danger">删除</span>
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
     </template>
   </SrvfListPage>
 </template>
@@ -278,5 +291,19 @@ onMounted(() => {
   height: auto;
   overflow-wrap: anywhere;
   white-space: normal;
+}
+
+.activity-menu-item {
+  display: grid;
+  max-width: min(220px, 72vw);
+  white-space: normal;
+}
+
+.activity-menu-item small {
+  color: var(--el-text-color-secondary);
+}
+
+.activity-menu-danger {
+  color: var(--el-color-danger);
 }
 </style>

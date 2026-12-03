@@ -98,8 +98,9 @@ export function useActivities() {
   const canPublish = hasPerms("activity.publish.record");
   const canCancel = hasPerms("activity.cancel.record");
   const canComplete = hasPerms("activity.complete.record");
-  // 「管理」(进作战室)对任何可见此列表的登录用户开放（作战室 [auth]-only,内部 tab 各自按码门）,
-  // 故操作列恒显;写操作仍按各自 RBAC 码做按钮级显隐。
+  // 列表中可见的活动可通过标题进入详情，办理操作按各自权限显示。
+  const canAct =
+    canUpdate || canDelete || canPublish || canCancel || canComplete;
 
   /** 下拉选项（懒加载；空数组 = 表单退化为文本输入） */
   const activityTypeOptions = ref<ActivityOption[]>([]);
@@ -247,20 +248,28 @@ export function useActivities() {
   });
 
   const columns: TableColumnList = [
-    { label: "标题", prop: "title", minWidth: 180, slot: "detailEntry" },
+    {
+      label: "标题",
+      prop: "title",
+      minWidth: 180,
+      align: "left",
+      slot: "detailEntry"
+    },
     { label: "状态", prop: "statusCode", minWidth: 110, slot: "statusCode" },
     {
       label: "类型",
       prop: "activityTypeCode",
       minWidth: 130,
+      align: "left",
       formatter: ({ activityTypeCode }) =>
         dict.label("activity_type", activityTypeCode)
     },
-    { label: "地点", prop: "location", minWidth: 140 },
+    { label: "地点", prop: "location", minWidth: 140, align: "left" },
     {
       label: "开始时间",
       prop: "startAt",
       minWidth: 160,
+      align: "left",
       formatter: ({ startAt }) =>
         startAt ? dayjs(startAt).format("YYYY-MM-DD HH:mm") : "—"
     },
@@ -270,12 +279,16 @@ export function useActivities() {
       minWidth: 100,
       slot: "isPublicRegistration"
     },
-    {
-      label: "操作",
-      fixed: "right" as const,
-      width: 300,
-      slot: "operation"
-    }
+    ...(canAct
+      ? [
+          {
+            label: "操作",
+            fixed: "right" as const,
+            width: 146,
+            slot: "operation"
+          }
+        ]
+      : [])
   ];
 
   /**
