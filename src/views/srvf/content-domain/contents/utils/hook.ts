@@ -62,6 +62,16 @@ export function useContents() {
     canRead
   });
 
+  function clearFilters() {
+    statusFilter.value = "";
+    keyword.value = "";
+    onFilterChange();
+  }
+
+  function canEdit(row: ContentListItem) {
+    return canUpdate && row.statusCode !== "archived";
+  }
+
   const orgOptions = ref<Option[]>([]);
   let orgResolved = false;
 
@@ -74,7 +84,13 @@ export function useContents() {
   ];
 
   const columns: TableColumnList = [
-    { label: "标题", prop: "title", minWidth: 200, align: "left" },
+    {
+      label: "标题",
+      prop: "title",
+      minWidth: 200,
+      align: "left",
+      slot: "title"
+    },
     {
       label: "类型",
       prop: "contentTypeCode",
@@ -414,6 +430,7 @@ export function useContents() {
     canRead,
     canCreate,
     canUpdate,
+    canEdit,
     canDelete,
     canPublish,
     loading,
@@ -426,6 +443,7 @@ export function useContents() {
     statusMeta,
     onSearch,
     onFilterChange,
+    clearFilters,
     openDialog,
     runStateAction,
     handleDelete,
