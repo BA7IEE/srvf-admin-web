@@ -58,6 +58,8 @@ export type ActivityListQuery = {
   initiatedByMe?: boolean;
   /** true 时列表项附带 registrationCount / attendanceSheetCount */
   includeStats?: boolean;
+  /** 在现有可见范围内，仅分页返回已发布且已结束的活动。 */
+  pendingCompletion?: boolean;
   /** 纳入可见的已归档活动；不改变组织范围及 USER 状态白名单。 */
   includeArchived?: boolean;
 };

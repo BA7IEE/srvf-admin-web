@@ -134,6 +134,7 @@ export function useActivities() {
       q: appliedName.value || undefined,
       initiatedByMe: initiatedByMe.value || undefined,
       statusCode: restricted.value ? undefined : statusCode.value || undefined,
+      pendingCompletion: pendingCompletion || undefined,
       includeArchived: !restricted.value && !statusCode.value ? true : undefined
     }),
     clearRowsOnLoad: true,
