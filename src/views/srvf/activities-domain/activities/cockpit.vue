@@ -24,6 +24,7 @@ import { useActivityFeedbacks } from "./feedbacks/utils/hook";
 import { useActivityReconciliation } from "./reconciliation/utils/hook";
 import { useActivityCheckIns } from "./checkins/utils/hook";
 import ReviewDetail from "../attendances/review-detail.vue";
+import ActivityReadState from "./activity-read-state.vue";
 
 import AddFill from "~icons/ri/add-circle-line";
 import EditPen from "~icons/ep/edit-pen";
@@ -285,6 +286,7 @@ const {
 const {
   canWrite: posCanWrite,
   loading: posLoading,
+  loadFailed: posLoadFailed,
   columns: posColumns,
   dataList: posDataList,
   setActivityWindow: posSetActivityWindow,
@@ -297,6 +299,11 @@ const {
 const {
   canRead: fbCanRead,
   loading: fbLoading,
+  loadFailed: fbLoadFailed,
+  retryFailedLoad: fbRetryFailedLoad,
+  summaryLoading: fbSummaryLoading,
+  summaryFailed: fbSummaryFailed,
+  fetchSummary: fbFetchSummary,
   summary: fbSummary,
   ratingBars: fbRatingBars,
   feedbackRatePercent: fbRatePercent,
@@ -354,6 +361,8 @@ const {
   activityNotEndedYet: ciNotEndedYet,
   setActivityStatus: ciSetActivityStatus,
   loading: ciLoading,
+  loadFailed: ciLoadFailed,
+  retryFailedLoad: ciRetryFailedLoad,
   columns: ciColumns,
   dataList: ciDataList,
   pagination: ciPagination,
@@ -551,8 +560,12 @@ onMounted(async () => {
                 }"
               >
                 <template #empty>
-                  <el-empty
-                    description="还没有岗位：不配岗位时，队员直接报名这个活动；配了岗位后，报名必须选岗位"
+                  <ActivityReadState
+                    :loading="posLoading"
+                    :failed="posLoadFailed"
+                    empty-text="还没有岗位"
+                    error-text="暂时无法读取活动岗位"
+                    @retry="posOnSearch"
                   />
                 </template>
                 <template #operation="{ row, size: btnSize }">
@@ -888,45 +901,57 @@ onMounted(async () => {
 
         <el-tab-pane label="评价" name="feedbacks">
           <template v-if="fbCanRead">
-            <el-card v-loading="fbLoading" shadow="never" class="mb-4">
+            <el-card v-loading="fbSummaryLoading" shadow="never" class="mb-4">
               <template #header>
                 <span>评价汇总</span>
               </template>
-              <div class="fb-summary">
-                <el-statistic title="评价人数" :value="fbSummary?.count ?? 0" />
-                <!--
+              <ActivityReadState
+                v-if="!fbSummary"
+                :loading="fbSummaryLoading"
+                :failed="fbSummaryFailed"
+                empty-text="暂无评价汇总"
+                error-text="暂时无法读取评价汇总"
+                @retry="fbFetchSummary"
+              />
+              <template v-else>
+                <div class="fb-summary">
+                  <el-statistic
+                    title="评价人数"
+                    :value="fbSummary?.count ?? 0"
+                  />
+                  <!--
                   无评价时 avgRating 是 null,必须显示占位而不是 0 分——
                   「0 分」和「还没人评」是两个完全不同的意思。
                   值本身走 value 属性(类型只收数字),占位靠 formatter 出——
                   默认插槽覆盖不了它,会退回属性默认值 0。
                 -->
-                <el-statistic
-                  title="平均星级"
-                  :value="fbSummary?.avgRating ?? 0"
-                  :formatter="avgRatingFormatter"
-                />
-                <el-statistic
-                  title="评价率"
-                  :value="fbRatePercent"
-                  suffix="%"
-                />
-              </div>
-              <div class="fb-bars">
-                <div v-for="b in fbRatingBars" :key="b.rating" class="fb-bar">
-                  <span class="fb-bar__label">{{ b.rating }} 星</span>
-                  <el-progress
-                    :percentage="b.percent"
-                    :stroke-width="10"
-                    :show-text="false"
-                    class="fb-bar__track"
+                  <el-statistic
+                    title="平均星级"
+                    :value="fbSummary?.avgRating ?? 0"
+                    :formatter="avgRatingFormatter"
                   />
-                  <span class="fb-bar__count">{{ b.count }}</span>
+                  <el-statistic
+                    title="评价率"
+                    :value="fbRatePercent"
+                    suffix="%"
+                  />
                 </div>
-              </div>
-              <div class="fb-hint">
-                评价率的分母是「已终审考勤的队员 ∪
-                已评价的队员」去重数，不是报名人数。
-              </div>
+                <div v-if="fbSummary.count > 0" class="fb-bars">
+                  <div v-for="b in fbRatingBars" :key="b.rating" class="fb-bar">
+                    <span class="fb-bar__label">{{ b.rating }} 星</span>
+                    <el-progress
+                      :percentage="b.percent"
+                      :stroke-width="10"
+                      :show-text="false"
+                      class="fb-bar__track"
+                    />
+                    <span class="fb-bar__count">{{ b.count }}</span>
+                  </div>
+                </div>
+                <p v-if="fbSummary.count > 0" class="fb-hint">
+                  评价率按已终审考勤或已评价的队员计算，同一人只计一次。
+                </p>
+              </template>
             </el-card>
 
             <PureTableBar
@@ -944,7 +969,10 @@ onMounted(async () => {
                   :size="size"
                   :data="fbDataList"
                   :columns="dynamicColumns"
-                  :pagination="fbPagination"
+                  :pagination="{
+                    ...fbPagination,
+                    hideOnSinglePage: !fbPagination.total
+                  }"
                   :header-cell-style="{
                     background: 'var(--el-fill-color-light)',
                     color: 'var(--el-text-color-primary)'
@@ -953,8 +981,12 @@ onMounted(async () => {
                   @page-current-change="fbHandleCurrentChange"
                 >
                   <template #empty>
-                    <el-empty
-                      description="还没有评价：活动完结并且考勤生效后，队员才能在小程序里评价"
+                    <ActivityReadState
+                      :loading="fbLoading"
+                      :failed="fbLoadFailed"
+                      empty-text="还没有评价记录"
+                      error-text="暂时无法读取评价明细"
+                      @retry="fbRetryFailedLoad"
                     />
                   </template>
                   <template #rating="{ row }">
@@ -1128,7 +1160,10 @@ onMounted(async () => {
                   :size="size"
                   :data="ciDataList"
                   :columns="dynamicColumns"
-                  :pagination="ciPagination"
+                  :pagination="{
+                    ...ciPagination,
+                    hideOnSinglePage: !ciPagination.total
+                  }"
                   :header-cell-style="{
                     background: 'var(--el-fill-color-light)',
                     color: 'var(--el-text-color-primary)'
@@ -1137,7 +1172,13 @@ onMounted(async () => {
                   @page-current-change="ciHandleCurrentChange"
                 >
                   <template #empty>
-                    <el-empty description="还没有人打卡" />
+                    <ActivityReadState
+                      :loading="ciLoading"
+                      :failed="ciLoadFailed"
+                      empty-text="还没有打卡记录"
+                      error-text="暂时无法读取打卡记录"
+                      @retry="ciRetryFailedLoad"
+                    />
                   </template>
                   <template #flags="{ row }">
                     <template v-if="ciRowFlags(row).length">
