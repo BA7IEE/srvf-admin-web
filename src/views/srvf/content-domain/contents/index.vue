@@ -4,8 +4,7 @@ import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { useContents } from "./utils/hook";
 
 import AddFill from "~icons/ri/add-circle-line";
-import Search from "~icons/ri/search-line";
-import { SrvfListPage, SrvfStatusTag } from "@/srvf-kit";
+import { SrvfFilterBar, SrvfListPage, SrvfStatusTag } from "@/srvf-kit";
 import { CONTENT_STATUS_LABEL, CONTENT_STATUS_TAG } from "@/api/srvf-content";
 
 defineOptions({
@@ -46,33 +45,30 @@ onMounted(() => {
   <SrvfListPage
     :can-read="canRead"
     title="内容发布"
-    intro="管理面向队员或公众的内容。"
     :columns="columns"
     :loading="loading"
     :data-list="dataList"
     :pagination="pagination"
     flow-on-narrow
+    compact-empty
+    content-align="left"
     empty-action="查看内容"
     empty-code="content.read.record"
     @refresh="onSearch"
     @page-size-change="handleSizeChange"
     @page-current-change="handleCurrentChange"
   >
-    <template #banner>
-      <el-form
-        inline
-        class="content-filters"
-        aria-label="内容筛选"
-        @submit.prevent="onFilterChange"
+    <template #filters>
+      <SrvfFilterBar
+        :loading="loading"
+        @apply="onFilterChange"
+        @reset="clearFilters"
       >
-        <el-form-item label="状态" for="content-status">
-          <el-select
-            id="content-status"
-            v-model="statusFilter"
-            class="w-32!"
-            placeholder="全部状态"
-            @change="onFilterChange"
-          >
+        <el-form-item label="关键词">
+          <el-input v-model="keyword" placeholder="标题或正文" clearable />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-select v-model="statusFilter" placeholder="全部状态">
             <el-option
               v-for="opt in statusOptions"
               :key="opt.value"
@@ -81,22 +77,7 @@ onMounted(() => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="关键词" for="content-keyword">
-          <el-input
-            id="content-keyword"
-            v-model="keyword"
-            class="w-44!"
-            placeholder="标题/正文关键词"
-            clearable
-            :prefix-icon="useRenderIcon(Search)"
-            @clear="onFilterChange"
-          />
-        </el-form-item>
-        <el-form-item>
-          <el-button native-type="submit" type="primary">搜索</el-button>
-          <el-button @click="clearFilters">清除筛选</el-button>
-        </el-form-item>
-      </el-form>
+      </SrvfFilterBar>
     </template>
     <template #buttons>
       <el-button
@@ -113,7 +94,7 @@ onMounted(() => {
         v-if="canEdit(row)"
         link
         type="primary"
-        class="content-title"
+        class="content-title srvf-list-link"
         @click="openDialog('编辑', row)"
       >
         {{ row.title }}
@@ -183,7 +164,7 @@ onMounted(() => {
               :divided="
                 canUpdate || (canPublish && row.statusCode === 'published')
               "
-              class="text-danger"
+              class="list-destructive"
               @click="handleDelete(row)"
             >
               删除
@@ -196,17 +177,6 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.content-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin-bottom: 12px;
-}
-
-.content-filters :deep(.el-form-item) {
-  margin: 0;
-}
-
 .content-title {
   max-width: 100%;
   height: auto;
@@ -215,8 +185,7 @@ onMounted(() => {
   white-space: normal;
 }
 
-.content-title:focus-visible {
-  outline: 2px solid currentcolor;
-  outline-offset: 2px;
+.list-destructive {
+  color: var(--el-color-danger);
 }
 </style>

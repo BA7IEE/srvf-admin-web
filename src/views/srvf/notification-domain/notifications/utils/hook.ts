@@ -62,6 +62,12 @@ export function useNotifications() {
     canRead
   });
 
+  function clearFilters() {
+    statusFilter.value = "";
+    typeFilter.value = "";
+    onFilterChange();
+  }
+
   /** notification_type 字典下拉(过滤 + 表单)+ 可见部门下拉(懒加载;空 → 退化) */
   const typeOptions = ref<Option[]>([]);
   const orgOptions = ref<Option[]>([]);
@@ -77,7 +83,13 @@ export function useNotifications() {
   ];
 
   const columns: TableColumnList = [
-    { label: "标题", align: "left", prop: "title", minWidth: 200 },
+    {
+      label: "标题",
+      align: "left",
+      prop: "title",
+      minWidth: 200,
+      slot: "title"
+    },
     {
       label: "类型",
       align: "left",
@@ -122,7 +134,13 @@ export function useNotifications() {
       formatter: ({ updatedAt }) =>
         updatedAt ? dayjs(updatedAt).format("YYYY-MM-DD HH:mm") : "—"
     },
-    { label: "操作", fixed: "right" as const, width: 340, slot: "operation" }
+    {
+      label: "操作",
+      fixed: "right" as const,
+      width: 130,
+      align: "right",
+      slot: "operation"
+    }
   ];
 
   function statusMeta(code: string) {
@@ -518,6 +536,7 @@ export function useNotifications() {
     ensureTypeOptions,
     onSearch,
     onFilterChange,
+    clearFilters,
     openDialog,
     runStateAction,
     openSendSms,
