@@ -1,10 +1,26 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { type ComponentPublicInstance, onMounted, ref, watch } from "vue";
+import {
+  onBeforeRouteLeave,
+  onBeforeRouteUpdate,
+  useRoute,
+  useRouter
+} from "vue-router";
 import { useMembers } from "./utils/hook";
-import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
+import {
+  memberListQuery,
+  memberListScope,
+  memberScrollEntry,
+  memberScrollPosition,
+  saveMemberScroll
+} from "./utils/list-context";
+import type { MemberItem } from "@/api/srvf-member";
+import {
+  formatVisibleMember,
+  visibleMemberName
+} from "@/srvf-kit/utils/member-label";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
-import { SrvfListPage } from "@/srvf-kit";
+import { SrvfFilterBar, SrvfListPage } from "@/srvf-kit";
 
 import ArrowDown from "~icons/ep/arrow-down";
 import AddFill from "~icons/ri/add-circle-line";
@@ -15,13 +31,28 @@ defineOptions({
 
 const route = useRoute();
 const router = useRouter();
+const list = ref<ComponentPublicInstance>();
+const scope = memberListScope();
+const fullPath = route.fullPath;
+let scrollKey: string | undefined;
+let ready = false;
 
-/** 工作台「快捷发起」入口：带 ?create=1 进来时自动打开新建弹窗（无创建权限则静默忽略） */
-function consumeQuickCreate() {
-  if (route.query.create !== "1") return;
-  router.replace({ path: route.path });
-  if (canCreate) openDialog("新建");
+function scrollContainers() {
+  const root: HTMLElement | undefined = list.value?.$el;
+  return {
+    outer: root?.closest(".el-scrollbar__wrap") ?? document.scrollingElement,
+    table: root?.querySelector(".el-table__body-wrapper .el-scrollbar__wrap")
+  };
 }
+
+function saveScroll() {
+  if (!ready || !scrollKey || scope !== memberListScope()) return;
+  const { outer, table } = scrollContainers();
+  saveMemberScroll(scrollKey, outer?.scrollTop ?? 0, table?.scrollTop ?? 0);
+}
+
+onBeforeRouteLeave(saveScroll);
+onBeforeRouteUpdate(saveScroll);
 
 const {
   canRead,
@@ -31,6 +62,7 @@ const {
   canUpdateStatus,
   canBulkGrant,
   loading,
+  loadFailed,
   columns,
   dataList,
   pagination,
@@ -38,7 +70,8 @@ const {
   gradeOptions,
   ensureGradeOptions,
   onSearch,
-  onFilterChange,
+  applyFilters,
+  resetFilters,
   handleSelectionChange,
   openBulkGrantDialog,
   openDialog,
@@ -51,22 +84,76 @@ const {
 
 const canManageRows = canUpdate || canUpdateStatus || canDelete;
 
+function openMemberLink(event: MouseEvent, row: MemberItem) {
+  if (
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  )
+    return;
+  event.preventDefault();
+  openCockpit(row);
+}
+
 onMounted(() => {
-  consumeQuickCreate();
-  onSearch();
+  // Consume the one-shot action without dropping shareable list filters.
+  if (route.query.create === "1") {
+    return router.replace({
+      path: route.path,
+      query: memberListQuery(route.query),
+      state: { srvfMemberQuickCreate: true }
+    });
+  }
+  const history = window.history.state;
+  if (history?.srvfMemberQuickCreate === true) {
+    window.history.replaceState(
+      { ...history, srvfMemberQuickCreate: false },
+      ""
+    );
+    if (canCreate) openDialog("新建");
+  }
+  if (scope) scrollKey = memberScrollEntry(scope);
   // 等级筛选下拉的数据源（member_grade 字典；无权限/失败时静默为空）
   ensureGradeOptions();
+  onSearch();
 });
+
+watch(
+  loading,
+  pending => {
+    if (pending || loadFailed.value || ready) return;
+    requestAnimationFrame(() => {
+      if (
+        !list.value ||
+        route.fullPath !== fullPath ||
+        scope !== memberListScope()
+      )
+        return;
+      if (loading.value || loadFailed.value || ready) return;
+      ready = true;
+      const position = scrollKey && memberScrollPosition(scrollKey);
+      const { outer, table } = scrollContainers();
+      if (outer) outer.scrollTop = position ? position.outer : 0;
+      if (table) table.scrollTop = position ? position.table : 0;
+    });
+  },
+  { flush: "post" }
+);
 </script>
 
 <template>
   <SrvfListPage
+    ref="list"
     :can-read="canRead"
     title="队员列表"
     :columns="columns"
     :loading="loading"
     :data-list="dataList"
     :pagination="pagination"
+    flow-on-narrow
+    compact-empty
     empty-action="查看队员"
     empty-code="member.read.record"
     @refresh="onSearch"
@@ -74,54 +161,56 @@ onMounted(() => {
     @page-current-change="handleCurrentChange"
     @selection-change="handleSelectionChange"
   >
-    <template #buttons>
-      <div class="member-filters">
-        <div class="member-query">
+    <template #filters>
+      <SrvfFilterBar @apply="applyFilters" @reset="resetFilters">
+        <el-form-item label="队员">
           <el-input
             v-model="searchForm.q"
             aria-label="搜索队员"
             placeholder="姓名、称呼或队员编号"
             clearable
-            @keyup.enter="onFilterChange"
-            @clear="onFilterChange"
           />
-          <el-button @click="onFilterChange">搜索</el-button>
-        </div>
-        <el-select
-          v-model="searchForm.gradeCode"
-          aria-label="队员等级"
-          placeholder="队员等级"
-          clearable
-          @change="onFilterChange"
-        >
-          <el-option
-            v-for="opt in gradeOptions"
-            :key="opt.value"
-            :label="opt.label"
-            :value="opt.value"
-          />
-        </el-select>
-        <el-select
-          v-model="searchForm.status"
-          aria-label="在队状态"
-          placeholder="在队状态"
-          clearable
-          @change="onFilterChange"
-        >
-          <el-option label="在队" value="ACTIVE" />
-          <el-option label="离队" value="INACTIVE" />
-        </el-select>
-        <el-select
-          v-model="searchForm.hasAccount"
-          aria-label="账号状态"
-          placeholder="账号状态"
-          clearable
-          @change="onFilterChange"
-        >
-          <el-option label="已开通" value="true" />
-          <el-option label="未开通" value="false" />
-        </el-select>
-      </div>
+        </el-form-item>
+        <el-form-item label="队员等级">
+          <el-select
+            v-model="searchForm.gradeCode"
+            aria-label="队员等级"
+            placeholder="全部等级"
+            clearable
+          >
+            <el-option
+              v-for="opt in gradeOptions"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="在队状态">
+          <el-select
+            v-model="searchForm.status"
+            aria-label="在队状态"
+            placeholder="全部状态"
+            clearable
+          >
+            <el-option label="在队" value="ACTIVE" />
+            <el-option label="离队" value="INACTIVE" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="账号状态">
+          <el-select
+            v-model="searchForm.hasAccount"
+            aria-label="账号状态"
+            placeholder="全部账号"
+            clearable
+          >
+            <el-option label="已开通" value="true" />
+            <el-option label="未开通" value="false" />
+          </el-select>
+        </el-form-item>
+      </SrvfFilterBar>
+    </template>
+    <template #buttons>
       <el-button
         v-if="canCreate"
         type="primary"
@@ -134,13 +223,29 @@ onMounted(() => {
         批量开通账号
       </el-button>
     </template>
-    <template #number="{ row }">
+    <template #name="{ row }">
       <router-link
-        class="member-number"
-        :to="`/srvf/members-domain/members/${row.id}`"
-        @click.prevent="openCockpit(row)"
+        v-if="row?.id"
+        v-slot="{ href }"
+        :to="{
+          name: 'SrvfMemberCockpit',
+          params: { id: row.id },
+          query: memberListQuery(route.query)
+        }"
+        custom
       >
-        {{ row.memberNo?.trim() || "查看档案" }}
+        <a
+          class="member-name"
+          :href="href"
+          @click="openMemberLink($event, row)"
+        >
+          {{
+            visibleMemberName(row) ||
+            row.label?.trim() ||
+            row.memberNo?.trim() ||
+            "队员档案"
+          }}
+        </a>
       </router-link>
     </template>
     <template #status="{ row }">
@@ -158,14 +263,6 @@ onMounted(() => {
       </el-tag>
     </template>
     <template #operation="{ row, size }">
-      <el-button
-        class="reset-margin"
-        link
-        :size="size"
-        @click="openCockpit(row)"
-      >
-        档案
-      </el-button>
       <el-dropdown v-if="canManageRows" trigger="click" class="member-menu">
         <el-button
           link
@@ -201,31 +298,12 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.member-filters,
-.member-query {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  min-width: 0;
+.member-name {
+  color: var(--srvf-navy);
 }
 
-.member-filters {
-  flex-wrap: wrap;
-  max-width: 100%;
-  margin-right: 8px;
-}
-
-.member-query {
-  width: 252px;
-  max-width: 100%;
-}
-
-.member-filters > :deep(.el-select) {
-  width: 112px;
-}
-
-.member-number {
-  color: var(--el-text-color-regular);
+.member-name:hover,
+.member-name:focus-visible {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -237,12 +315,5 @@ onMounted(() => {
 
 .member-delete {
   color: var(--el-color-danger);
-}
-
-@media (width <= 640px) {
-  .member-filters {
-    width: 100%;
-    margin-right: 0;
-  }
 }
 </style>
