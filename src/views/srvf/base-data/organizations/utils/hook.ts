@@ -87,12 +87,14 @@ export function useOrganizations() {
     },
     {
       label: "缩写",
+      align: "left",
       prop: "code",
       minWidth: 110,
       formatter: ({ code }) => code ?? "—"
     },
     {
       label: "节点类别",
+      align: "left",
       prop: "nodeTypeCode",
       minWidth: 130,
       formatter: ({ nodeTypeCode }) => dict.label("node_type", nodeTypeCode)
@@ -100,12 +102,14 @@ export function useOrganizations() {
     { label: "排序", prop: "sortOrder", align: "right", width: 72 },
     {
       label: "直属人数",
+      align: "right",
       prop: "directMembershipCount",
       minWidth: 90,
       formatter: ({ directMembershipCount }) => directMembershipCount ?? "—"
     },
     {
       label: "含下级人数",
+      align: "right",
       prop: "subtreeMembershipCount",
       minWidth: 100,
       formatter: ({ subtreeMembershipCount }) => subtreeMembershipCount ?? "—"

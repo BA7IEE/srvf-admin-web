@@ -259,6 +259,7 @@ export function useCertificateWorkbench() {
     { label: "状态", minWidth: 100, slot: "status" },
     {
       label: "来源",
+      align: "left",
       minWidth: 110,
       formatter: ({ sourceCode }: CertificateWorkbenchItem) =>
         sourceLabel(sourceCode)
@@ -271,6 +272,7 @@ export function useCertificateWorkbench() {
     },
     {
       label: "发证日",
+      align: "left",
       prop: "issuedAt",
       minWidth: 110,
       // 后端返完整 ISO 时刻（日期语义存在 UTC 零点），直出会变成一串时间戳
@@ -279,6 +281,7 @@ export function useCertificateWorkbench() {
     },
     {
       label: "到期日",
+      align: "left",
       minWidth: 110,
       formatter: ({ expiredAt }: CertificateWorkbenchItem) =>
         expiredAt ? dayjs(expiredAt).format("YYYY-MM-DD") : "终身有效"

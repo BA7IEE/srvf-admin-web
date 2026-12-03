@@ -74,13 +74,15 @@ export function useTeamInsurancePolicies() {
   const columns: TableColumnList = [
     {
       label: "保单号",
+      align: "left",
       prop: "policyNumber",
       minWidth: 160,
       slot: "policyNumber"
     },
-    { label: "保险公司", prop: "insurerName", minWidth: 160 },
+    { label: "保险公司", align: "left", prop: "insurerName", minWidth: 160 },
     {
       label: "起保日",
+      align: "left",
       prop: "coverageStart",
       minWidth: 120,
       formatter: ({ coverageStart }) =>
@@ -88,6 +90,7 @@ export function useTeamInsurancePolicies() {
     },
     {
       label: "到期日",
+      align: "left",
       prop: "coverageEnd",
       minWidth: 120,
       formatter: ({ coverageEnd }) =>
@@ -95,6 +98,7 @@ export function useTeamInsurancePolicies() {
     },
     {
       label: "备注",
+      align: "left",
       prop: "note",
       minWidth: 160,
       formatter: ({ note }) => note ?? "—"
