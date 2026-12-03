@@ -32,18 +32,20 @@ export function useSmsLogs() {
   });
 
   const columns: TableColumnList = [
-    { label: "手机号", prop: "phone", minWidth: 140 },
-    { label: "模板", prop: "templateKey", minWidth: 160 },
-    { label: "通道", prop: "providerType", minWidth: 110 },
+    { label: "手机号", align: "left", prop: "phone", minWidth: 140 },
+    { label: "模板", align: "left", prop: "templateKey", minWidth: 160 },
+    { label: "通道", align: "left", prop: "providerType", minWidth: 110 },
     { label: "状态", prop: "status", minWidth: 100, slot: "status" },
     {
       label: "错误",
+      align: "left",
       prop: "errMsg",
       minWidth: 180,
       formatter: ({ errMsg, errCode }) => errMsg ?? errCode ?? "—"
     },
     {
       label: "时间",
+      align: "left",
       prop: "createdAt",
       minWidth: 170,
       formatter: ({ createdAt }) =>

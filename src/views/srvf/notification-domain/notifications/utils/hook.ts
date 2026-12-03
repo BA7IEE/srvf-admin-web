@@ -77,9 +77,10 @@ export function useNotifications() {
   ];
 
   const columns: TableColumnList = [
-    { label: "标题", prop: "title", minWidth: 200 },
+    { label: "标题", align: "left", prop: "title", minWidth: 200 },
     {
       label: "类型",
+      align: "left",
       prop: "notificationTypeCode",
       minWidth: 110,
       formatter: ({ notificationTypeCode }) =>
@@ -90,6 +91,7 @@ export function useNotifications() {
     { label: "状态", prop: "statusCode", minWidth: 100, slot: "statusCode" },
     {
       label: "可见性",
+      align: "left",
       prop: "visibilityCode",
       minWidth: 120,
       formatter: ({ visibilityCode }) =>
@@ -97,6 +99,7 @@ export function useNotifications() {
     },
     {
       label: "渠道",
+      align: "left",
       prop: "channels",
       minWidth: 130,
       formatter: ({ channels }) =>
@@ -110,9 +113,10 @@ export function useNotifications() {
       minWidth: 70,
       formatter: ({ pinned }) => (pinned ? "是" : "否")
     },
-    { label: "已读", prop: "readCount", minWidth: 70 },
+    { label: "已读", align: "right", prop: "readCount", minWidth: 70 },
     {
       label: "更新时间",
+      align: "left",
       prop: "updatedAt",
       minWidth: 165,
       formatter: ({ updatedAt }) =>

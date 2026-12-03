@@ -65,16 +65,17 @@ export function usePositions() {
   ];
 
   const columns: TableColumnList = [
-    { label: "职务 code", prop: "code", minWidth: 140 },
-    { label: "名称", prop: "name", minWidth: 120 },
+    { label: "职务 code", align: "left", prop: "code", minWidth: 140 },
+    { label: "名称", align: "left", prop: "name", minWidth: 120 },
     {
       label: "类别",
+      align: "left",
       prop: "categoryCode",
       minWidth: 90,
       formatter: ({ categoryCode }) =>
         POSITION_CATEGORY_LABEL[categoryCode] ?? categoryCode
     },
-    { label: "职级排序", prop: "rank", minWidth: 90 },
+    { label: "职级排序", align: "right", prop: "rank", minWidth: 90 },
     {
       label: "领导职务",
       prop: "isLeadership",
@@ -93,10 +94,11 @@ export function usePositions() {
       minWidth: 90,
       slot: "allowConcurrent"
     },
-    { label: "排序", prop: "sortOrder", minWidth: 70 },
+    { label: "排序", align: "right", prop: "sortOrder", minWidth: 70 },
     { label: "状态", prop: "status", minWidth: 90, slot: "status" },
     {
       label: "备注",
+      align: "left",
       prop: "description",
       minWidth: 160,
       formatter: ({ description }) => description ?? "—"

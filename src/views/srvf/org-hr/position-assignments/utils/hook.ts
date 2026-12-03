@@ -121,6 +121,7 @@ export function usePositionAssignmentList() {
     { label: "兼任", prop: "isConcurrent", minWidth: 70, slot: "isConcurrent" },
     {
       label: "起始",
+      align: "left",
       prop: "startedAt",
       minWidth: 110,
       formatter: ({ startedAt }) =>
@@ -128,6 +129,7 @@ export function usePositionAssignmentList() {
     },
     {
       label: "结束",
+      align: "left",
       prop: "endedAt",
       minWidth: 110,
       formatter: ({ endedAt }) =>

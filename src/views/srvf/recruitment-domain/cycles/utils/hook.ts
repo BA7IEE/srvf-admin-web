@@ -49,18 +49,26 @@ export function useRecruitmentCycles() {
   }
 
   const columns: TableColumnList = [
-    { label: "轮次名称", prop: "name", minWidth: 180, slot: "detailEntry" },
-    { label: "年度", prop: "year", minWidth: 90 },
+    {
+      label: "轮次名称",
+      align: "left",
+      prop: "name",
+      minWidth: 180,
+      slot: "detailEntry"
+    },
+    { label: "年度", align: "left", prop: "year", minWidth: 90 },
     { label: "状态", prop: "statusCode", minWidth: 100, slot: "statusCode" },
     {
       label: "容量",
+      align: "right",
       prop: "capacity",
       minWidth: 90,
       formatter: ({ capacity }) => capacity ?? "不限"
     },
-    { label: "已发号", prop: "issuedCount", minWidth: 90 },
+    { label: "已发号", align: "right", prop: "issuedCount", minWidth: 90 },
     {
       label: "创建时间",
+      align: "left",
       prop: "createdAt",
       minWidth: 165,
       formatter: ({ createdAt }) =>
