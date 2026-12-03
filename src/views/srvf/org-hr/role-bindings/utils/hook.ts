@@ -325,17 +325,25 @@ export function useRoleBindings() {
   const columns: TableColumnList = [
     {
       label: "主体",
+      align: "left",
       prop: "principal",
       minWidth: 160,
       formatter: bindingPrincipalLabel
     },
     {
       label: "角色",
+      align: "left",
       prop: "role",
       minWidth: 130,
       formatter: bindingRoleLabel
     },
-    { label: "生效范围", prop: "scopeType", minWidth: 110, slot: "scopeType" },
+    {
+      label: "生效范围",
+      align: "left",
+      prop: "scopeType",
+      minWidth: 110,
+      slot: "scopeType"
+    },
     { label: "状态", prop: "status", minWidth: 90, slot: "status" },
     {
       // 「状态」是绑定自己的字段,这一列回答的是另一个问题:它此刻到底产不产生权限。
@@ -347,6 +355,7 @@ export function useRoleBindings() {
     },
     {
       label: "起始",
+      align: "left",
       prop: "startedAt",
       minWidth: 110,
       formatter: ({ startedAt }) =>
@@ -354,6 +363,7 @@ export function useRoleBindings() {
     },
     {
       label: "结束",
+      align: "left",
       prop: "endedAt",
       minWidth: 110,
       formatter: ({ endedAt }) =>

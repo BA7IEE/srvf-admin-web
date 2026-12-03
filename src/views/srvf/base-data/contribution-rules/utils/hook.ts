@@ -49,6 +49,7 @@ export function useContributionRules() {
   const columns: TableColumnList = [
     {
       label: "活动类型",
+      align: "left",
       prop: "activityTypeCode",
       minWidth: 140,
       formatter: ({ activityTypeCode }) =>
@@ -56,6 +57,7 @@ export function useContributionRules() {
     },
     {
       label: "考勤角色",
+      align: "left",
       prop: "attendanceRoleCode",
       minWidth: 130,
       formatter: ({ attendanceRoleCode }) =>
@@ -63,13 +65,15 @@ export function useContributionRules() {
     },
     {
       label: "时长门槛(小时)",
+      align: "right",
       prop: "durationThreshold",
       minWidth: 110,
       formatter: ({ durationThreshold }) => durationThreshold ?? "—"
     },
-    { label: "门槛内得分", prop: "pointsBelow", minWidth: 90 },
+    { label: "门槛内得分", align: "right", prop: "pointsBelow", minWidth: 90 },
     {
       label: "超出门槛得分",
+      align: "right",
       prop: "pointsAbove",
       minWidth: 90,
       formatter: ({ pointsAbove }) => pointsAbove ?? "—"

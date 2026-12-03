@@ -202,6 +202,7 @@ onMounted(onSearch);
     :columns="[
       {
         label: '队员',
+        align: 'left',
         prop: 'member',
         minWidth: 160,
         formatter: formatMembershipMember
@@ -215,6 +216,7 @@ onMounted(onSearch);
       { label: '状态', prop: 'status', minWidth: 90, slot: 'status' },
       {
         label: '起始',
+        align: 'left',
         prop: 'startedAt',
         minWidth: 110,
         formatter: ({ startedAt }) =>
@@ -222,6 +224,7 @@ onMounted(onSearch);
       },
       {
         label: '结束',
+        align: 'left',
         prop: 'endedAt',
         minWidth: 110,
         formatter: ({ endedAt }) =>

@@ -125,6 +125,7 @@ export function usePositionRules() {
   const columns: TableColumnList = [
     {
       label: "组织类别",
+      align: "left",
       prop: "nodeTypeCode",
       minWidth: 150,
       formatter: ({ nodeTypeCode }) =>
@@ -132,6 +133,7 @@ export function usePositionRules() {
     },
     {
       label: "职务",
+      align: "left",
       prop: "positionId",
       minWidth: 130,
       formatter: ({ positionId }) => positionLabel(positionId)
@@ -139,12 +141,14 @@ export function usePositionRules() {
     { label: "必设", prop: "required", minWidth: 80, slot: "required" },
     {
       label: "人数下限",
+      align: "right",
       prop: "minCount",
       minWidth: 90,
       formatter: ({ minCount }) => minCount ?? "—"
     },
     {
       label: "人数上限",
+      align: "right",
       prop: "maxCount",
       minWidth: 90,
       formatter: ({ maxCount }) => maxCount ?? "—"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
+import { onMounted } from "vue";
 import { useRoute } from "vue-router";
 import { useActivities } from "./utils/hook";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
@@ -58,14 +58,6 @@ const {
   handleCurrentChange
 } = useActivities();
 
-const visibleActivities = computed(() =>
-  pendingCompletion
-    ? dataList.value.filter(
-        row => row.statusCode === "published" && row.phase === "ended"
-      )
-    : dataList.value
-);
-
 function showPublish(row: ActivityItem) {
   return canPublish && row.statusCode === "draft";
 }
@@ -115,7 +107,7 @@ onMounted(() => {
     :title="pendingCompletion ? '待完结活动' : '活动列表'"
     :columns="columns"
     :loading="loading"
-    :data-list="visibleActivities"
+    :data-list="dataList"
     :pagination="pagination"
     empty-action="查看活动"
     @refresh="onSearch"
@@ -123,13 +115,6 @@ onMounted(() => {
     @page-current-change="handleCurrentChange"
   >
     <template #banner>
-      <el-alert
-        v-if="pendingCompletion"
-        class="mb-2"
-        title="只显示当前页中已发布且已结束的活动。分页和总数按全部符合条件的已发布活动计算，本页无匹配时也可继续翻页。"
-        type="info"
-        :closable="false"
-      />
       <SimpleEntry :quick-create="quickCreate" />
       <form
         class="mb-3 flex flex-wrap items-end gap-2"
@@ -183,7 +168,9 @@ onMounted(() => {
         <el-button link type="primary" @click="retryFailedLoad">重试</el-button>
       </div>
       <span v-else-if="!loading">
-        {{ pendingCompletion ? "本页未显示待完结活动" : "没有符合条件的活动" }}
+        {{
+          pendingCompletion ? "没有符合条件的待完结活动" : "没有符合条件的活动"
+        }}
       </span>
     </template>
     <template #statusCode="{ row }">
