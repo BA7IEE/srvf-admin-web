@@ -855,7 +855,7 @@ onMounted(() => {
         </el-dropdown>
       </template>
 
-      <nav aria-label="队员档案分类" class="cockpit-groups">
+      <nav v-if="detail" aria-label="队员档案分类" class="cockpit-groups">
         <el-button
           v-for="group in visibleGroups"
           :key="group.label"
@@ -869,6 +869,7 @@ onMounted(() => {
         </el-button>
       </nav>
       <el-tabs
+        v-if="detail"
         v-model="activeTab"
         class="cockpit-tabs"
         :class="{ 'cockpit-tabs--single': visibleTabs.length === 1 }"

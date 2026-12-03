@@ -225,6 +225,7 @@ watch(
     </template>
     <template #name="{ row }">
       <router-link
+        v-if="row?.id"
         v-slot="{ href }"
         :to="{
           name: 'SrvfMemberCockpit',
