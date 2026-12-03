@@ -2,7 +2,6 @@
 import {
   ref,
   unref,
-  watch,
   reactive,
   computed,
   nextTick,
@@ -16,7 +15,7 @@ import { useAppStoreHook } from "@/store/modules/app";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import Segmented, { type OptionsType } from "@/components/ReSegmented";
 import { useDataThemeChange } from "@/layout/hooks/useDataThemeChange";
-import { useDark, useGlobal, debounce, isNumber } from "@pureadmin/utils";
+import { useDark, useGlobal, isNumber } from "@pureadmin/utils";
 
 import Check from "~icons/ep/check";
 import LeftArrow from "~icons/ri/arrow-left-s-line?width=20&height=20";
@@ -29,10 +28,16 @@ const { device } = useNav();
 const { isDark } = useDark();
 const { $storage } = useGlobal<GlobalPropertiesApi>();
 
-const mixRef = ref();
-const doubleRef = ref();
-const verticalRef = ref();
-const horizontalRef = ref();
+const layoutChoices = [
+  { value: "vertical", label: "单栏侧边" },
+  { value: "horizontal", label: "顶部" },
+  { value: "mix", label: "顶部加侧边" },
+  { value: "double", label: "双栏侧边" }
+] as const;
+
+const visibleLayoutChoices = computed(() =>
+  device.value === "mobile" ? layoutChoices.slice(0, 1) : layoutChoices
+);
 
 const {
   dataTheme,
@@ -156,12 +161,6 @@ function logoChange() {
     ? storageConfigureChange("showLogo", true)
     : storageConfigureChange("showLogo", false);
   emitter.emit("logoChange", unref(logoVal));
-}
-
-function setFalse(Doms): any {
-  Doms.forEach(v => {
-    toggleClass(false, "is-select", unref(v));
-  });
 }
 
 /** 页宽 */
@@ -308,35 +307,6 @@ function setMenuLayout(layout: string) {
   useAppStoreHook().setLayout(layout);
 }
 
-watch($storage, ({ layout }) => {
-  switch (layout["layout"]) {
-    case "vertical":
-      toggleClass(true, "is-select", unref(verticalRef));
-      debounce(setFalse([horizontalRef]), 50);
-      debounce(setFalse([mixRef]), 50);
-      debounce(setFalse([doubleRef]), 50);
-      break;
-    case "horizontal":
-      toggleClass(true, "is-select", unref(horizontalRef));
-      debounce(setFalse([verticalRef]), 50);
-      debounce(setFalse([mixRef]), 50);
-      debounce(setFalse([doubleRef]), 50);
-      break;
-    case "mix":
-      toggleClass(true, "is-select", unref(mixRef));
-      debounce(setFalse([verticalRef]), 50);
-      debounce(setFalse([horizontalRef]), 50);
-      debounce(setFalse([doubleRef]), 50);
-      break;
-    case "double":
-      toggleClass(true, "is-select", unref(doubleRef));
-      debounce(setFalse([verticalRef]), 50);
-      debounce(setFalse([horizontalRef]), 50);
-      debounce(setFalse([mixRef]), 50);
-      break;
-  }
-});
-
 const mediaQueryList = window.matchMedia("(prefers-color-scheme: dark)");
 
 /** 根据操作系统主题设置平台主题模式 */
@@ -427,60 +397,18 @@ onUnmounted(() => removeMatchMedia);
       />
 
       <p :class="['mt-5!', pClass]">菜单布局</p>
-      <ul class="pure-theme">
-        <li
-          ref="verticalRef"
-          v-tippy="{
-            content: '左侧菜单，亲切熟悉',
-            zIndex: 41000
-          }"
-          :class="layoutTheme.layout === 'vertical' ? 'is-select' : ''"
-          @click="setMenuLayout('vertical')"
+      <div class="menu-layout-choices" role="group" aria-label="菜单布局">
+        <el-button
+          v-for="choice in visibleLayoutChoices"
+          :key="choice.value"
+          size="small"
+          :type="layoutTheme.layout === choice.value ? 'primary' : 'default'"
+          :aria-pressed="layoutTheme.layout === choice.value"
+          @click="setMenuLayout(choice.value)"
         >
-          <div />
-          <div />
-        </li>
-        <li
-          v-if="device !== 'mobile'"
-          ref="horizontalRef"
-          v-tippy="{
-            content: '顶部菜单，简洁概览',
-            zIndex: 41000
-          }"
-          :class="layoutTheme.layout === 'horizontal' ? 'is-select' : ''"
-          @click="setMenuLayout('horizontal')"
-        >
-          <div />
-          <div />
-        </li>
-        <li
-          v-if="device !== 'mobile'"
-          ref="mixRef"
-          v-tippy="{
-            content: '混合菜单，灵活多变',
-            zIndex: 41000
-          }"
-          :class="layoutTheme.layout === 'mix' ? 'is-select' : ''"
-          @click="setMenuLayout('mix')"
-        >
-          <div />
-          <div />
-        </li>
-        <li
-          v-if="device !== 'mobile'"
-          ref="doubleRef"
-          v-tippy="{
-            content: '双栏菜单，快速定位',
-            zIndex: 41000
-          }"
-          :class="layoutTheme.layout === 'double' ? 'is-select' : ''"
-          @click="setMenuLayout('double')"
-        >
-          <div />
-          <div />
-          <div />
-        </li>
-      </ul>
+          {{ choice.label }}
+        </el-button>
+      </div>
 
       <span v-if="useAppStoreHook().getViewportWidth > 1280">
         <p :class="['mt-5!', pClass]">页宽</p>
@@ -668,106 +596,15 @@ onUnmounted(() => removeMatchMedia);
   }
 }
 
-.pure-theme {
+.menu-layout-choices {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
 
-  li {
-    position: relative;
-    width: 46px;
-    height: 36px;
-    overflow: hidden;
-    cursor: pointer;
-    background: #f0f2f5;
-    border-radius: 4px;
-    box-shadow: 0 1px 2.5px 0 rgb(0 0 0 / 18%);
-
-    &:nth-child(1) {
-      div {
-        &:nth-child(1) {
-          width: 30%;
-          height: 100%;
-          background: #1b2a47;
-        }
-
-        &:nth-child(2) {
-          position: absolute;
-          top: 0;
-          right: 0;
-          width: 70%;
-          height: 30%;
-          background: #fff;
-          box-shadow: 0 0 1px #888;
-        }
-      }
-    }
-
-    &:nth-child(2) {
-      div {
-        &:nth-child(1) {
-          width: 100%;
-          height: 30%;
-          background: #1b2a47;
-          box-shadow: 0 0 1px #888;
-        }
-      }
-    }
-
-    &:nth-child(3) {
-      div {
-        &:nth-child(1) {
-          width: 100%;
-          height: 30%;
-          background: #1b2a47;
-          box-shadow: 0 0 1px #888;
-        }
-
-        &:nth-child(2) {
-          position: absolute;
-          bottom: 0;
-          left: 0;
-          width: 30%;
-          height: 70%;
-          background: #fff;
-          box-shadow: 0 0 1px #888;
-        }
-      }
-    }
-
-    &:nth-child(4) {
-      div {
-        &:nth-child(1) {
-          width: 18%;
-          height: 100%;
-          background: #1b2a47;
-        }
-
-        &:nth-child(2) {
-          position: absolute;
-          top: 0;
-          right: 0;
-          width: 60%;
-          height: 30%;
-          background: #fff;
-          box-shadow: 0 0 1px #888;
-        }
-
-        &:nth-child(3) {
-          position: absolute;
-          top: 0;
-          left: 18%;
-          width: 22%;
-          height: 100%;
-          background: #fff;
-          box-shadow: 0 0 1px #888;
-        }
-      }
-    }
+  :deep(.el-button + .el-button) {
+    margin-left: 0;
   }
-}
-
-.is-select {
-  border: 2px solid var(--el-color-primary);
 }
 
 .setting {
