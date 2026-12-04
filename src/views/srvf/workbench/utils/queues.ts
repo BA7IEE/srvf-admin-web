@@ -11,20 +11,6 @@ const approvalQueues = [
     status: "pending"
   },
   {
-    task: "attendance-first",
-    label: "历史考勤待一级审核",
-    permission: "attendance.read.sheet",
-    kind: "attendances",
-    status: "pending"
-  },
-  {
-    task: "attendance-final",
-    label: "历史考勤待终审",
-    permission: "attendance.read.sheet",
-    kind: "attendances",
-    status: "pending_final_review"
-  },
-  {
     task: "publish",
     label: "活动发布审核",
     permission: "activity-review.read.request",

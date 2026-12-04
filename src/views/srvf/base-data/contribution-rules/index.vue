@@ -38,7 +38,7 @@ onMounted(() => {
   <SrvfListPage
     :can-read="canRead"
     title="贡献值规则"
-    intro="配置各类活动、各考勤角色的记分规则：按服务时长门槛给分，考勤终审通过后自动落分。"
+    intro="配置各类活动、各考勤角色的记分规则：按服务时长门槛配置贡献值。"
     :columns="columns"
     :loading="loading"
     :data-list="dataList"

@@ -12,7 +12,7 @@ import {
   type SrvfRecentEntity
 } from "@/store/modules/srvfRecents";
 import { getDashboardSummary, type DashboardSummary } from "@/api/srvf-meta";
-import { useApprovalRegistrations, useApprovalAttendance } from "./utils/hook";
+import { useApprovalRegistrations } from "./utils/hook";
 import {
   APPROVALS_PATH,
   visibleApprovalQueues,
@@ -41,8 +41,7 @@ const instanceRoute = router.currentRoute.value;
 const activeQueue = computed(() => {
   const task = instanceRoute.query.task;
   return task === undefined
-    ? (queues.value.find(queue => queue.kind !== "attendances") ??
-        queues.value[0])
+    ? queues.value[0]
     : queues.value.find(queue => queue.task === task);
 });
 
@@ -127,7 +126,7 @@ type SummaryCard = {
   desc: string;
   /**
    * 语义强调色（引用已定义的 SRVF 品牌 tokens，见 src/style/srvf-tokens.scss）。
-   * 色即信息：告警红=最紧急（待终审）、待命琥珀=待办（待审报名/一级审核）、
+   * 色即信息：告警红=最紧急、待命琥珀=待办（待审报名）、
    * 进行绿=活跃（进行中活动）；纯信息量的静态卡用盾蓝。
    */
   accent: string;
@@ -165,34 +164,6 @@ const summaryCards = computed<SummaryCard[]>(() => {
       value: current.registrations.waitlisted,
       desc: "名额满后进入候补的报名，点击查看",
       accent: INFO_ACCENT
-    });
-  }
-
-  if (current.attendanceSheets && hasPerms("attendance.read.sheet")) {
-    cards.push({
-      key: "attendanceSheets.pending",
-      title: "历史考勤待一级审核",
-      value: current.attendanceSheets.pending,
-      desc: "查看历史一级待审单据",
-      accent: "var(--srvf-status-standby)"
-    });
-    // 无一审动作权限时后端**省略这个字段**——缺失 ≠ 0，此时整张卡不出现。
-    // 用 != null 而不是真值判断：0 是「确实没有待我审的」，要照常显示。
-    if (current.attendanceSheets.pendingFirstReview != null) {
-      cards.push({
-        key: "attendanceSheets.pendingFirstReview",
-        title: "历史考勤 · 原一审范围",
-        value: current.attendanceSheets.pendingFirstReview,
-        desc: "数量按我的审核范围统计；点击查看全部可见的一审历史单据",
-        accent: "var(--srvf-status-standby)"
-      });
-    }
-    cards.push({
-      key: "attendanceSheets.pendingFinalReview",
-      title: "历史考勤待终审",
-      value: current.attendanceSheets.pendingFinalReview,
-      desc: "查看历史终审待审单据",
-      accent: "var(--srvf-status-alert)"
     });
   }
 
@@ -263,25 +234,6 @@ const {
   handleCurrentChange: regHandleCurrentChange
 } = useApprovalRegistrations();
 
-const {
-  loading: attLoading,
-  error: attError,
-  statusFilter: attStatusFilter,
-  keyword: attKeyword,
-  statusOptions: attStatusOptions,
-  columns: attColumns,
-  compactColumns: attCompactColumns,
-  submitterName: attSubmitterName,
-  dataList: attDataList,
-  pagination: attPagination,
-  statusMeta: attStatusMeta,
-  onSearch: attOnSearch,
-  onFilterChange: attOnFilterChange,
-  goCockpit: attGoCockpit,
-  handleSizeChange: attHandleSizeChange,
-  handleCurrentChange: attHandleCurrentChange
-} = useApprovalAttendance();
-
 const taskQueue = ref<HTMLElement>();
 const ACTIVITY_LIST = "/srvf/activities-domain/activities";
 
@@ -308,18 +260,6 @@ function openHelp() {
   });
 }
 
-function onCardClick(key: string) {
-  if (key.startsWith("registrations.")) {
-    openQueue("registrations", key === "registrations.waitlisted");
-  } else {
-    openQueue(
-      key === "attendanceSheets.pendingFinalReview"
-        ? "attendance-final"
-        : "attendance-first"
-    );
-  }
-}
-
 function loadQueue() {
   const queue = activeQueue.value;
   if (queue?.kind === "registrations") {
@@ -327,10 +267,6 @@ function loadQueue() {
       instanceRoute.query.status === "waitlisted" ? "waitlisted" : queue.status;
     regKeyword.value = "";
     regOnFilterChange();
-  } else if (queue?.kind === "attendances") {
-    attStatusFilter.value = queue.status;
-    attKeyword.value = "";
-    attOnFilterChange();
   }
 
   if (instanceRoute.query.task !== undefined) {
@@ -536,96 +472,6 @@ onMounted(() => {
         </pure-table>
       </template>
     </PureTableBar>
-    <PureTableBar
-      v-else-if="activeQueue?.kind === 'attendances'"
-      :key="narrowApprovalQueue ? 'attendance-compact' : 'attendance-wide'"
-      title="历史考勤（只读）"
-      :columns="narrowApprovalQueue ? attCompactColumns : attColumns"
-      @refresh="attOnSearch"
-    >
-      <template #buttons>
-        <el-input
-          v-model="attKeyword"
-          class="w-48! mr-2!"
-          placeholder="关键词搜索（回车）"
-          clearable
-          @keyup.enter="attOnFilterChange"
-          @clear="attOnFilterChange"
-        />
-        <el-select
-          v-model="attStatusFilter"
-          class="w-40!"
-          placeholder="按状态筛选"
-          @change="attOnFilterChange"
-        >
-          <el-option
-            v-for="opt in attStatusOptions"
-            :key="opt.value"
-            :label="opt.label"
-            :value="opt.value"
-          />
-        </el-select>
-      </template>
-      <template v-slot="{ size, dynamicColumns }">
-        <pure-table
-          row-key="id"
-          align-whole="center"
-          :table-layout="narrowApprovalQueue ? 'fixed' : 'auto'"
-          :loading="attLoading"
-          :size="size"
-          :data="attDataList"
-          :columns="dynamicColumns"
-          :pagination="attPagination"
-          :paginationSmall="size === 'small' ? true : false"
-          :header-cell-style="{
-            background: 'var(--el-fill-color-light)',
-            color: 'var(--el-text-color-primary)'
-          }"
-          @page-size-change="attHandleSizeChange"
-          @page-current-change="attHandleCurrentChange"
-        >
-          <template #empty>
-            <div v-if="attError" class="queue-feedback" role="alert">
-              {{ attError }}
-              <el-button link type="primary" @click="attOnSearch"
-                >重试</el-button
-              >
-            </div>
-            <p v-else class="queue-feedback" role="status">
-              {{ attLoading ? "正在读取队列…" : "当前筛选没有考勤单据" }}
-            </p>
-          </template>
-          <template #statusCode="{ row }">
-            <el-tag :type="attStatusMeta(row.statusCode).type">
-              {{ attStatusMeta(row.statusCode).text }}
-            </el-tag>
-          </template>
-          <template #attendanceActivity="{ row }">
-            <div class="attendance-subject">
-              <div>{{ row.activityTitle ?? row.activityId }}</div>
-              <template v-if="narrowApprovalQueue">
-                <div>{{ attSubmitterName(row) }}</div>
-                <div class="attendance-meta">
-                  <el-tag
-                    :type="attStatusMeta(row.statusCode).type"
-                    size="small"
-                  >
-                    {{ attStatusMeta(row.statusCode).text }}
-                  </el-tag>
-                  <time v-if="row.submittedAt" :datetime="row.submittedAt">
-                    {{ dayjs(row.submittedAt).format("YYYY-MM-DD HH:mm") }}
-                  </time>
-                </div>
-              </template>
-              <el-button link :size="size" @click="attGoCockpit(row)">
-                活动详情
-              </el-button>
-            </div>
-          </template>
-        </pure-table>
-      </template>
-    </PureTableBar>
-
     <SetupProgressCard />
     <el-card shadow="never" class="summary-card">
       <template #header>
@@ -707,7 +553,12 @@ onMounted(() => {
             type="button"
             class="summary-item summary-item-clickable"
             :style="{ '--card-accent': card.accent }"
-            @click="onCardClick(card.key)"
+            @click="
+              openQueue(
+                'registrations',
+                card.key === 'registrations.waitlisted'
+              )
+            "
           >
             <span class="summary-item-title">{{ card.title }}</span>
             <span class="summary-item-value">{{ card.value }}</span>
@@ -932,22 +783,6 @@ onMounted(() => {
   gap: 8px;
   align-items: center;
   justify-content: flex-end;
-}
-
-.attendance-subject {
-  display: grid;
-  gap: 4px;
-  justify-items: start;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-
-.attendance-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  align-items: center;
-  color: var(--el-text-color-secondary);
 }
 
 .queue-feedback {

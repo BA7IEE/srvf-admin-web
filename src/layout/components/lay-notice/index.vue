@@ -26,8 +26,6 @@ const todos = computed(() => {
   const current = summary.value;
   const counts = {
     registrations: current?.registrations?.pending,
-    "attendance-first": current?.attendanceSheets?.pending,
-    "attendance-final": current?.attendanceSheets?.pendingFinalReview,
     publish: undefined
   };
   return visibleApprovalQueues().flatMap(queue => {

@@ -6,10 +6,8 @@ import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import {
   getMemberRegistrations,
-  getMemberAttendanceRecords,
   getMemberContributionSummary,
-  type AdminRegistrationItem,
-  type MemberAttendanceRecord
+  type AdminRegistrationItem
 } from "@/api/srvf-member-participation";
 import {
   getMemberParticipationSummary,
@@ -137,114 +135,6 @@ export function useMemberRegistrations(memberId: string) {
     statusMeta,
     onSearch,
     onFilterChange,
-    handleSizeChange,
-    handleCurrentChange
-  };
-}
-
-/* ============================================================================
- * 队员 360 · 考勤记录（仅 approved sheet 内 records,只读）
- * ========================================================================== */
-export function useMemberAttendanceRecords(memberId: string) {
-  const canRead = hasPerms("attendance.read.sheet");
-  const dataList = ref<MemberAttendanceRecord[]>([]);
-  const loading = ref(false);
-  const pagination = reactive<PaginationProps>({
-    total: 0,
-    pageSize: 10,
-    currentPage: 1,
-    background: true
-  });
-
-  const columns: TableColumnList = [
-    {
-      label: "活动",
-      prop: "activityTitle",
-      minWidth: 200,
-      formatter: ({ activityTitle, activityId }) => activityTitle ?? activityId
-    },
-    {
-      label: "角色",
-      prop: "roleCode",
-      minWidth: 110,
-      formatter: ({ roleCode }) => roleCode || "—"
-    },
-    {
-      label: "签到",
-      prop: "checkInAt",
-      minWidth: 165,
-      formatter: ({ checkInAt }) =>
-        checkInAt ? dayjs(checkInAt).format("YYYY-MM-DD HH:mm") : "—"
-    },
-    {
-      label: "签退",
-      prop: "checkOutAt",
-      minWidth: 165,
-      formatter: ({ checkOutAt }) =>
-        checkOutAt ? dayjs(checkOutAt).format("YYYY-MM-DD HH:mm") : "—"
-    },
-    {
-      label: "服务时长(h)",
-      prop: "serviceHours",
-      minWidth: 110,
-      formatter: ({ serviceHours }) => serviceHours ?? "—"
-    },
-    {
-      label: "出勤状态",
-      prop: "attendanceStatusCode",
-      minWidth: 110,
-      formatter: ({ attendanceStatusCode }) => attendanceStatusCode || "—"
-    },
-    {
-      label: "贡献值",
-      prop: "contributionPoints",
-      minWidth: 100,
-      formatter: ({ contributionPoints }) => contributionPoints ?? "—"
-    }
-  ];
-
-  async function onSearch() {
-    if (!canRead || !memberId) {
-      dataList.value = [];
-      return;
-    }
-    loading.value = true;
-    try {
-      const { code, data } = await getMemberAttendanceRecords(memberId, {
-        page: pagination.currentPage,
-        pageSize: pagination.pageSize
-      });
-      if (code === 0) {
-        dataList.value = data.items;
-        pagination.total = data.total;
-        pagination.pageSize = data.pageSize;
-        pagination.currentPage = data.page;
-      }
-    } catch (error: any) {
-      message(bizErrorMessage(error, "加载考勤记录失败"), {
-        type: "error"
-      });
-    } finally {
-      loading.value = false;
-    }
-  }
-
-  function handleSizeChange(val: number) {
-    pagination.pageSize = val;
-    onSearch();
-  }
-  function handleCurrentChange(val: number) {
-    pagination.currentPage = val;
-    onSearch();
-  }
-
-  return {
-    canRead,
-    loading,
-    columns,
-    dataList,
-    pagination,
-    onSearch,
     handleSizeChange,
     handleCurrentChange
   };

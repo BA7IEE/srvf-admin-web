@@ -49,7 +49,6 @@ import { useMemberSupervisionScope } from "../supervision-scope/utils/hook";
 import { useMemberProfile } from "../profile/utils/hook";
 import {
   useMemberRegistrations,
-  useMemberAttendanceRecords,
   useMemberContribution
 } from "../participation/utils/hook";
 
@@ -88,7 +87,6 @@ type CockpitTab =
   | "profile"
   | "account"
   | "registrations-history"
-  | "attendance-records"
   | "contribution";
 
 type CockpitGroup = { label: string; tabs: CockpitTab[] };
@@ -103,7 +101,6 @@ const cockpitGroups: CockpitGroup[] = [
     label: "活动与资质",
     tabs: [
       "registrations-history",
-      "attendance-records",
       "contribution",
       "certificates",
       "insurances"
@@ -666,18 +663,6 @@ const {
   handleCurrentChange: regHandleCurrentChange
 } = useMemberRegistrations(memberId);
 
-/* --------------- Tab：考勤记录（仅 approved sheet 内 records,只读） --------------- */
-const {
-  canRead: arecCanRead,
-  loading: arecLoading,
-  columns: arecColumns,
-  dataList: arecDataList,
-  pagination: arecPagination,
-  onSearch: arecOnSearch,
-  handleSizeChange: arecHandleSizeChange,
-  handleCurrentChange: arecHandleCurrentChange
-} = useMemberAttendanceRecords(memberId);
-
 /* --------------- Tab：贡献值与参与汇总 --------------- */
 const {
   canRead: contribCanRead,
@@ -708,7 +693,6 @@ const tabAccess: Record<CockpitTab, boolean> = {
   "position-assignments": paCanRead,
   "supervision-scope": ssCanRead,
   "registrations-history": regCanRead,
-  "attendance-records": arecCanRead,
   contribution: contribCanRead,
   certificates: certCanRead,
   insurances: insCanRead,
@@ -785,7 +769,6 @@ onMounted(() => {
   ssOnSearch();
   profileOnSearch();
   regOnSearch();
-  arecOnSearch();
   contribOnSearch();
 });
 </script>
@@ -1641,48 +1624,6 @@ onMounted(() => {
             v-else
             action="查看活动履历"
             code="activity-registration.read.record"
-          />
-        </el-tab-pane>
-
-        <!-- Tab：考勤记录（仅 approved sheet 内已生效 records,只读） -->
-        <el-tab-pane
-          v-if="visibleTabs.includes('attendance-records')"
-          label="考勤记录"
-          name="attendance-records"
-        >
-          <template v-if="arecCanRead">
-            <PureTableBar
-              title="考勤记录（仅已生效）"
-              :columns="arecColumns"
-              @refresh="arecOnSearch"
-            >
-              <template v-slot="{ size, dynamicColumns }">
-                <pure-table
-                  row-key="id"
-                  adaptive
-                  :adaptiveConfig="{ offsetBottom: 108 }"
-                  align-whole="center"
-                  table-layout="auto"
-                  :loading="arecLoading"
-                  :size="size"
-                  :data="arecDataList"
-                  :columns="dynamicColumns"
-                  :pagination="arecPagination"
-                  :paginationSmall="size === 'small' ? true : false"
-                  :header-cell-style="{
-                    background: 'var(--el-fill-color-light)',
-                    color: 'var(--el-text-color-primary)'
-                  }"
-                  @page-size-change="arecHandleSizeChange"
-                  @page-current-change="arecHandleCurrentChange"
-                />
-              </template>
-            </PureTableBar>
-          </template>
-          <SrvfPermEmpty
-            v-else
-            action="查看考勤记录"
-            code="attendance.read.sheet"
           />
         </el-tab-pane>
 
