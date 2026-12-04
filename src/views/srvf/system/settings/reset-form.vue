@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
 
-/** 重置凭证表单。mode=cloud → secretId/secretKey(腾讯云);mode=wechat → appSecret。 */
+/** 三种凭证共用弹窗，阿里云仅改变字段标签和掩码。 */
 export type ResetFormModel = {
   secretId: string;
   secretKey: string;
@@ -9,7 +9,10 @@ export type ResetFormModel = {
 };
 
 const props = withDefaults(
-  defineProps<{ formInline?: ResetFormModel; mode?: "cloud" | "wechat" }>(),
+  defineProps<{
+    formInline?: ResetFormModel;
+    mode?: "cloud" | "aliyun" | "wechat";
+  }>(),
   {
     formInline: () => ({ secretId: "", secretKey: "", appSecret: "" }),
     mode: "cloud"
@@ -17,6 +20,13 @@ const props = withDefaults(
 );
 const model = ref(props.formInline);
 const formRef = ref();
+
+const idLabel = computed(() =>
+  props.mode === "aliyun" ? "AccessKeyId" : "SecretId"
+);
+const keyLabel = computed(() =>
+  props.mode === "aliyun" ? "AccessKeySecret" : "SecretKey"
+);
 
 const rules = computed(() =>
   props.mode === "wechat"
@@ -27,10 +37,18 @@ const rules = computed(() =>
       }
     : {
         secretId: [
-          { required: true, message: "请填写 SecretId", trigger: "blur" }
+          {
+            required: true,
+            message: `请填写 ${idLabel.value}`,
+            trigger: "blur"
+          }
         ],
         secretKey: [
-          { required: true, message: "请填写 SecretKey", trigger: "blur" }
+          {
+            required: true,
+            message: `请填写 ${keyLabel.value}`,
+            trigger: "blur"
+          }
         ]
       }
 );
@@ -42,16 +60,25 @@ defineExpose({ getRef });
 </script>
 
 <template>
-  <el-form ref="formRef" :model="model" :rules="rules" label-width="92px">
-    <template v-if="mode === 'cloud'">
-      <el-form-item label="SecretId" prop="secretId">
-        <el-input v-model="model.secretId" autocomplete="off" />
+  <el-form
+    ref="formRef"
+    :model="model"
+    :rules="rules"
+    :label-width="mode === 'aliyun' ? '135px' : '92px'"
+  >
+    <template v-if="mode !== 'wechat'">
+      <el-form-item :label="idLabel" prop="secretId">
+        <el-input
+          v-model="model.secretId"
+          :type="mode === 'aliyun' ? 'password' : 'text'"
+          autocomplete="off"
+        />
       </el-form-item>
-      <el-form-item label="SecretKey" prop="secretKey">
+      <el-form-item :label="keyLabel" prop="secretKey">
         <el-input
           v-model="model.secretKey"
           type="password"
-          show-password
+          :show-password="mode !== 'aliyun'"
           autocomplete="off"
         />
       </el-form-item>

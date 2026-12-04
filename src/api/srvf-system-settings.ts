@@ -76,21 +76,26 @@ export const resetStorageCredentials = (body: {
   );
 
 /* ---------- 短信设置 ---------- */
+export type SmsProviderType = "TENCENT_SMS" | "ALIYUN_SMS" | "DEV_STUB";
+
 export type SmsSettings = SettingsBase & {
+  providerType: SmsProviderType;
   sdkAppId: string | null;
   signName: string | null;
   region: string | null;
   templateIdVerifyCode: string | null;
   templateIdBirthday: string | null;
+  templateIdNotification: string | null;
 };
 export type UpdateSmsSettingsBody = {
-  providerType?: string;
+  providerType?: SmsProviderType;
   enabled?: boolean;
   sdkAppId?: string;
   signName?: string;
   region?: string;
   templateIdVerifyCode?: string;
   templateIdBirthday?: string;
+  templateIdNotification?: string;
   remarks?: string;
 };
 export const getSmsSettings = () =>
@@ -103,6 +108,7 @@ export const updateSmsSettings = (body: UpdateSmsSettingsBody) =>
     data: body
   });
 export const resetSmsCredentials = (body: {
+  providerType?: Exclude<SmsProviderType, "DEV_STUB">;
   secretId: string;
   secretKey: string;
 }) =>
