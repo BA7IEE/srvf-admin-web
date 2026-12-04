@@ -18,12 +18,10 @@ import {
   openCancelDialog
 } from "./utils/lifecycle";
 import { useRegistrations } from "../registrations/utils/hook";
-import { useAttendances } from "../attendances/utils/hook";
 import { useActivityPositions } from "./positions/utils/hook";
 import { useActivityFeedbacks } from "./feedbacks/utils/hook";
 import { useActivityReconciliation } from "./reconciliation/utils/hook";
 import { useActivityCheckIns } from "./checkins/utils/hook";
-import ReviewDetail from "../attendances/review-detail.vue";
 import ActivityReadState from "./activity-read-state.vue";
 
 import AddFill from "~icons/ri/add-circle-line";
@@ -196,14 +194,9 @@ function handleCancel() {
   openCancelDialog({ id: activityId, title: detail.value.title }, fetchDetail);
 }
 
-/* --------------- Tab：报名 / 考勤（复用既有 hook，activityId 由路由参数注入；无活动下拉） --------------- */
+/* --------------- Tab：报名 / 概览（复用既有 hook，activityId 由路由参数注入；无活动下拉） --------------- */
 const activeTab = ref<
-  | "registrations"
-  | "attendances"
-  | "overview"
-  | "feedbacks"
-  | "reconciliation"
-  | "checkins"
+  "registrations" | "overview" | "feedbacks" | "reconciliation" | "checkins"
 >("overview");
 
 const {
@@ -240,22 +233,6 @@ const hasPendingRegistrations = computed(() =>
 const registrationBulkLimitReached = computed(
   () => regSelectedPendingIds.value.length > REGISTRATION_BULK_MAX
 );
-
-const {
-  canRead: attCanRead,
-  loading: attLoading,
-  columns: attColumns,
-  dataList: attDataList,
-  pagination: attPagination,
-  statusMeta: attStatusMeta,
-  onSearch: attOnSearch,
-  openReviewDetail: attOpenReviewDetail,
-  reviewDetailVisible: attReviewDetailVisible,
-  reviewDetailLoading: attReviewDetailLoading,
-  reviewDetailData: attReviewDetailData,
-  handleSizeChange: attHandleSizeChange,
-  handleCurrentChange: attHandleCurrentChange
-} = useAttendances(activityId);
 
 /* --------------- Tab：岗位（活动的子资源，复用范式 A hook，无独立菜单） --------------- */
 const {
@@ -328,7 +305,7 @@ const durationBuckets = computed(() => {
     : [];
 });
 
-/* --------------- Tab：GPS 打卡（证据只读 + 由打卡生成考勤草稿） --------------- */
+/* --------------- Tab：GPS 打卡（证据只读） --------------- */
 const {
   canRead: ciCanRead,
   loading: ciLoading,
@@ -340,15 +317,7 @@ const {
   rowFlags: ciRowFlags,
   onSearch: ciOnSearch,
   handleSizeChange: ciHandleSizeChange,
-  handleCurrentChange: ciHandleCurrentChange,
-  draftLoading: ciDraftLoading,
-  draftVisible: ciDraftVisible,
-  draftRows: ciDraftRows,
-  absentRegistrations: ciAbsent,
-  previewDraft: ciPreviewDraft,
-  closeDraft: ciCloseDraft,
-  roleLabel: ciRoleLabel,
-  statusLabel: ciStatusLabel
+  handleCurrentChange: ciHandleCurrentChange
 } = useActivityCheckIns(activityId);
 
 const nextTab = computed(() => {
@@ -377,9 +346,8 @@ onMounted(async () => {
   activeTab.value = nextTab.value?.name ?? "overview";
   // 岗位时段的即时校验要拿活动时间窗做参照，故等详情到手后再喂给岗位 hook
   posSetActivityWindow(detail.value?.startAt, detail.value?.endAt);
-  // onSearch 自带 canRead + activityId 守卫；activityId 已由路由注入，有读码即加载该活动的报名/考勤
+  // onSearch 自带 canRead + activityId 守卫；activityId 已由路由注入，有读码即加载相应数据
   regOnSearch();
-  attOnSearch();
   posOnSearch();
   fbRefresh();
   // 核对 hook 要先知道活动状态,才能决定发不发 reconciliation 那个 completed-only 端点
@@ -520,13 +488,6 @@ onMounted(async () => {
               </el-button>
               <el-button v-if="ciCanRead" link @click="activeTab = 'checkins'">
                 {{ countedLabel("查看打卡", ciPagination.total) }}
-              </el-button>
-              <el-button
-                v-if="attCanRead"
-                link
-                @click="activeTab = 'attendances'"
-              >
-                {{ countedLabel("查看历史考勤", attPagination.total) }}
               </el-button>
             </div>
           </el-card>
@@ -777,67 +738,6 @@ onMounted(async () => {
 
         <el-tab-pane
           :label="
-            countedLabel(
-              '历史考勤',
-              attCanRead ? attPagination.total : undefined
-            )
-          "
-          name="attendances"
-        >
-          <template v-if="attCanRead">
-            <PureTableBar
-              title="历史考勤（只读）"
-              :columns="attColumns"
-              @refresh="attOnSearch"
-            >
-              <template v-slot="{ size, dynamicColumns }">
-                <pure-table
-                  row-key="id"
-                  adaptive
-                  :adaptiveConfig="{ offsetBottom: 108 }"
-                  align-whole="center"
-                  table-layout="auto"
-                  :loading="attLoading"
-                  :size="size"
-                  :data="attDataList"
-                  :columns="dynamicColumns"
-                  :pagination="attPagination"
-                  :paginationSmall="size === 'small' ? true : false"
-                  :header-cell-style="{
-                    background: 'var(--el-fill-color-light)',
-                    color: 'var(--el-text-color-primary)'
-                  }"
-                  @page-size-change="attHandleSizeChange"
-                  @page-current-change="attHandleCurrentChange"
-                >
-                  <template #statusCode="{ row }">
-                    <el-tag :type="attStatusMeta(row.statusCode).type">
-                      {{ attStatusMeta(row.statusCode).text }}
-                    </el-tag>
-                  </template>
-                  <template #operation="{ row }">
-                    <el-button
-                      class="reset-margin"
-                      link
-                      :size="size"
-                      @click="attOpenReviewDetail(row)"
-                    >
-                      查看明细
-                    </el-button>
-                  </template>
-                </pure-table>
-              </template>
-            </PureTableBar>
-          </template>
-          <SrvfPermEmpty
-            v-else
-            action="查看考勤"
-            code="attendance.read.sheet"
-          />
-        </el-tab-pane>
-
-        <el-tab-pane
-          :label="
             countedLabel('评价', fbCanRead ? fbPagination.total : undefined)
           "
           name="feedbacks"
@@ -891,7 +791,7 @@ onMounted(async () => {
                   </div>
                 </div>
                 <p v-if="fbSummary.count > 0" class="fb-hint">
-                  评价率按已终审考勤或已评价的队员计算，同一人只计一次。
+                  评价率由服务端计算，同一队员只计一次。
                 </p>
               </template>
             </el-card>
@@ -956,7 +856,7 @@ onMounted(async () => {
                       活动完结后，报名已通过且没有任何考勤记录的队员计为未到场。<br />
                       已取消的报名不计入未到场。<br />
                       没有报名记录但有考勤记录的队员计为临时参加。<br />
-                      生效时长与贡献值只统计已终审的单据。
+                      生效时长与贡献值以服务端返回的汇总为准。
                     </div>
                   </template>
                   <el-icon class="rec-tip__icon"><InfoFilled /></el-icon>
@@ -1082,11 +982,6 @@ onMounted(async () => {
               :columns="ciColumns"
               @refresh="ciOnSearch"
             >
-              <template #buttons>
-                <el-button :loading="ciDraftLoading" @click="ciPreviewDraft">
-                  预览历史考勤草稿
-                </el-button>
-              </template>
               <template v-slot="{ size, dynamicColumns }">
                 <pure-table
                   row-key="id"
@@ -1136,79 +1031,6 @@ onMounted(async () => {
                 </pure-table>
               </template>
             </PureTableBar>
-
-            <el-card v-if="ciDraftVisible" shadow="never" class="mt-4">
-              <template #header>
-                <div class="ci-draft-head">
-                  <span
-                    >历史考勤草稿（只读，共 {{ ciDraftRows.length }} 条）</span
-                  >
-                  <el-button @click="ciCloseDraft">关闭预览</el-button>
-                </div>
-              </template>
-              <el-alert
-                v-if="ciAbsent.length"
-                class="mb-3"
-                type="warning"
-                :closable="false"
-                show-icon
-                :title="`有 ${ciAbsent.length} 人报名已通过但没有任何打卡记录`"
-              >
-                <div class="text-xs/5">
-                  <span>
-                    {{
-                      ciAbsent
-                        .map(a => `${a.displayName}（${a.memberNo}）`)
-                        .join("、")
-                    }}
-                  </span>
-                  <div class="mt-1">
-                    这些人<strong>不会</strong>被写进草稿——没打卡就是没打卡，系统不替他们编造考勤记录。
-                  </div>
-                </div>
-              </el-alert>
-
-              <el-table :data="ciDraftRows" size="small" border>
-                <el-table-column label="队员" min-width="150">
-                  <template #default="{ row }">
-                    {{ row.displayName }}
-                    <span class="ci-note">（{{ row.memberNo }}）</span>
-                  </template>
-                </el-table-column>
-                <el-table-column label="情况" min-width="180">
-                  <template #default="{ row }">
-                    <template v-if="row.flags.length">
-                      <el-tooltip
-                        v-for="f in row.flags"
-                        :key="f.key"
-                        :content="f.tip"
-                        placement="top"
-                      >
-                        <el-tag type="warning" size="small" class="mr-1">
-                          {{ f.text }}
-                        </el-tag>
-                      </el-tooltip>
-                    </template>
-                    <el-tag v-else type="success" size="small">正常</el-tag>
-                  </template>
-                </el-table-column>
-                <el-table-column label="考勤角色" min-width="150">
-                  <template #default="{ row }">
-                    {{ ciRoleLabel(row.roleCode) }}
-                  </template>
-                </el-table-column>
-                <el-table-column label="状态" min-width="130">
-                  <template #default="{ row }">
-                    {{ ciStatusLabel(row.attendanceStatusCode) }}
-                  </template>
-                </el-table-column>
-                <el-table-column
-                  label="时长(小时)"
-                  prop="serviceHours"
-                  min-width="120"
-                />
-              </el-table>
-            </el-card>
           </template>
           <SrvfPermEmpty
             v-else
@@ -1218,18 +1040,6 @@ onMounted(async () => {
         </el-tab-pane>
       </el-tabs>
     </SrvfDetailShell>
-
-    <!-- 考勤审核明细 drawer（只读：活动摘要 + 单据 + records 含队员嵌套） -->
-    <el-drawer
-      v-model="attReviewDetailVisible"
-      title="考勤审核明细"
-      size="60%"
-      destroy-on-close
-    >
-      <div v-loading="attReviewDetailLoading">
-        <ReviewDetail :detail="attReviewDetailData" />
-      </div>
-    </el-drawer>
   </div>
 </template>
 
@@ -1481,19 +1291,5 @@ onMounted(async () => {
   .duration-summary__buckets {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-}
-
-.ci-note {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--el-text-color-secondary);
-}
-
-.ci-draft-head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
-  justify-content: space-between;
 }
 </style>

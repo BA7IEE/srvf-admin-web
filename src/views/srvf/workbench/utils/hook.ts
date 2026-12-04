@@ -9,9 +9,7 @@ import { hasPerms } from "@/utils/auth";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import {
   getAllRegistrations,
-  getAllAttendanceSheets,
-  type AdminRegistrationItem,
-  type AdminAttendanceSheetItem
+  type AdminRegistrationItem
 } from "@/api/srvf-approval";
 import {
   approveRegistration,
@@ -20,7 +18,6 @@ import {
   registrationReviewErrorMessage
 } from "@/api/srvf-registration";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
-import { resolveLabelMap } from "@/api/srvf-meta";
 
 type QueueStatus = {
   text: string;
@@ -34,14 +31,6 @@ const REG_STATUSES: Record<string, QueueStatus> = {
   reject: { text: "审核未通过", type: "danger" },
   cancelled: { text: "已取消", type: "info" },
   waitlisted: { text: "候补中", type: "primary" }
-};
-
-const ATT_STATUSES: Record<string, QueueStatus> = {
-  pending: { text: "待一级审核", type: "warning" },
-  pending_final_review: { text: "待终审", type: "warning" },
-  approved: { text: "终审通过", type: "success" },
-  rejected: { text: "一级审核退回", type: "danger" },
-  final_rejected: { text: "终审退回", type: "danger" }
 };
 
 function queueStatusMeta(
@@ -353,166 +342,6 @@ export function useApprovalRegistrations() {
     handleApprove,
     handleReject,
     handleCancel,
-    goCockpit,
-    handleSizeChange,
-    handleCurrentChange
-  };
-}
-
-/* ============================================================================
- * 审批工作台 · 考勤单据横扫（跨所有活动按 statusCode 横扫）
- * 考勤写端点本就扁平（仅需 sheet id）,故 handler 直接复用 srvf-attendance。
- * ========================================================================== */
-export function useApprovalAttendance() {
-  const router = useRouter();
-  const dict = useSrvfDictStoreHook();
-  dict.ensureTypes(["attendance_sheet_status"]);
-
-  const canRead = hasPerms("attendance.read.sheet");
-  const dataList = ref<AdminAttendanceSheetItem[]>([]);
-  const loading = ref(false);
-  const error = ref("");
-  /** 提交人 User.id → 展示名（resolve-labels 批量解析；未命中回落原 id） */
-  const submitterLabels = ref<Record<string, string>>({});
-  const submitterName = (row: AdminAttendanceSheetItem) =>
-    submitterLabels.value[row.submitterUserId] ?? row.submitterUserId;
-  /** statusCode 横扫过滤（默认 pending = 待一级审；可切 pending_final_review = 待终审） */
-  const statusFilter = ref<string>("pending");
-  /** q 综合关键词（契约 F2；空串不传参） */
-  const keyword = ref<string>("");
-  const pagination = reactive<PaginationProps>({
-    total: 0,
-    pageSize: 10,
-    currentPage: 1,
-    background: true
-  });
-
-  const statusMeta = (code: string) =>
-    queueStatusMeta(
-      ATT_STATUSES,
-      code,
-      dict.label("attendance_sheet_status", code)
-    );
-
-  const statusOptions = computed(() => [
-    { value: "", label: "全部状态" },
-    ...Object.keys(ATT_STATUSES).map(code => ({
-      value: code,
-      label: statusMeta(code).text
-    }))
-  ]);
-
-  const columns: TableColumnList = [
-    {
-      label: "活动",
-      prop: "activityTitle",
-      minWidth: 180,
-      slot: "attendanceActivity"
-    },
-    {
-      label: "提交人",
-      prop: "submitterUserId",
-      minWidth: 140,
-      formatter: row => submitterName(row as AdminAttendanceSheetItem)
-    },
-    { label: "状态", prop: "statusCode", minWidth: 110, slot: "statusCode" },
-    {
-      label: "提交时间",
-      prop: "submittedAt",
-      minWidth: 165,
-      formatter: ({ submittedAt }) =>
-        submittedAt ? dayjs(submittedAt).format("YYYY-MM-DD HH:mm") : "—"
-    }
-  ];
-
-  const compactColumns: TableColumnList = [
-    { label: "考勤单据", prop: "activityTitle", slot: "attendanceActivity" }
-  ];
-
-  let latestRead = 0;
-
-  async function onSearch() {
-    if (!canRead) {
-      dataList.value = [];
-      return;
-    }
-    const read = ++latestRead;
-    loading.value = true;
-    error.value = "";
-    dataList.value = [];
-    try {
-      const { code, data } = await getAllAttendanceSheets({
-        page: pagination.currentPage,
-        pageSize: pagination.pageSize,
-        ...(statusFilter.value ? { statusCode: statusFilter.value } : {}),
-        ...(keyword.value.trim() ? { q: keyword.value.trim() } : {})
-      });
-      if (read !== latestRead) return;
-      if (code !== 0 || !Array.isArray(data?.items)) {
-        throw new Error("未取得有效审批列表");
-      }
-      dataList.value = data.items;
-      pagination.total = data.total;
-      pagination.pageSize = data.pageSize;
-      pagination.currentPage = data.page;
-      const resolved = await resolveLabelMap(
-        "user",
-        data.items.map(i => i.submitterUserId)
-      );
-      if (read !== latestRead) return;
-      submitterLabels.value = { ...submitterLabels.value, ...resolved };
-    } catch (cause: unknown) {
-      if (read !== latestRead) return;
-      dataList.value = [];
-      // 读取失败未改变已知页数；清零会让分页控件自动跳回首页。
-      error.value = bizErrorMessage(cause, "加载历史考勤失败");
-      message(error.value, { type: "error" });
-    } finally {
-      if (read === latestRead) loading.value = false;
-    }
-  }
-
-  function onFilterChange() {
-    dataList.value = [];
-    pagination.total = 0;
-    pagination.currentPage = 1;
-    onSearch();
-  }
-  function handleSizeChange(val: number) {
-    pagination.pageSize = val;
-    onSearch();
-  }
-  function handleCurrentChange(val: number) {
-    pagination.currentPage = val;
-    onSearch();
-  }
-
-  /** 一级通过（pending → pending_final_review；reviewNote 可空；前置校验由后端裁决 → 弹其 message） */
-  function goCockpit(row: AdminAttendanceSheetItem) {
-    useMultiTagsStoreHook().handleTags("push", {
-      path: "/srvf/activities-domain/activities/:id",
-      name: "SrvfActivityCockpit",
-      params: { id: row.activityId },
-      meta: { title: `活动 · ${row.activityTitle ?? row.activityId}` }
-    });
-    router.push(`/srvf/activities-domain/activities/${row.activityId}`);
-  }
-
-  return {
-    canRead,
-    loading,
-    error,
-    statusFilter,
-    keyword,
-    statusOptions,
-    columns,
-    compactColumns,
-    submitterName,
-    dataList,
-    pagination,
-    statusMeta,
-    onSearch,
-    onFilterChange,
     goCockpit,
     handleSizeChange,
     handleCurrentChange

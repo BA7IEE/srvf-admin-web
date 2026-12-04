@@ -13,17 +13,17 @@ import { SrvfListPage } from "@/srvf-kit";
 // 仅说明内置角色的用途，当前可用权限仍由权限清单和绑定范围决定。
 const builtInPurpose = new Map([
   ["ops-admin", "维护系统设置、组织配置和账号授权。"],
-  ["biz-admin", "办理日常队务。活动审批和考勤审核按具体职责授权。"],
+  ["biz-admin", "办理日常队务，活动审批按具体职责授权。"],
   ["member", "查看活动和使用本人相关的附件。"],
   ["org-admin", "办理任职组织内的日常队务。"],
   ["org-readonly", "查看任职组织内可见的队务资料。"],
   ["group-manager", "管理本组资料，并查看本组报名和考勤。"],
   ["group-readonly", "查看本组可见的队务资料。"],
   ["org-supervisor", "查看分管范围内的队员、证书、报名和考勤。"],
-  ["attendance-final-reviewer", "处理授权范围内的考勤终审。"],
+  ["attendance-final-reviewer", "历史考勤角色；现有权限以权限清单为准。"],
   ["activity-publish-reviewer", "审核授权范围内的活动发布申请。"],
   ["activity-cross-org-initiator", "发起授权范围内的跨组织活动。"],
-  ["attendance-first-reviewer", "处理授权范围内的考勤一审。"],
+  ["attendance-first-reviewer", "历史考勤角色；现有权限以权限清单为准。"],
   ["activity-owner", "按活动分工处理筹备、报名、考勤和结算。"],
   ["activity-registration-collaborator", "按活动分工协助处理报名。"],
   ["activity-attendance-collaborator", "按活动分工协助处理考勤和结算。"]

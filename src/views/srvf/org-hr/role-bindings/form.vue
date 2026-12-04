@@ -282,7 +282,7 @@ defineExpose({ getRef });
           <template #label>
             <FormLabelTip
               label="生效范围"
-              tip="角色权限在多大范围内生效：全局=全队；指定组织/组织+下级=只管该范围；范围化目前仅对考勤终审与活动/报名/考勤点动作生效"
+              tip="角色权限在多大范围内生效：全局=全队；指定组织/组织+下级=只管该范围；实际可用范围由后端按操作判定"
             />
           </template>
           <el-select v-model="form.scopeType" class="w-full">
