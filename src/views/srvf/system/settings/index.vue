@@ -19,6 +19,7 @@ const {
   canReadRealname,
   canResetStorage,
   canResetSms,
+  canUpdateSms,
   canResetWechat,
   canResetRealname,
   storage,
@@ -27,6 +28,13 @@ const {
   realname,
   storageModel,
   smsModel,
+  smsReady,
+  smsBusy,
+  smsProviderChanged,
+  smsSwitchClearsCredentials,
+  selectSmsProvider,
+  discardSmsDraft,
+  reloadSms,
   wechatModel,
   realnameModel,
   loadAll,
@@ -145,43 +153,135 @@ function credentialTag(status?: string | null) {
 
         <!-- 短信 -->
         <el-tab-pane v-if="canReadSms" label="短信" name="sms">
-          <el-form :model="smsModel" label-width="130px" class="settings-form">
-            <el-form-item label="Provider">
-              <el-input v-model="smsModel.providerType" />
+          <el-form
+            :model="smsModel"
+            :disabled="!smsReady || smsBusy"
+            label-width="130px"
+            class="settings-form"
+          >
+            <el-form-item label="短信供应商">
+              <el-select
+                :model-value="smsModel.providerType"
+                :disabled="!canUpdateSms || sms?.enabled"
+                placeholder="请选择供应商"
+                @change="selectSmsProvider"
+              >
+                <el-option label="腾讯云短信" value="TENCENT_SMS" />
+                <el-option label="阿里云短信" value="ALIYUN_SMS" />
+                <el-option label="开发模拟通道" value="DEV_STUB" />
+              </el-select>
+              <div v-if="canUpdateSms && sms?.enabled">
+                切换供应商前，请先关闭短信并保存。
+              </div>
             </el-form-item>
-            <el-form-item label="启用">
-              <el-switch v-model="smsModel.enabled" />
+            <el-form-item v-if="smsProviderChanged">
+              <el-alert
+                v-if="smsSwitchClearsCredentials"
+                title="保存切换会清除旧供应商的签名、模板等配置和加密凭证。请先确认能从受控来源恢复旧配置及凭证；回切后需重新录入。"
+                type="warning"
+                :closable="false"
+              />
+              <span v-else>保存后通道保持关闭，再配置所选供应商。</span>
             </el-form-item>
-            <el-form-item label="SdkAppId">
-              <el-input v-model="smsModel.sdkAppId" />
-            </el-form-item>
-            <el-form-item label="签名">
-              <el-input v-model="smsModel.signName" />
-            </el-form-item>
-            <el-form-item label="Region">
-              <el-input v-model="smsModel.region" />
-            </el-form-item>
-            <el-form-item label="验证码模板ID">
-              <el-input v-model="smsModel.templateIdVerifyCode" />
-            </el-form-item>
-            <el-form-item label="生日模板ID">
-              <el-input v-model="smsModel.templateIdBirthday" />
-            </el-form-item>
-            <el-form-item label="备注">
-              <el-input v-model="smsModel.remarks" type="textarea" :rows="2" />
-            </el-form-item>
-            <el-form-item label="凭证状态">
+            <template v-else-if="smsModel.providerType">
+              <el-form-item label="启用">
+                <el-switch
+                  v-model="smsModel.enabled"
+                  :disabled="!canUpdateSms"
+                />
+              </el-form-item>
+              <el-form-item
+                v-if="smsModel.providerType !== 'ALIYUN_SMS'"
+                label="SdkAppId"
+              >
+                <el-input
+                  v-model="smsModel.sdkAppId"
+                  :disabled="!canUpdateSms"
+                />
+              </el-form-item>
+              <el-form-item label="签名">
+                <el-input
+                  v-model="smsModel.signName"
+                  :disabled="!canUpdateSms"
+                />
+              </el-form-item>
+              <el-form-item
+                v-if="smsModel.providerType !== 'ALIYUN_SMS'"
+                label="Region"
+              >
+                <el-input v-model="smsModel.region" :disabled="!canUpdateSms" />
+              </el-form-item>
+              <el-form-item label="验证码模板ID">
+                <el-input
+                  v-model="smsModel.templateIdVerifyCode"
+                  :disabled="!canUpdateSms"
+                />
+                <div v-if="smsModel.providerType === 'ALIYUN_SMS'">
+                  仅填写已审核且只含 code
+                  变量的验证码模板。保存签名和模板、录入凭证后，再启用通道。
+                </div>
+              </el-form-item>
+              <el-form-item
+                v-if="smsModel.providerType !== 'ALIYUN_SMS'"
+                label="生日模板ID"
+              >
+                <el-input
+                  v-model="smsModel.templateIdBirthday"
+                  :disabled="!canUpdateSms"
+                />
+              </el-form-item>
+              <el-form-item
+                v-if="smsModel.providerType === 'TENCENT_SMS'"
+                label="通知模板ID"
+              >
+                <el-input
+                  v-model="smsModel.templateIdNotification"
+                  :disabled="!canUpdateSms"
+                />
+              </el-form-item>
+              <el-form-item label="备注">
+                <el-input
+                  v-model="smsModel.remarks"
+                  type="textarea"
+                  :rows="2"
+                  :disabled="!canUpdateSms"
+                />
+              </el-form-item>
+            </template>
+            <el-form-item label="已保存凭证状态">
               <el-tag :type="credentialTag(sms?.credentialStatus)">
-                {{ credentialLabel(sms?.credentialStatus) }}
+                {{
+                  smsReady ? credentialLabel(sms?.credentialStatus) : "未确认"
+                }}
               </el-tag>
             </el-form-item>
-            <el-form-item>
-              <el-button type="primary" @click="saveSms">保存</el-button>
-              <el-button v-if="canResetSms" @click="openReset('sms')">
+            <el-form-item v-if="smsReady && (canUpdateSms || canResetSms)">
+              <el-button
+                v-if="canUpdateSms && smsModel.providerType"
+                type="primary"
+                :loading="smsBusy"
+                @click="saveSms"
+              >
+                {{ smsProviderChanged ? "保存供应商" : "保存" }}
+              </el-button>
+              <el-button v-if="smsProviderChanged" @click="discardSmsDraft">
+                取消切换
+              </el-button>
+              <el-button
+                v-if="canResetSms && !smsProviderChanged"
+                @click="openReset('sms')"
+              >
                 重置凭证
               </el-button>
             </el-form-item>
           </el-form>
+          <el-button
+            v-if="!smsReady && !loading"
+            :disabled="smsBusy"
+            @click="reloadSms()"
+          >
+            重新读取短信配置
+          </el-button>
         </el-tab-pane>
 
         <!-- 微信 -->
