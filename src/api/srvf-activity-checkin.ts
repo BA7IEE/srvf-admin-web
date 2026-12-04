@@ -14,7 +14,9 @@ type PageResult<T> = {
 export type CheckInMember = {
   id: string;
   memberNo: string;
-  displayName: string;
+  realName: string;
+  nickname: string | null;
+  label: string;
 };
 
 /**

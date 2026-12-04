@@ -37,8 +37,7 @@ export function useActivityCheckIns(externalActivityId: string) {
       label: "队员",
       prop: "member",
       minWidth: 170,
-      formatter: ({ member }) =>
-        member ? `${member.displayName}（${member.memberNo}）` : "—"
+      formatter: ({ member }) => member?.label || "—"
     },
     {
       label: "签到时间",
