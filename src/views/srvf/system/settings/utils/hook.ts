@@ -146,8 +146,16 @@ export function useSystemSettings() {
     smsReady.value = false;
     try {
       const current = await readSms();
-      if (!preserveDraft || current?.providerType !== sms.value?.providerType) {
-        smsModel.value = toSmsDraft(current);
+      const currentDraft = toSmsDraft(current);
+      const savedConfigChanged =
+        JSON.stringify(currentDraft) !== JSON.stringify(toSmsDraft(sms.value));
+      if (!preserveDraft || savedConfigChanged) {
+        smsModel.value = currentDraft;
+      }
+      if (preserveDraft && savedConfigChanged) {
+        message("短信配置已在别处更新，已重新读取，请核对后再操作", {
+          type: "warning"
+        });
       }
       sms.value = current;
       smsReady.value = true;
