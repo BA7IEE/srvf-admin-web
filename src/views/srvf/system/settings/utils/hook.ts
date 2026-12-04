@@ -232,7 +232,7 @@ export function useSystemSettings() {
 
   /** 重置凭证(仅 SUPER_ADMIN)；cloud=secretId/secretKey,wechat=appSecret */
   function openReset(kind: "storage" | "sms" | "wechat" | "realname") {
-    const mode = kind === "wechat" ? "wechat" : "cloud";
+    const mode = kind === "wechat" || kind === "sms" ? kind : "cloud";
     addDialog({
       title: `重置${{ storage: "存储", sms: "短信", wechat: "微信", realname: "实名核验" }[kind]}凭证`,
       width: "40%",
