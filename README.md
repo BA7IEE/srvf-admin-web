@@ -1,5 +1,7 @@
 # srvf-admin-web
 
+> **现行交接**：部署和回退见 [API 运维入口](https://github.com/BA7IEE/srvf-nest-api/blob/main/docs/deployment.md)；精确验收、制品与回退点在内部 SRV-1 索引。后台 Release 已发布，不代表公开站已切生产；按实际部署验证接口及权限。旧考勤单页面不是现行入口，新版签到签退、参与和结算仍保留。
+
 > 深圳公益救援队(SRVF)业务后台前端——派生自私有 `u-admin-web-starter`(Pure Admin Max-Ts 底座),已全面接入真实 `srvf-nest-api` 后端(3-call 登录 · 30+ 业务页真接 · srvf-kit 原语层)。
 
 ## 接手入口(人与 AI 同源)
