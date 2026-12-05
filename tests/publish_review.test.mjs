@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { registerHooks } from 'node:module';
-// Production uses the repository's extensionless TS imports; resolve this one dependency for native Node tests.
+// Production uses the repository's extensionless TS imports; resolve relative TypeScript dependencies for native Node tests.
 registerHooks({resolve(specifier, context, nextResolve) {
-  return nextResolve(context.parentURL?.includes('/publish-review/') && ['./snapshot','./policy-rules','./policy-binding'].includes(specifier) ? specifier+'.ts' : specifier, context);
+  return nextResolve(context.parentURL?.includes('/publish-review/') && specifier.startsWith('.') && !specifier.endsWith('.ts') ? specifier+'.ts' : specifier, context);
 }});
 const state = await import('../src/views/srvf/workbench/publish-review/state.ts');
 

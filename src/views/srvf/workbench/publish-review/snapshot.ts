@@ -1,5 +1,6 @@
 /** Read-only coverage of ea4a3579 proposal fields. Unknown/complex facts never disappear into approval. */
 import { metricFacts } from "./metrics";
+import { registrationFormFacts } from "./registration-form";
 import type { PolicyFacts } from "./policy-binding";
 export type FrozenFact = {
   label: string;
@@ -275,6 +276,13 @@ function render(
   if (typeof shape === "string") {
     const type = shape.split("|")[1];
     if (value === undefined) return invalid("缺少冻结字段");
+    if (type === "registrationForm") {
+      if (value === null) return { label, value: "未设置" };
+      const children = registrationFormFacts(value);
+      return children
+        ? { label, children }
+        : invalid("报名表单格式未知、不完整或校验值未通过核对，不能通过");
+    }
     if (type === "metric") {
       if (value === null) return { label, value: "未设置" };
       const children =
@@ -375,13 +383,17 @@ export function frozenProjection(
       ]
     };
   }
+  const supportedTarget =
+    version === 9
+      ? { ...target, registrationForm: "报名表单|registrationForm" }
+      : target;
   const schema: Record<string, Shape> = {
     schemaVersion: "冻结内容格式版本|n",
     baseWorkflowRevision: "冻结基线修订|n",
     baseSnapshotHash: "冻结基线校验值|s",
     snapshotHash: "冻结申请校验值|s",
-    base: target,
-    ...target
+    base: supportedTarget,
+    ...supportedTarget
   };
   // Flags differ by persisted schema version; their presence is not a trusted simple-source marker.
   if (version === 7 || version === 9 || "metricSelectionExplicit" in snapshot)
