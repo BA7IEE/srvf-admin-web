@@ -1,3 +1,4 @@
+import { canonical } from "./metrics";
 import type { FrozenFact } from "./snapshot";
 
 const types = {
@@ -206,8 +207,10 @@ function fieldFacts(field: Record<string, unknown>): FrozenFact[] | null {
   return facts;
 }
 
+const verifiedForms = new WeakMap<object, string>();
+
 /** Canonical frozen form target, not the editable form DTO or submitted answers. */
-export function registrationFormFacts(value: unknown): FrozenFact[] | null {
+function parseForm(value: unknown) {
   if (
     !exact(value, ["definition", "schemaHash"]) ||
     typeof value.schemaHash !== "string" ||
@@ -217,7 +220,12 @@ export function registrationFormFacts(value: unknown): FrozenFact[] | null {
     !value.definition.fields.length
   )
     return null;
-  const fields: FrozenFact[] = [];
+  const fields: {
+    field: Record<string, unknown>;
+    code: string;
+    order: number;
+    fact: FrozenFact;
+  }[] = [];
   const codes = new Set<string>();
   const modes = new Set<boolean>();
   for (const field of value.definition.fields) {
@@ -227,6 +235,7 @@ export function registrationFormFacts(value: unknown): FrozenFact[] | null {
     if (
       !exact(field, keys) ||
       !text(field.fieldCode) ||
+      !unsigned(field.sortOrder) ||
       codes.has(field.fieldCode)
     )
       return null;
@@ -234,11 +243,64 @@ export function registrationFormFacts(value: unknown): FrozenFact[] | null {
     if (!children) return null;
     codes.add(field.fieldCode);
     modes.add(governed);
-    fields.push({ label: String(field.label), children });
+    fields.push({
+      field,
+      code: field.fieldCode,
+      order: field.sortOrder,
+      fact: { label: String(field.label), children }
+    });
   }
   if (modes.size !== 1) return null;
+  // Match API #1493's field ordering without using the reviewer's locale.
+  // Choice order is meaningful and remains unchanged.
+  fields.sort(
+    (a, b) => a.order - b.order || a.code.localeCompare(b.code, "en-US")
+  );
+  return {
+    bytes: canonical({ fields: fields.map(entry => entry.field) }),
+    schemaHash: value.schemaHash,
+    fields: fields.map(entry => entry.fact)
+  };
+}
+
+async function verifyForm(value: unknown) {
+  if (!exact(value, ["definition", "schemaHash"])) return;
+  verifiedForms.delete(value);
+  const form = parseForm(value);
+  if (!form) return;
+  try {
+    const digest = await globalThis.crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(form.bytes)
+    );
+    const hex = Array.from(new Uint8Array(digest), byte =>
+      byte.toString(16).padStart(2, "0")
+    ).join("");
+    if (hex === form.schemaHash) verifiedForms.set(value, hex + form.bytes);
+  } catch {
+    // Unavailable or failed verification blocks approval, not return.
+  }
+}
+
+export async function verifyRegistrationForms(
+  snapshot: Record<string, unknown>
+) {
+  if (snapshot.schemaVersion !== 9) return;
+  const base = snapshot.base as Record<string, unknown> | null | undefined;
+  await Promise.all([
+    verifyForm(base?.registrationForm),
+    verifyForm(snapshot.registrationForm)
+  ]);
+}
+
+export function registrationFormFacts(value: unknown): FrozenFact[] | null {
+  if (!exact(value, ["definition", "schemaHash"])) return null;
+  const proof = verifiedForms.get(value);
+  if (!proof) return null;
+  const form = parseForm(value);
+  if (!form || proof !== form.schemaHash + form.bytes) return null;
   return [
-    { label: "报名字段", children: fields },
-    fact("报名表单校验值", value.schemaHash)
+    { label: "报名字段", children: form.fields },
+    fact("报名表单校验值", form.schemaHash)
   ];
 }

@@ -281,7 +281,7 @@ function render(
       const children = registrationFormFacts(value);
       return children
         ? { label, children }
-        : invalid("报名表单格式未知或不完整，不能通过");
+        : invalid("报名表单格式未知、不完整或校验值未通过核对，不能通过");
     }
     if (type === "metric") {
       if (value === null) return { label, value: "未设置" };
