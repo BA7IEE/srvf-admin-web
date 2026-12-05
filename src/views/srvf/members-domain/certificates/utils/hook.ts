@@ -19,7 +19,6 @@ import {
   rejectMemberCertificate,
   getQualificationFlag,
   getCertificateStandardOptions,
-  qualificationErrorMessage,
   CERT_STATUS_TAG,
   type CertificateItem,
   type CreateCertificateBody,
@@ -104,15 +103,19 @@ export function useCertificates(externalMemberId: string) {
   const qualCheckType = ref<CertificateCriterionType>("category");
   const qualCheckCode = ref("");
   const qualCheckLoading = ref(false);
+  const qualCheckFailed = ref(false);
   const qualCheckResult = ref<{
     criterionType: CertificateCriterionType;
     criterionCode: string;
     qualified: boolean;
     expiredAt: string | null;
   } | null>(null);
-  /** 判据变了旧判定就不对应了,清空避免被误读成当前判据的结果 */
+  watch(qualCheckType, () => {
+    qualCheckCode.value = "";
+  });
   watch([qualCheckType, qualCheckCode], () => {
     qualCheckResult.value = null;
+    qualCheckFailed.value = false;
   });
 
   /** 标准 id → 名称（标准表没拉到或该标准已被删时退化显示占位，不显示裸 id） */
@@ -650,8 +653,18 @@ export function useCertificates(externalMemberId: string) {
    * 只返布尔判定，不返回具体证书记录——不是"查证书"，是"查资格"。
    */
   async function checkQualification() {
-    if (!memberId.value || !qualCheckCode.value) return;
+    if (
+      !canRead ||
+      !memberId.value ||
+      qualCheckLoading.value ||
+      !qualCriterionOptions.value.some(
+        option => option.value === qualCheckCode.value
+      )
+    )
+      return;
+
     qualCheckLoading.value = true;
+    qualCheckFailed.value = false;
     qualCheckResult.value = null;
     try {
       const { code, data } = await getQualificationFlag(
@@ -659,19 +672,13 @@ export function useCertificates(externalMemberId: string) {
         qualCheckType.value,
         qualCheckCode.value
       );
-      if (code === 0) {
-        qualCheckResult.value = {
-          criterionType: data.criterionType,
-          criterionCode: data.criterionCode,
-          qualified: data.qualified,
-          expiredAt: data.expiredAt
-        };
+      if (code !== 0 || !data) {
+        qualCheckFailed.value = true;
+        return;
       }
-    } catch (error: any) {
-      // 判据不存在(18010/18002)是配置问题,不能显示成「不具备资质」——文案在 api 层分开了
-      message(qualificationErrorMessage(error, "资质核验查询失败"), {
-        type: "error"
-      });
+      qualCheckResult.value = data;
+    } catch {
+      qualCheckFailed.value = true;
     } finally {
       qualCheckLoading.value = false;
     }
@@ -708,6 +715,7 @@ export function useCertificates(externalMemberId: string) {
     qualCheckCode,
     qualCriterionOptions,
     qualCheckLoading,
+    qualCheckFailed,
     qualCheckResult,
     checkQualification,
     standardName

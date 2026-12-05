@@ -97,6 +97,23 @@ export function formatBytes(bytes: number) {
   return `${value.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
+function emptyFilters() {
+  return {
+    ownerType: "",
+    ownerId: "",
+    uploadedBy: "",
+    mime: "",
+    accessLevel: "" as AttachmentAccessLevel | ""
+  };
+}
+
+export type AttachmentFilters = ReturnType<typeof emptyFilters>;
+export const COMMON_OWNER_TYPES: ReadonlyArray<[string, string]> = [
+  ["activity", "活动"],
+  ["member", "队员"],
+  ["certificate", "证书"]
+];
+
 export function useAttachments() {
   const dataList = ref<Attachment[]>([]);
   const loading = ref(false);
@@ -107,24 +124,40 @@ export function useAttachments() {
     background: true
   });
 
-  const filters = reactive({
-    ownerType: "",
-    ownerId: "",
-    uploadedBy: "",
-    mime: "",
-    accessLevel: "" as AttachmentAccessLevel | ""
-  });
+  const filters = reactive(emptyFilters());
+  let appliedFilters = emptyFilters();
+  let searchVersion = 0;
 
   const columns: TableColumnList = [
-    { label: "文件名", prop: "originalName", minWidth: 180 },
+    { label: "文件名", prop: "originalName", minWidth: 180, align: "left" },
     {
-      label: "归属",
-      minWidth: 160,
+      label: "归属类型",
+      prop: "ownerType",
+      minWidth: 100,
+      align: "left",
+      formatter: (row: Attachment) =>
+        typeConfigs.value.find(type => type.code === row.ownerType)
+          ?.displayName ||
+        COMMON_OWNER_TYPES.find(([code]) => code === row.ownerType)?.[1] ||
+        "其他归属"
+    },
+    {
+      label: "归属编号",
+      align: "left",
+      minWidth: 180,
+      hide: true,
       formatter: (row: Attachment) => `${row.ownerType} / ${row.ownerId}`
     },
-    { label: "MIME", prop: "mime", minWidth: 140 },
+    {
+      label: "文件格式",
+      align: "left",
+      prop: "mime",
+      minWidth: 140,
+      hide: true
+    },
     {
       label: "大小",
+      align: "right",
       minWidth: 90,
       formatter: (row: Attachment) => formatBytes(row.size)
     },
@@ -136,17 +169,27 @@ export function useAttachments() {
     },
     {
       label: "标签",
+      align: "left",
       minWidth: 120,
       formatter: (row: Attachment) =>
         row.tags.length ? row.tags.join("、") : "—"
     },
     {
       label: "上传人",
+      align: "left",
       minWidth: 100,
-      formatter: (row: Attachment) => row.originalUploaderName ?? row.uploadedBy
+      formatter: (row: Attachment) => row.originalUploaderName || "未记录"
+    },
+    {
+      label: "上传账号编号",
+      align: "left",
+      prop: "uploadedBy",
+      minWidth: 160,
+      hide: true
     },
     {
       label: "上传时间",
+      align: "left",
       minWidth: 160,
       formatter: (row: Attachment) =>
         row.uploadedAt
@@ -177,25 +220,32 @@ export function useAttachments() {
   }
 
   async function onSearch() {
+    const search = ++searchVersion;
+    const { ownerType, ownerId, uploadedBy, mime, accessLevel } =
+      appliedFilters;
+    const page = pagination.currentPage;
+    const pageSize = pagination.pageSize;
     loading.value = true;
     try {
-      const hasOwnerPair = filters.ownerType && filters.ownerId;
-      const { code, data } = hasOwnerPair
+      const ownerOnly =
+        ownerType && ownerId && !uploadedBy && !mime && !accessLevel;
+      const { code, data } = ownerOnly
         ? await getAttachmentsByOwner({
-            ownerType: filters.ownerType,
-            ownerId: filters.ownerId,
-            page: pagination.currentPage,
-            pageSize: pagination.pageSize
+            ownerType,
+            ownerId,
+            page,
+            pageSize
           })
         : await getAttachments({
-            ownerType: filters.ownerType || undefined,
-            ownerId: filters.ownerId || undefined,
-            uploadedBy: filters.uploadedBy || undefined,
-            mime: filters.mime || undefined,
-            accessLevel: filters.accessLevel || undefined,
-            page: pagination.currentPage,
-            pageSize: pagination.pageSize
+            ownerType: ownerType || undefined,
+            ownerId: ownerId || undefined,
+            uploadedBy: uploadedBy || undefined,
+            mime: mime || undefined,
+            accessLevel: accessLevel || undefined,
+            page,
+            pageSize
           });
+      if (search !== searchVersion) return;
       if (code === 0) {
         dataList.value = data.items;
         pagination.total = data.total;
@@ -203,24 +253,27 @@ export function useAttachments() {
         pagination.currentPage = data.page;
       }
     } catch (error: any) {
-      message(bizErrorMessage(error, "加载附件列表失败"), {
-        type: "error"
-      });
+      if (search === searchVersion) {
+        message(bizErrorMessage(error, "加载附件列表失败"), { type: "error" });
+      }
     } finally {
-      loading.value = false;
+      if (search === searchVersion) loading.value = false;
     }
   }
 
   function onFilterChange() {
+    appliedFilters = {
+      ownerType: filters.ownerType.trim(),
+      ownerId: filters.ownerId.trim(),
+      uploadedBy: filters.uploadedBy.trim(),
+      mime: filters.mime.trim(),
+      accessLevel: filters.accessLevel
+    };
     pagination.currentPage = 1;
     onSearch();
   }
   function resetFilters() {
-    filters.ownerType = "";
-    filters.ownerId = "";
-    filters.uploadedBy = "";
-    filters.mime = "";
-    filters.accessLevel = "";
+    Object.assign(filters, emptyFilters());
     onFilterChange();
   }
   function handleSizeChange(val: number) {

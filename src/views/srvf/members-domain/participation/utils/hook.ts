@@ -6,11 +6,8 @@ import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import {
   getMemberRegistrations,
-  getMemberAttendanceRecords,
   getMemberContributionSummary,
-  type AdminRegistrationItem,
-  type MemberAttendanceRecord,
-  type MemberContributionSummary
+  type AdminRegistrationItem
 } from "@/api/srvf-member-participation";
 import {
   getMemberParticipationSummary,
@@ -144,148 +141,40 @@ export function useMemberRegistrations(memberId: string) {
 }
 
 /* ============================================================================
- * 队员 360 · 考勤记录（仅 approved sheet 内 records,只读）
- * ========================================================================== */
-export function useMemberAttendanceRecords(memberId: string) {
-  const canRead = hasPerms("attendance.read.sheet");
-  const dataList = ref<MemberAttendanceRecord[]>([]);
-  const loading = ref(false);
-  const pagination = reactive<PaginationProps>({
-    total: 0,
-    pageSize: 10,
-    currentPage: 1,
-    background: true
-  });
-
-  const columns: TableColumnList = [
-    {
-      label: "活动",
-      prop: "activityTitle",
-      minWidth: 200,
-      formatter: ({ activityTitle, activityId }) => activityTitle ?? activityId
-    },
-    {
-      label: "角色",
-      prop: "roleCode",
-      minWidth: 110,
-      formatter: ({ roleCode }) => roleCode || "—"
-    },
-    {
-      label: "签到",
-      prop: "checkInAt",
-      minWidth: 165,
-      formatter: ({ checkInAt }) =>
-        checkInAt ? dayjs(checkInAt).format("YYYY-MM-DD HH:mm") : "—"
-    },
-    {
-      label: "签退",
-      prop: "checkOutAt",
-      minWidth: 165,
-      formatter: ({ checkOutAt }) =>
-        checkOutAt ? dayjs(checkOutAt).format("YYYY-MM-DD HH:mm") : "—"
-    },
-    {
-      label: "服务时长(h)",
-      prop: "serviceHours",
-      minWidth: 110,
-      formatter: ({ serviceHours }) => serviceHours ?? "—"
-    },
-    {
-      label: "出勤状态",
-      prop: "attendanceStatusCode",
-      minWidth: 110,
-      formatter: ({ attendanceStatusCode }) => attendanceStatusCode || "—"
-    },
-    {
-      label: "贡献值",
-      prop: "contributionPoints",
-      minWidth: 100,
-      formatter: ({ contributionPoints }) => contributionPoints ?? "—"
-    }
-  ];
-
-  async function onSearch() {
-    if (!canRead || !memberId) {
-      dataList.value = [];
-      return;
-    }
-    loading.value = true;
-    try {
-      const { code, data } = await getMemberAttendanceRecords(memberId, {
-        page: pagination.currentPage,
-        pageSize: pagination.pageSize
-      });
-      if (code === 0) {
-        dataList.value = data.items;
-        pagination.total = data.total;
-        pagination.pageSize = data.pageSize;
-        pagination.currentPage = data.page;
-      }
-    } catch (error: any) {
-      message(bizErrorMessage(error, "加载考勤记录失败"), {
-        type: "error"
-      });
-    } finally {
-      loading.value = false;
-    }
-  }
-
-  function handleSizeChange(val: number) {
-    pagination.pageSize = val;
-    onSearch();
-  }
-  function handleCurrentChange(val: number) {
-    pagination.currentPage = val;
-    onSearch();
-  }
-
-  return {
-    canRead,
-    loading,
-    columns,
-    dataList,
-    pagination,
-    onSearch,
-    handleSizeChange,
-    handleCurrentChange
-  };
-}
-
-/* ============================================================================
  * 队员 360 · 贡献值（生涯累计 capped 总分,只读单值;直接展示别再算）
  * ========================================================================== */
 export function useMemberContribution(memberId: string) {
   const canRead = hasPerms("attendance.read.sheet");
   const loading = ref(false);
-  const summary = ref<MemberContributionSummary | null>(null);
-  /**
-   * 生涯参与累计（时长 / 活动数 / 记录数 / 贡献值 一卡集齐）。
-   * 全部由后端按已终审单据算好——**前端不得把记录裸 SUM 一遍**，
-   * 那样既漏掉封顶规则，也会把未终审的算进去。
-   */
+  const partialRead = ref(false);
+  const contributionPoints = ref<string | null>(null);
   const participation = ref<MemberParticipationSummary | null>(null);
 
   async function onSearch() {
-    if (!canRead || !memberId) {
-      summary.value = null;
-      participation.value = null;
-      return;
-    }
+    if (!canRead || !memberId || loading.value) return;
+
     loading.value = true;
+    partialRead.value = false;
+    participation.value = null;
+    contributionPoints.value = null;
     try {
-      // 两个端点各自独立：任一失败不影响另一个照常展示
-      const [sumRes, partRes] = await Promise.allSettled([
-        getMemberContributionSummary(memberId),
-        getMemberParticipationSummary(memberId)
-      ]);
-      if (sumRes.status === "fulfilled" && sumRes.value.code === 0)
-        summary.value = sumRes.value.data;
-      if (partRes.status === "fulfilled" && partRes.value.code === 0)
-        participation.value = partRes.value.data;
-      if (sumRes.status === "rejected")
-        message(bizErrorMessage(sumRes.reason, "加载贡献值失败"), {
-          type: "error"
-        });
+      // 参与汇总已包含后端确认的贡献值。
+      const result = await getMemberParticipationSummary(memberId).catch(
+        () => null
+      );
+      if (result?.code === 0 && result.data) {
+        participation.value = result.data;
+        contributionPoints.value = result.data.contributionPoints;
+        return;
+      }
+
+      partialRead.value = true;
+      const fallback = await getMemberContributionSummary(memberId).catch(
+        () => null
+      );
+      if (fallback?.code === 0 && fallback.data) {
+        contributionPoints.value = fallback.data.contributionPoints;
+      }
     } finally {
       loading.value = false;
     }
@@ -294,7 +183,8 @@ export function useMemberContribution(memberId: string) {
   return {
     canRead,
     loading,
-    summary,
+    partialRead,
+    contributionPoints,
     participation,
     onSearch
   };

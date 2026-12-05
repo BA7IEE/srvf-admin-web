@@ -1,11 +1,12 @@
 import { bizErrorMessage } from "@/api/srvf-error";
+import { getDictItems, getDictTypes } from "@/api/srvf-dict";
 import { h, ref } from "vue";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
-import OrgForm, { type OrgFormModel } from "../form.vue";
+import OrgForm, { type NodeTypeState, type OrgFormModel } from "../form.vue";
 import MoveForm, { type MoveFormModel } from "../move-form.vue";
 import {
   getOrgTree,
@@ -20,7 +21,10 @@ import {
   type OrgTreeSummaryNode,
   type OrgTreeOptionItem
 } from "@/api/srvf-organization";
-import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
+
+function nodeTypeFailure(status?: number, code?: number): NodeTypeState {
+  return status === 403 || code === 30100 ? "forbidden" : "failed";
+}
 
 /** 递归拍平 tree-with-summary 结果为 id → 计数 的映射，供合并进主树展示。 */
 function flattenSummaryCounts(
@@ -51,15 +55,79 @@ function applySummaryCounts(
 }
 
 export function useOrganizations() {
-  /** 共享字典标签解析器：节点类别 code → 中文（node_type 字典） */
-  const dict = useSrvfDictStoreHook();
-  dict.ensureTypes(["node_type"]);
-
   const dataList = ref<OrgTreeNode[]>([]);
   const loading = ref(false);
-  const formRef = ref();
   /** 读权限（后端真实 RBAC 码）；无权限不请求、不渲染表格 */
   const canRead = hasPerms("org.read.node");
+  // 表格和对话框共用请求，但关闭弹窗只使弹窗的结果失效。
+  const nodeTypeState = ref<NodeTypeState>("loading");
+  const nodeTypeOptions = ref<Array<{ label: string; value: string }>>([]);
+  const tableNodeTypeOptions = ref<typeof nodeTypeOptions.value>([]);
+  let typeId: string | undefined;
+  let pendingNodeTypes: Promise<NodeTypeState> | undefined;
+  let nodeTypesForbidden = false;
+  let nodeTypeGeneration = 0;
+  let needsNodeTypes = true;
+
+  async function loadNodeTypes(retry = false) {
+    if (retry ? nodeTypeState.value !== "failed" : !needsNodeTypes) return;
+    needsNodeTypes = false;
+    if (!hasPerms("dict.read.type") || !hasPerms("dict.read.item")) {
+      nodeTypeState.value = "forbidden";
+      return;
+    }
+
+    const generation = ++nodeTypeGeneration;
+    const isCurrent = () => generation === nodeTypeGeneration;
+    nodeTypeState.value = "loading";
+    // 关闭后重开也不并发读取；旧结果不会写入新对话框。
+    if (pendingNodeTypes) await pendingNodeTypes;
+    if (!isCurrent()) return;
+    if (nodeTypesForbidden) {
+      nodeTypeState.value = "forbidden";
+      return;
+    }
+
+    async function read(): Promise<NodeTypeState> {
+      try {
+        if (!typeId) {
+          const { code, data } = await getDictTypes({
+            status: "ACTIVE",
+            pageSize: 100
+          });
+          if (code !== 0) return nodeTypeFailure(undefined, code);
+          typeId = data.items.find(item => item.code === "node_type")?.id;
+          if (!typeId) return "empty";
+        }
+        const { code, data } = await getDictItems({
+          typeId,
+          status: "ACTIVE",
+          pageSize: 100
+        });
+        if (code !== 0) return nodeTypeFailure(undefined, code);
+        tableNodeTypeOptions.value = data.items
+          .filter(item => item.status === "ACTIVE")
+          .map(item => ({ label: item.label, value: item.code }));
+        return tableNodeTypeOptions.value.length ? "ready" : "empty";
+      } catch (error) {
+        const response = (
+          error as { response?: { status?: number; data?: { code?: number } } }
+        )?.response;
+        return nodeTypeFailure(response?.status, response?.data?.code);
+      }
+    }
+
+    const task = read();
+    pendingNodeTypes = task;
+    const state = await task;
+    pendingNodeTypes = undefined;
+    nodeTypesForbidden = state === "forbidden";
+    if (!isCurrent()) return;
+    nodeTypeOptions.value = state === "ready" ? tableNodeTypeOptions.value : [];
+    nodeTypeState.value = state;
+  }
+
+  if (canRead) void loadNodeTypes();
   /** 写权限（按钮级显隐；启停亦走 org.update.node） */
   const canCreate = hasPerms("org.create.node");
   const canUpdate = hasPerms("org.update.node");
@@ -77,28 +145,42 @@ export function useOrganizations() {
   const moveFormRef = ref();
 
   const columns: TableColumnList = [
-    { label: "节点名", prop: "name", align: "left", minWidth: 200 },
+    {
+      label: "组织名称",
+      prop: "name",
+      align: "left",
+      minWidth: 260,
+      showOverflowTooltip: false,
+      slot: "name"
+    },
     {
       label: "缩写",
+      align: "left",
       prop: "code",
       minWidth: 110,
       formatter: ({ code }) => code ?? "—"
     },
     {
       label: "节点类别",
+      align: "left",
       prop: "nodeTypeCode",
       minWidth: 130,
-      formatter: ({ nodeTypeCode }) => dict.label("node_type", nodeTypeCode)
+      formatter: ({ nodeTypeCode }) =>
+        tableNodeTypeOptions.value.find(option => option.value === nodeTypeCode)
+          ?.label ??
+        (nodeTypeCode || "—")
     },
-    { label: "排序", prop: "sortOrder", minWidth: 70 },
+    { label: "排序", prop: "sortOrder", align: "right", width: 72 },
     {
       label: "直属人数",
+      align: "right",
       prop: "directMembershipCount",
       minWidth: 90,
       formatter: ({ directMembershipCount }) => directMembershipCount ?? "—"
     },
     {
       label: "含下级人数",
+      align: "right",
       prop: "subtreeMembershipCount",
       minWidth: 100,
       formatter: ({ subtreeMembershipCount }) => subtreeMembershipCount ?? "—"
@@ -158,7 +240,7 @@ export function useOrganizations() {
    * - 新增子节点：parentId = 该行 id；
    * - 编辑：仅提交 name / code / sortOrder / nodeTypeCode（parentId 后端禁改，前端不暴露）。
    */
-  async function openOrgDialog(params: {
+  function openOrgDialog(params: {
     isEdit: boolean;
     row?: OrgTreeNode;
     parentId: string | null;
@@ -169,8 +251,17 @@ export function useOrganizations() {
       : parentId
         ? "新增子节点"
         : "新建根节点";
-    // 节点类别下拉数据源（node_type 字典;不可用时表单侧禁用选择器而非放开手填 code）
-    await dict.ensureType("node_type");
+    const formRef = ref<InstanceType<typeof OrgForm>>();
+    let closed = false;
+    function invalidate() {
+      if (closed) return;
+      closed = true;
+      if (nodeTypeState.value === "loading") {
+        nodeTypeGeneration++;
+        needsNodeTypes = true;
+      }
+    }
+
     addDialog({
       title,
       width: "40%",
@@ -179,20 +270,39 @@ export function useOrganizations() {
       fullscreenIcon: true,
       closeOnClickModal: false,
       sureBtnLoading: true,
+      beforeClose: done => {
+        invalidate();
+        done();
+      },
+      closeCallBack: invalidate,
       props: {
         formInline: {
           name: row?.name ?? "",
           code: row?.code ?? "",
           nodeTypeCode: row?.nodeTypeCode ?? "",
           sortOrder: row?.sortOrder ?? 0
-        } as OrgFormModel,
-        nodeTypeOptions: dict.options("node_type")
+        } as OrgFormModel
       },
-      contentRenderer: () => h(OrgForm, { ref: formRef }),
+      contentRenderer: () =>
+        h(OrgForm, {
+          ref: formRef,
+          onVnodeBeforeUnmount: invalidate,
+          nodeTypeState: nodeTypeState.value,
+          nodeTypeOptions: nodeTypeOptions.value,
+          originalNodeType: row?.nodeTypeCode,
+          retryNodeTypes: () => {
+            if (!closed) void loadNodeTypes(true);
+          }
+        }),
       beforeSure: (done, { options, closeLoading }) => {
         const curData = options.props.formInline as OrgFormModel;
-        formRef.value.getRef().validate(async (valid: boolean) => {
-          if (!valid) {
+        const form = formRef.value;
+        if (closed || !form) {
+          closeLoading();
+          return;
+        }
+        form.getRef().validate(async (valid: boolean) => {
+          if (!valid || closed || !form.canSubmitNodeType()) {
             closeLoading();
             return;
           }
@@ -201,7 +311,14 @@ export function useOrganizations() {
               await updateOrganization(row.id, {
                 name: curData.name,
                 code: curData.code === "" ? undefined : curData.code,
-                nodeTypeCode: curData.nodeTypeCode,
+                // 省略未修改且未列为可选的原类别，避免后端重新校验历史值。
+                nodeTypeCode:
+                  curData.nodeTypeCode === row.nodeTypeCode &&
+                  !nodeTypeOptions.value.some(
+                    option => option.value === curData.nodeTypeCode
+                  )
+                    ? undefined
+                    : curData.nodeTypeCode,
                 sortOrder: curData.sortOrder
               });
               message("修改成功", { type: "success" });
@@ -229,6 +346,7 @@ export function useOrganizations() {
         });
       }
     });
+    void loadNodeTypes();
   }
 
   function openCreateRoot() {

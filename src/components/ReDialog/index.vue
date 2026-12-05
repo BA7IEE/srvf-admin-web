@@ -38,7 +38,7 @@ const footerButtons = computed(() => {
             }
           },
           {
-            label: "确定",
+            label: options.confirmButtonText ?? "确定",
             type: "primary",
             text: true,
             bg: true,

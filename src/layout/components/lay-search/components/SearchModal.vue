@@ -182,6 +182,13 @@ function handleDown() {
 }
 
 /** key enter */
+function handleInputEnter(event: KeyboardEvent) {
+  if (!show.value || event.isComposing) return;
+  // Cancel native activation before closing the dialog restores button focus.
+  event.preventDefault();
+  if (!event.repeat) handleEnter();
+}
+
 function handleEnter() {
   const { options, currentPath, isResultOptions } = getCurrentOptionsAndPath();
   if (options.length === 0 || currentPath === "") return;
@@ -271,7 +278,6 @@ function handleDrag(item: dragItem) {
   historyPath.value = reorderedItem.path;
 }
 
-onKeyStroke("Enter", handleEnter);
 onKeyStroke("ArrowUp", handleUp);
 onKeyStroke("ArrowDown", handleDown);
 </script>
@@ -298,6 +304,7 @@ onKeyStroke("ArrowDown", handleDown);
       clearable
       placeholder="搜索菜单（支持拼音搜索）"
       @input="handleSearch"
+      @keydown.enter="handleInputEnter"
     >
       <template #prefix>
         <IconifyIconOffline :icon="SearchIcon" class="text-primary size-6" />

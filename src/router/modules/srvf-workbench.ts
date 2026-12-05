@@ -1,3 +1,6 @@
+import DashboardIcon from "~icons/ri/dashboard-3-line";
+import ApprovalsIcon from "~icons/ri/inbox-2-line";
+
 const Layout = () => import("@/layout/index.vue");
 
 export default [
@@ -7,7 +10,7 @@ export default [
     component: Layout,
     redirect: "/srvf/workbench/approvals",
     meta: {
-      icon: "ri/dashboard-3-line",
+      icon: DashboardIcon,
       title: "工作台",
       rank: 1
     },
@@ -29,7 +32,7 @@ export default [
         name: "SrvfWorkbench",
         component: () => import("@/views/srvf/workbench/index.vue"),
         meta: {
-          icon: "ri/inbox-2-line",
+          icon: ApprovalsIcon,
           title: "审批工作台"
         }
       },

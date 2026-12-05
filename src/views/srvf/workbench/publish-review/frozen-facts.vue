@@ -11,6 +11,7 @@ defineProps<{ facts: FrozenFact[] }>();
       <dd>
         <SrvfFrozenReviewFacts v-if="fact.children" :facts="fact.children" />
         <span v-else>{{ fact.value }}</span>
+        <small v-if="fact.rawValue">原值：{{ fact.rawValue }}</small>
       </dd>
     </div>
   </dl>
@@ -22,9 +23,14 @@ defineProps<{ facts: FrozenFact[] }>();
 }
 
 .frozen-fact {
-  padding: 8px 0;
+  padding: 5px 0;
   overflow-wrap: anywhere;
   border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+small {
+  display: block;
+  color: var(--el-text-color-secondary);
 }
 
 dt {

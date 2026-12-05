@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { SrvfListPage, SrvfStatusTag, SrvfRemoteSelect } from "@/srvf-kit";
+import { computed } from "vue";
+import {
+  SrvfFilterBar,
+  SrvfListPage,
+  SrvfStatusTag,
+  SrvfRemoteSelect
+} from "@/srvf-kit";
 import { useCertificateWorkbench, STATS_CARDS } from "./utils/hook";
 
 defineOptions({
@@ -41,82 +47,79 @@ const FILTERABLE = ["pending", "verified", "expired", "rejected"] as const;
 function isFilterable(key: string): key is (typeof FILTERABLE)[number] {
   return (FILTERABLE as readonly string[]).includes(key);
 }
+const advancedCount = computed(
+  () =>
+    [
+      searchForm.organizationId && !searchForm.includeDescendants,
+      searchForm.standardCode,
+      searchForm.categoryCode,
+      searchForm.levelCode,
+      searchForm.sourceCode,
+      searchForm.issuedRange?.length,
+      searchForm.expiresRange?.length
+    ].filter(Boolean).length
+);
 </script>
 
 <template>
   <SrvfListPage
     :can-read="canRead"
     title="证书管理"
+    compact-empty
+    content-align="left"
+    flow-on-narrow
     :columns="columns"
     :loading="loading"
     :data-list="dataList"
     :pagination="pagination"
     empty-action="查看证书"
     empty-code="certificate.read.record"
-    intro="全队证书横扫台：按状态、组织、标准找出该核验和快到期的证。想按证书编号查，请到队员档案的证书 tab（编号是敏感信息，这里刻意不支持搜）。"
     @refresh="onRefresh"
     @page-size-change="handleSizeChange"
     @page-current-change="handleCurrentChange"
   >
-    <template #banner>
-      <!-- 统计整块「拿不到就不渲染」：显示 6 个 0 会被读成「全队一张证都没有」 -->
-      <el-row v-if="stats" v-loading="statsLoading" :gutter="12" class="mb-3">
-        <el-col
-          v-for="card in STATS_CARDS"
-          :key="card.key"
-          :xs="12"
-          :sm="8"
-          :md="4"
-        >
-          <el-card
-            shadow="never"
-            :class="[
-              'stat-card',
-              isFilterable(card.key) && 'is-clickable',
-              searchForm.certStatusCode === card.key && 'is-active'
-            ]"
-            :role="isFilterable(card.key) ? 'button' : undefined"
-            :tabindex="isFilterable(card.key) ? 0 : undefined"
-            @click="isFilterable(card.key) && filterByStatus(card.key)"
-            @keydown.enter.prevent="
-              isFilterable(card.key) && filterByStatus(card.key)
-            "
-            @keydown.space.prevent="
-              isFilterable(card.key) && filterByStatus(card.key)
-            "
+    <template #filters>
+      <SrvfFilterBar
+        :advanced-label="
+          advancedCount ? `更多筛选（已选 ${advancedCount} 项）` : '更多筛选'
+        "
+        :loading="loading"
+        @apply="onFilterApply"
+        @reset="onReset"
+      >
+        <el-form-item label="关键词">
+          <el-input
+            v-model="searchForm.q"
+            clearable
+            placeholder="姓名、编号、标准或机构"
+            @clear="onFilterApply"
+          />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-select
+            v-model="searchForm.certStatusCode"
+            clearable
+            placeholder="全部状态"
+            @change="onFilterApply"
           >
-            <el-statistic :value="stats[card.key]">
-              <template #title>
-                <span class="stat-card__title">{{ card.label }}</span>
-              </template>
-            </el-statistic>
-            <div class="stat-card__hint">{{ card.hint }}</div>
-          </el-card>
-        </el-col>
-      </el-row>
-
-      <el-card shadow="never" class="mb-3">
-        <el-form :inline="true" class="filter-form">
-          <el-form-item label="关键词">
-            <el-input
-              v-model="searchForm.q"
-              clearable
-              placeholder="队员编号 / 姓名 / 标准 / 发证机构"
-              class="w-60!"
-              @keyup.enter="onFilterApply"
-              @clear="onFilterApply"
+            <el-option
+              v-for="status in FILTERABLE"
+              :key="status"
+              :label="certStatusLabels[status]"
+              :value="status"
             />
-          </el-form-item>
-          <el-form-item label="组织">
-            <SrvfRemoteSelect
-              v-model="searchForm.organizationId"
-              :options="orgSelectOptions"
-              placeholder="全部组织"
-              class="w-44!"
-              @change="onFilterApply"
-            />
-          </el-form-item>
-          <el-form-item>
+          </el-select>
+        </el-form-item>
+        <el-form-item label="组织">
+          <SrvfRemoteSelect
+            v-model="searchForm.organizationId"
+            :options="orgSelectOptions"
+            placeholder="全部组织"
+            @change="onFilterApply"
+          />
+        </el-form-item>
+        <template #advanced>
+          <el-form-item label="组织范围">
             <el-checkbox
               v-model="searchForm.includeDescendants"
               :disabled="!searchForm.organizationId"
@@ -130,7 +133,6 @@ function isFilterable(key: string): key is (typeof FILTERABLE)[number] {
               v-model="searchForm.standardCode"
               :options="standardOptions"
               placeholder="全部标准"
-              class="w-52!"
               @change="onFilterApply"
             />
           </el-form-item>
@@ -139,7 +141,6 @@ function isFilterable(key: string): key is (typeof FILTERABLE)[number] {
               v-model="searchForm.categoryCode"
               clearable
               placeholder="全部类别"
-              class="w-32!"
               @change="onFilterApply"
             >
               <el-option
@@ -155,7 +156,6 @@ function isFilterable(key: string): key is (typeof FILTERABLE)[number] {
               v-model="searchForm.levelCode"
               clearable
               placeholder="全部等级"
-              class="w-36!"
               @change="onFilterApply"
             >
               <el-option
@@ -166,70 +166,103 @@ function isFilterable(key: string): key is (typeof FILTERABLE)[number] {
               />
             </el-select>
           </el-form-item>
-          <el-form-item label="状态">
-            <el-select
-              v-model="searchForm.certStatusCode"
-              clearable
-              placeholder="全部状态"
-              class="w-32!"
-              @change="onFilterApply"
-            >
-              <el-option label="待核验" value="pending" />
-              <el-option label="已核验" value="verified" />
-              <el-option label="已失效" value="expired" />
-              <el-option label="拒绝" value="rejected" />
-            </el-select>
-          </el-form-item>
           <el-form-item label="来源">
             <el-select
               v-model="searchForm.sourceCode"
               clearable
               placeholder="全部来源"
-              class="w-32!"
               @change="onFilterApply"
             >
               <el-option label="管理端录入" value="ADMIN" />
               <el-option label="招新发号" value="RECRUITMENT" />
             </el-select>
           </el-form-item>
-          <el-form-item label="发证日">
+          <el-form-item class="certificate-date-range" label="发证日">
             <el-date-picker
               v-model="searchForm.issuedRange"
               type="daterange"
               value-format="YYYY-MM-DD"
               start-placeholder="开始"
               end-placeholder="结束"
-              class="w-60!"
               @change="onFilterApply"
             />
           </el-form-item>
-          <el-form-item label="到期日">
+          <el-form-item class="certificate-date-range" label="到期日">
             <el-date-picker
               v-model="searchForm.expiresRange"
               type="daterange"
               value-format="YYYY-MM-DD"
               start-placeholder="开始"
               end-placeholder="结束"
-              class="w-60!"
               @change="onFilterApply"
             />
           </el-form-item>
-          <el-form-item>
-            <el-button type="primary" :loading="loading" @click="onFilterApply">
-              查询
+          <p v-if="searchForm.expiresRange?.length" class="filter-note">
+            到期日筛选不含终身有效的证书。
+          </p>
+        </template>
+      </SrvfFilterBar>
+    </template>
+    <template #banner>
+      <section v-if="stats" class="certificate-tools" aria-label="证书统计">
+        <div v-loading="statsLoading" class="certificate-statistics">
+          <div
+            v-if="
+              stats.pending ||
+              stats.expiringWithin60Days ||
+              searchForm.certStatusCode === 'pending'
+            "
+            class="certificate-priority"
+          >
+            <el-button
+              v-if="stats.pending || searchForm.certStatusCode === 'pending'"
+              size="small"
+              :type="
+                searchForm.certStatusCode === 'pending' ? 'primary' : 'default'
+              "
+              :aria-pressed="searchForm.certStatusCode === 'pending'"
+              @click="filterByStatus('pending')"
+            >
+              待核验 {{ stats.pending }}
             </el-button>
-            <el-button @click="onReset">重置</el-button>
-          </el-form-item>
-        </el-form>
-        <div class="filter-note">
-          「到期日」区间只匹配有到期日的证书，终身有效的不会出现在结果里。
+            <span v-if="stats.expiringWithin60Days">
+              60 天内到期 {{ stats.expiringWithin60Days }}
+            </span>
+          </div>
+          <el-collapse>
+            <el-collapse-item name="statistics" title="查看全部统计">
+              <dl class="certificate-statistics-list">
+                <div v-for="card in STATS_CARDS" :key="card.key">
+                  <dt>{{ card.label }}</dt>
+                  <dd>
+                    <el-button
+                      v-if="isFilterable(card.key)"
+                      size="small"
+                      :type="
+                        searchForm.certStatusCode === card.key
+                          ? 'primary'
+                          : 'default'
+                      "
+                      :aria-label="`${card.label} ${stats[card.key]}`"
+                      :aria-pressed="searchForm.certStatusCode === card.key"
+                      @click="filterByStatus(card.key)"
+                    >
+                      {{ stats[card.key] }}
+                    </el-button>
+                    <span v-else>{{ stats[card.key] }}</span>
+                  </dd>
+                </div>
+              </dl>
+            </el-collapse-item>
+          </el-collapse>
         </div>
-      </el-card>
+      </section>
     </template>
 
     <template #member="{ row }">
       <el-button
         v-if="canReadMember"
+        class="srvf-list-link"
         link
         type="primary"
         @click="openMemberCertificates(row)"
@@ -289,49 +322,51 @@ function isFilterable(key: string): key is (typeof FILTERABLE)[number] {
 </template>
 
 <style scoped lang="scss">
-.filter-form {
-  :deep(.el-form-item) {
-    margin-bottom: 12px;
+.certificate-tools {
+  padding: 12px 16px;
+  margin-bottom: 12px;
+  background: var(--el-bg-color);
+  border-radius: var(--el-border-radius-base);
+}
+
+.certificate-priority {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.certificate-statistics {
+  margin-top: 8px;
+  color: var(--el-text-color-regular);
+}
+
+.certificate-statistics-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 4px 0;
+
+  div {
+    display: flex;
+    gap: 6px;
+    align-items: center;
   }
+
+  dd {
+    margin: 0;
+  }
+}
+
+.certificate-date-range {
+  grid-column: span 2;
 }
 
 .filter-note {
+  grid-column: 1 / -1;
+  margin: 0;
   font-size: 12px;
   color: var(--el-text-color-secondary);
-}
-
-.stat-card {
-  height: 100%;
-
-  &.is-clickable {
-    cursor: pointer;
-
-    &:hover {
-      border-color: var(--el-color-primary);
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--el-color-primary);
-      outline-offset: 2px;
-    }
-  }
-
-  &.is-active {
-    background-color: var(--el-color-primary-light-9);
-    border-color: var(--el-color-primary);
-  }
-
-  &__title {
-    font-size: 13px;
-    color: var(--el-text-color-regular);
-  }
-
-  &__hint {
-    margin-top: 4px;
-    font-size: 12px;
-    line-height: 1.4;
-    color: var(--el-text-color-secondary);
-  }
 }
 
 .cell-sub {

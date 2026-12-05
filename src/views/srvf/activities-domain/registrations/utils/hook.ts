@@ -11,6 +11,7 @@ import RegistrationForm, {
   type RegistrationFormModel,
   type MemberOption
 } from "../form.vue";
+import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
 import { getMembers } from "@/api/srvf-member";
 import {
   getActivityRegistrations,
@@ -33,19 +34,18 @@ import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 import { getActivityPositions } from "@/api/srvf-activity-position";
 
 /**
- * 报名状态 code → tag 颜色（仅展示色；文案查 registration_status 字典，前端不臆造）。
+ * 报名状态使用字典文案，字典缺项时保留业务中文。
  * code 取自契约 registration_status 闭集（pending / pass / reject / cancelled / waitlisted）。
  */
-const STATUS_TAG_TYPE: Record<
+const REGISTRATION_STATUS: Record<
   string,
-  "primary" | "success" | "info" | "warning" | "danger"
+  { text: string; type: "primary" | "success" | "info" | "warning" | "danger" }
 > = {
-  pending: "warning",
-  pass: "success",
-  reject: "danger",
-  cancelled: "info",
-  // v0.53 新增态:满员时新报名直接落这里,由后端自动递补
-  waitlisted: "primary"
+  pending: { text: "待审核", type: "warning" },
+  pass: { text: "审核通过", type: "success" },
+  reject: { text: "审核未通过", type: "danger" },
+  cancelled: { text: "已取消", type: "info" },
+  waitlisted: { text: "候补中", type: "primary" }
 };
 
 /**
@@ -88,10 +88,22 @@ export function useRegistrations(externalActivityId: string) {
     background: true
   });
 
+  /** 表格多选到的行（清空时机：每次批量动作完成后 + 列表刷新） */
+  const selectedRows = ref<RegistrationItem[]>([]);
+  const bulkSubmitting = ref(false);
+
   const columns: TableColumnList = [
     // 有批量码才给多选列;没有批量动作时多勾选纯属噪音
     ...(canBulk
-      ? [{ type: "selection" as const, align: "left" as const, width: 44 }]
+      ? [
+          {
+            type: "selection" as const,
+            align: "left" as const,
+            width: 44,
+            selectable: (row: RegistrationItem) =>
+              row.statusCode === "pending" && !bulkSubmitting.value
+          }
+        ]
       : []),
     {
       label: "队员",
@@ -155,15 +167,17 @@ export function useRegistrations(externalActivityId: string) {
       : [])
   ];
 
-  /** 状态 code → 展示元数据：文案查 registration_status 字典，颜色按 code 给展示色（未知 → 原 code + info 灰） */
   function statusMeta(code: string) {
-    return {
-      text: dict.label("registration_status", code),
-      type: STATUS_TAG_TYPE[code] ?? ("info" as const)
-    };
+    if (!Object.hasOwn(REGISTRATION_STATUS, code)) {
+      return { text: "状态未知", type: "info" as const };
+    }
+    const fallback = REGISTRATION_STATUS[code];
+    const label = dict.label("registration_status", code)?.trim();
+    return label && label !== code ? { ...fallback, text: label } : fallback;
   }
 
   async function onSearch() {
+    selectedRows.value = [];
     if (!canRead || !activityId.value) {
       dataList.value = [];
       return;
@@ -220,9 +234,6 @@ export function useRegistrations(externalActivityId: string) {
 
   /* ----------------------------- 批量审批 ----------------------------- */
 
-  /** 表格多选到的行（清空时机：每次批量动作完成后 + 列表刷新） */
-  const selectedRows = ref<RegistrationItem[]>([]);
-  const bulkSubmitting = ref(false);
   function onSelectionChange(rows: RegistrationItem[]) {
     selectedRows.value = rows;
   }
@@ -259,7 +270,7 @@ export function useRegistrations(externalActivityId: string) {
                 result.failed.map(f =>
                   h(
                     "li",
-                    `${nameById.get(f.id) ?? f.id}：${bulkFailureText(f)}`
+                    `${nameById.get(f.id) ?? f.id}：${bulkFailureText(f, action === "通过")}`
                   )
                 )
               ),
@@ -278,7 +289,7 @@ export function useRegistrations(externalActivityId: string) {
 
   /** 批量通过 / 批量驳回共用流程（差别只在端点、确认文案与备注默认值） */
   async function runBulkReview(action: "通过" | "驳回") {
-    if (!activityId.value) return;
+    if (!activityId.value || bulkSubmitting.value) return;
     const ids = selectedPendingIds.value;
     if (ids.length === 0) {
       message("请先勾选待审核的报名（其他状态不能批量审批）", {
@@ -294,6 +305,10 @@ export function useRegistrations(externalActivityId: string) {
       return;
     }
 
+    const nameById = new Map(
+      selectedRows.value.map(row => [row.id, rowSubject(row)] as const)
+    );
+    bulkSubmitting.value = true;
     let reviewNote = "";
     try {
       const r = await ElMessageBox.prompt(
@@ -320,13 +335,10 @@ export function useRegistrations(externalActivityId: string) {
       );
       reviewNote = r.value ?? "";
     } catch {
+      bulkSubmitting.value = false;
       return;
     }
 
-    const nameById = new Map(
-      selectedRows.value.map(r => [r.id, rowSubject(r)] as const)
-    );
-    bulkSubmitting.value = true;
     try {
       const body = { ids, ...(reviewNote ? { reviewNote } : {}) };
       const { code, data } =
@@ -419,7 +431,7 @@ export function useRegistrations(externalActivityId: string) {
           message("已通过", { type: "success" });
           onSearch();
         } catch (error: any) {
-          message(registrationReviewErrorMessage(error, "审核通过失败"), {
+          message(registrationReviewErrorMessage(error, "审核通过失败", true), {
             type: "error"
           });
           // 并发审批的输家（21030）状态已变：重拉一次，别让用户对着过期行再点
@@ -516,7 +528,7 @@ export function useRegistrations(externalActivityId: string) {
       });
       if (code === 0) {
         memberOptions.value = data.items.map(m => ({
-          label: `${m.displayName}（${m.memberNo}）`,
+          label: formatVisibleMember(m),
           value: m.id
         }));
       }

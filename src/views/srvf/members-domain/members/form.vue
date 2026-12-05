@@ -2,6 +2,7 @@
 import { ref } from "vue";
 import ReCol from "@/components/ReCol";
 import type { FormRules } from "element-plus";
+import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 
 /** 等级下拉选项（来自 type=member_grade 字典；为空数组 = 退化为文本输入） */
 export type MemberGradeOption = { label: string; value: string };
@@ -12,6 +13,10 @@ export type MemberFormModel = {
   isEdit: boolean;
   memberNo: string;
   displayName: string;
+  realName: string;
+  nickname: string;
+  memberSinceDate: string;
+  memberOriginCode: string;
   /** 等级字典 code（type=member_grade；可空） */
   gradeCode: string;
 };
@@ -26,6 +31,10 @@ const props = withDefaults(
       isEdit: false,
       memberNo: "",
       displayName: "",
+      realName: "",
+      nickname: "",
+      memberSinceDate: "",
+      memberOriginCode: "",
       gradeCode: ""
     }),
     gradeOptions: () => []
@@ -34,12 +43,36 @@ const props = withDefaults(
 
 const ruleFormRef = ref();
 const newFormInline = ref(props.formInline);
+const dict = useSrvfDictStoreHook();
 
 const rules: FormRules = {
-  memberNo: [{ required: true, message: "请输入队员编号", trigger: "blur" }],
-  displayName: [
-    { required: true, message: "请输入称呼 / 显示名", trigger: "blur" }
-  ]
+  memberNo: [
+    { required: true, message: "请输入队员编号", trigger: "blur" },
+    ...(newFormInline.value.isEdit
+      ? []
+      : [
+          {
+            pattern: /^[A-Za-z0-9-]{1,32}$/,
+            message: "队员编号只允许字母、数字和连字符",
+            trigger: "blur"
+          }
+        ])
+  ],
+  realName: [
+    { required: true, whitespace: true, message: "请输入姓名", trigger: "blur" }
+  ],
+  memberSinceDate: [
+    { required: true, message: "请选择编号发放日期", trigger: "change" }
+  ],
+  memberOriginCode: [
+    {
+      required: true,
+      whitespace: true,
+      message: "请选择或填写加入来源",
+      trigger: ["change", "blur"]
+    }
+  ],
+  displayName: [{ required: true, message: "请输入队内称呼", trigger: "blur" }]
 };
 
 function getRef() {
@@ -64,29 +97,82 @@ defineExpose({ getRef });
             :disabled="newFormInline.isEdit"
             clearable
             maxlength="32"
-            placeholder="字母 / 数字 / 连字符；1-32 位（编辑时不可改）"
+            :placeholder="
+              newFormInline.isEdit
+                ? '队员编号不可修改'
+                : '1–32 位字母、数字或连字符'
+            "
           />
         </el-form-item>
       </re-col>
       <re-col>
-        <el-form-item label="称呼" prop="displayName">
+        <el-form-item
+          v-if="newFormInline.isEdit"
+          label="称呼"
+          prop="displayName"
+        >
           <el-input
             v-model="newFormInline.displayName"
             clearable
             maxlength="100"
-            placeholder="称呼 / 显示名"
+            placeholder="填写队内常用称呼"
           />
+        </el-form-item>
+        <el-form-item v-else label="姓名" prop="realName">
+          <el-input v-model="newFormInline.realName" maxlength="64" />
+        </el-form-item>
+      </re-col>
+      <re-col v-if="!newFormInline.isEdit">
+        <el-form-item label="队内称呼" prop="nickname">
+          <el-input
+            v-model="newFormInline.nickname"
+            clearable
+            maxlength="64"
+            placeholder="可选"
+          />
+        </el-form-item>
+        <el-form-item label="发号日期" prop="memberSinceDate">
+          <el-date-picker
+            v-model="newFormInline.memberSinceDate"
+            type="date"
+            value-format="YYYY-MM-DD"
+            placeholder="选择编号发放日期"
+          />
+        </el-form-item>
+        <el-form-item label="加入来源" prop="memberOriginCode">
+          <el-select
+            v-if="dict.options('join_source').length"
+            v-model="newFormInline.memberOriginCode"
+            placeholder="选择加入来源"
+          >
+            <el-option
+              v-for="option in dict.options('join_source')"
+              :key="option.value"
+              :label="option.label"
+              :value="option.value"
+            />
+          </el-select>
+          <div v-else class="w-full">
+            <el-input
+              v-model="newFormInline.memberOriginCode"
+              maxlength="64"
+              placeholder="输入已有的加入来源编码"
+            />
+            <p class="mt-1 text-xs">
+              暂无可选来源。不知道编码时，请联系管理员。
+            </p>
+          </div>
         </el-form-item>
       </re-col>
       <re-col>
-        <el-form-item label="等级">
+        <el-form-item label="队员等级">
           <el-select
             v-if="gradeOptions.length"
             v-model="newFormInline.gradeCode"
             class="w-full!"
             clearable
             filterable
-            placeholder="选择等级（可空；来自 member_grade 字典）"
+            placeholder="选择队员等级（可不填）"
           >
             <el-option
               v-for="opt in gradeOptions"
@@ -95,13 +181,15 @@ defineExpose({ getRef });
               :value="opt.value"
             />
           </el-select>
-          <el-input
-            v-else
-            v-model="newFormInline.gradeCode"
-            clearable
-            maxlength="64"
-            placeholder="等级字典 code（type=member_grade；可空）"
-          />
+          <div v-else class="w-full">
+            <el-input
+              v-model="newFormInline.gradeCode"
+              clearable
+              maxlength="64"
+              placeholder="可不填，也可输入已有的等级编码"
+            />
+            <p class="mt-1 text-xs">暂无可选等级，可先留空。</p>
+          </div>
         </el-form-item>
       </re-col>
     </el-row>

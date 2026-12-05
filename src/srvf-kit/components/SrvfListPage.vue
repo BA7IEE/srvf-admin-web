@@ -27,8 +27,14 @@ withDefaults(
     emptyCode?: string;
     /** 页头一句话说明（有值且有读权限时渲染 SrvfPageIntro） */
     intro?: string;
+    /** 窄屏让表格随内容展开，避免长页头把自适应表格压到不足一行。 */
+    flowOnNarrow?: boolean;
+    /** 空结果时按内容显示，分页器只在有记录时出现。 */
+    compactEmpty?: boolean;
+    /** 已迁入统一列表规范的页面用左对齐，列定义仍可单独指定。 */
+    contentAlign?: "center" | "left";
   }>(),
-  { rowKey: "id", emptyCode: "", intro: "" }
+  { rowKey: "id", emptyCode: "", intro: "", contentAlign: "center" }
 );
 
 defineEmits<{
@@ -38,18 +44,20 @@ defineEmits<{
   (e: "selection-change", rows: T[]): void;
 }>();
 
-/** 除 buttons（工具栏，走 PureTableBar 自己的 #buttons）与 banner（intro 与表格之间的
- *  流内横幅区,如「按主体锁定筛选」提示条）外，其余具名插槽原样转发给 pure-table（各页自定义列渲染） */
+/** 页面级区域由本组件承载，其他具名插槽转发给表格。 */
 const slots = useSlots();
 const columnSlotNames = computed(() =>
-  Object.keys(slots).filter(name => name !== "buttons" && name !== "banner")
+  Object.keys(slots).filter(
+    name => !["buttons", "banner", "filters"].includes(name)
+  )
 );
 </script>
 
 <template>
-  <div class="main">
+  <div class="main" :class="{ 'flow-on-narrow': flowOnNarrow }">
     <SrvfPageIntro v-if="intro && canRead" class="mb-2" :title="intro" />
     <template v-if="canRead">
+      <slot name="filters" />
       <slot name="banner" />
     </template>
     <PureTableBar
@@ -65,8 +73,9 @@ const columnSlotNames = computed(() =>
         <pure-table
           :row-key="rowKey"
           adaptive
+          :class="{ 'compact-empty': compactEmpty && !dataList.length }"
           :adaptiveConfig="{ offsetBottom: 108 }"
-          align-whole="center"
+          :align-whole="contentAlign"
           table-layout="auto"
           :loading="loading"
           :size="size"
@@ -99,5 +108,40 @@ const columnSlotNames = computed(() =>
 <style scoped lang="scss">
 .main {
   margin: 24px 24px 0 !important;
+}
+
+:deep(.srvf-list-link) {
+  font-weight: 400;
+  color: var(--srvf-navy);
+
+  &:hover {
+    color: var(--srvf-navy-mid);
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 2px solid currentcolor;
+    outline-offset: 2px;
+  }
+}
+
+.dark .main :deep(.srvf-list-link) {
+  color: var(--srvf-navy-tint);
+}
+
+:deep(.el-table.compact-empty) {
+  height: auto !important;
+}
+
+:deep(.el-pagination.compact-empty) {
+  display: none !important;
+}
+
+/* 自适应表格用内联高度占满剩余视口。长页头在手机上可能让它不足一行；
+   覆盖高度而不重挂表格，避免旧实例的 resize 回调访问已卸载的表格。 */
+@media (width <= 760px) {
+  .flow-on-narrow :deep(.el-table) {
+    height: auto !important;
+  }
 }
 </style>

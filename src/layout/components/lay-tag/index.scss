@@ -253,6 +253,37 @@
   }
 }
 
+.arrow-down {
+  padding: 0;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+
+  &:focus-visible {
+    outline: 2px solid var(--el-color-primary);
+    outline-offset: -2px;
+  }
+}
+
+.open-tabs-heading {
+  padding: 5px 12px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.open-tabs-title {
+  max-width: min(220px, 55vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.open-tabs-current {
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
 /* 卡片模式下鼠标移入显示蓝色边框 */
 .card-in {
   color: var(--el-color-primary);

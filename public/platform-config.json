@@ -5,7 +5,7 @@
   "HiddenSideBar": false,
   "MultiTagsCache": false,
   "KeepAlive": true,
-  "Layout": "double",
+  "Layout": "vertical",
   "Theme": "light",
   "DarkMode": false,
   "ThemeMode": "light",

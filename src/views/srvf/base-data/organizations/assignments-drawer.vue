@@ -43,6 +43,8 @@ const props = defineProps<{
   orgName: string;
 }>();
 
+const emit = defineEmits<{ (event: "assigned"): void }>();
+
 const canRead = hasPerms("position-assignment.read.record");
 const canCreate = hasPerms("position-assignment.create.record");
 const canRevoke = hasPerms("position-assignment.revoke.record");
@@ -205,6 +207,7 @@ async function openAssignDialog() {
           message("任命成功", { type: "success" });
           done();
           onSearch();
+          emit("assigned");
         } catch (error: any) {
           message(bizErrorMessage(error, "任命失败"), {
             type: "error"

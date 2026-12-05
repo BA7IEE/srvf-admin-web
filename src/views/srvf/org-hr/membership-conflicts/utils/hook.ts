@@ -26,7 +26,8 @@ export function useMembershipConflicts() {
   const canRead = hasPerms("membership.list.record");
   const dataList = ref<ConflictRow[]>([]);
   const loading = ref(false);
-  const total = ref(0);
+  const total = ref<number | null>(null);
+  const failed = ref(false);
 
   const columns: TableColumnList = [
     { label: "冲突类型", prop: "type", minWidth: 220, slot: "type" },
@@ -57,15 +58,17 @@ export function useMembershipConflicts() {
   }
 
   async function onSearch() {
-    if (!canRead) {
-      dataList.value = [];
-      return;
-    }
+    if (!canRead || loading.value) return;
+    failed.value = false;
+    total.value = null;
+    dataList.value = [];
     loading.value = true;
     try {
       const { code, data } = await getMembershipConflicts();
-      if (code !== 0) return;
-      total.value = data.total;
+      if (code !== 0 || !Number.isFinite(data?.total)) {
+        failed.value = true;
+        return;
+      }
       const rows: ConflictRow[] = data.items.map(item => ({
         ...item,
         memberLabel: null,
@@ -99,8 +102,10 @@ export function useMembershipConflicts() {
         }
       }
       dataList.value = rows;
+      total.value = data.total;
     } catch (error: any) {
-      message(bizErrorMessage(error, "加载归属体检失败"), {
+      failed.value = true;
+      message(bizErrorMessage(error, "加载部门归属冲突失败"), {
         type: "error"
       });
     } finally {
@@ -118,6 +123,7 @@ export function useMembershipConflicts() {
     canRead,
     loading,
     total,
+    failed,
     columns,
     dataList,
     typeLabel,

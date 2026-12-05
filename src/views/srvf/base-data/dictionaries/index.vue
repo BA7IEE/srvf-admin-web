@@ -86,7 +86,7 @@ function itemRowClassName({ row }: { row: DictItemTreeNode }) {
           <el-input
             v-model="typeKeyword"
             clearable
-            placeholder="搜索类型名称 / code"
+            placeholder="搜索类型名称或系统编码"
             :prefix-icon="useRenderIcon(Search)"
           />
         </div>

@@ -38,6 +38,8 @@ export function useActivityPositions(externalActivityId: string) {
 
   const dataList = ref<ActivityPositionItem[]>([]);
   const loading = ref(false);
+  const loadFailed = ref(false);
+  let latestRequest = 0;
   const activityId = ref<string>(externalActivityId);
   const formRef = ref();
 
@@ -103,16 +105,23 @@ export function useActivityPositions(externalActivityId: string) {
       dataList.value = [];
       return;
     }
+    const request = ++latestRequest;
     loading.value = true;
+    loadFailed.value = false;
+    dataList.value = [];
     try {
       const { code, data } = await getActivityPositions(activityId.value);
-      if (code === 0) dataList.value = data;
+      if (request !== latestRequest) return;
+      if (code === 0 && Array.isArray(data)) dataList.value = data;
+      else loadFailed.value = true;
     } catch (error: any) {
+      if (request !== latestRequest) return;
+      loadFailed.value = true;
       message(activityPositionBizErrorMessage(error, "加载活动岗位失败"), {
         type: "error"
       });
     } finally {
-      loading.value = false;
+      if (request === latestRequest) loading.value = false;
     }
   }
 
@@ -241,6 +250,7 @@ export function useActivityPositions(externalActivityId: string) {
   return {
     canWrite,
     loading,
+    loadFailed,
     columns,
     dataList,
     dict,

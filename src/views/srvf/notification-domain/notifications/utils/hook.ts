@@ -1,17 +1,20 @@
 import { bizErrorMessage } from "@/api/srvf-error";
 import { h, ref } from "vue";
 import dayjs from "dayjs";
-import { ElMessageBox } from "element-plus";
+import { ElButton, ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
-import { addDialog } from "@/components/ReDialog";
+import { addDialog, closeDialog } from "@/components/ReDialog";
 import { useSrvfList } from "@/srvf-kit";
 import { getDictTypes, getDictItems } from "@/api/srvf-dict";
 import { getOrganizations } from "@/api/srvf-organization";
+import { getSmsSettings } from "@/api/srvf-system-settings";
 import NotificationForm, { type NotificationFormModel } from "../form.vue";
 import {
   getNotifications,
+  getWechatTemplates,
+  getWecomNotificationSwitches,
   getNotification,
   createNotification,
   updateNotification,
@@ -24,18 +27,14 @@ import {
   NOTIFICATION_STATUS_TAG,
   VISIBILITY_LABEL,
   CHANNEL_LABEL,
-  type NotificationChannel,
   type NotificationListItem,
+  type WechatTemplate,
   type NotificationListQuery
 } from "@/api/srvf-notification";
-import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 
 type Option = { label: string; value: string };
 
 export function useNotifications() {
-  const dict = useSrvfDictStoreHook();
-  dict.ensureTypes(["notification_type"]);
-
   const canRead = hasPerms("notification.read.record");
   const canCreate = hasPerms("notification.create.record");
   const canUpdate = hasPerms("notification.update.record");
@@ -45,7 +44,6 @@ export function useNotifications() {
 
   const statusFilter = ref<string>("");
   const typeFilter = ref<string>("");
-  const formRef = ref();
   const {
     dataList,
     loading,
@@ -64,10 +62,16 @@ export function useNotifications() {
     canRead
   });
 
+  function clearFilters() {
+    statusFilter.value = "";
+    typeFilter.value = "";
+    onFilterChange();
+  }
+
   /** notification_type 字典下拉(过滤 + 表单)+ 可见部门下拉(懒加载;空 → 退化) */
   const typeOptions = ref<Option[]>([]);
   const orgOptions = ref<Option[]>([]);
-  let typeResolved = false;
+  const typeStatus = ref<"idle" | "loading" | "ready" | "failed">("idle");
   let orgResolved = false;
 
   const statusOptions = [
@@ -79,17 +83,27 @@ export function useNotifications() {
   ];
 
   const columns: TableColumnList = [
-    { label: "标题", prop: "title", minWidth: 200 },
+    {
+      label: "标题",
+      align: "left",
+      prop: "title",
+      minWidth: 200,
+      slot: "title"
+    },
     {
       label: "类型",
+      align: "left",
       prop: "notificationTypeCode",
       minWidth: 110,
       formatter: ({ notificationTypeCode }) =>
-        dict.label("notification_type", notificationTypeCode)
+        typeOptions.value.find(item => item.value === notificationTypeCode)
+          ?.label ??
+        (notificationTypeCode || "—")
     },
     { label: "状态", prop: "statusCode", minWidth: 100, slot: "statusCode" },
     {
       label: "可见性",
+      align: "left",
       prop: "visibilityCode",
       minWidth: 120,
       formatter: ({ visibilityCode }) =>
@@ -97,6 +111,7 @@ export function useNotifications() {
     },
     {
       label: "渠道",
+      align: "left",
       prop: "channels",
       minWidth: 130,
       formatter: ({ channels }) =>
@@ -110,15 +125,22 @@ export function useNotifications() {
       minWidth: 70,
       formatter: ({ pinned }) => (pinned ? "是" : "否")
     },
-    { label: "已读", prop: "readCount", minWidth: 70 },
+    { label: "已读", align: "right", prop: "readCount", minWidth: 70 },
     {
       label: "更新时间",
+      align: "left",
       prop: "updatedAt",
       minWidth: 165,
       formatter: ({ updatedAt }) =>
         updatedAt ? dayjs(updatedAt).format("YYYY-MM-DD HH:mm") : "—"
     },
-    { label: "操作", fixed: "right" as const, width: 340, slot: "operation" }
+    {
+      label: "操作",
+      fixed: "right" as const,
+      width: 130,
+      align: "right",
+      slot: "operation"
+    }
   ];
 
   function statusMeta(code: string) {
@@ -129,16 +151,16 @@ export function useNotifications() {
   }
 
   async function ensureTypeOptions() {
-    if (typeResolved) return;
-    typeResolved = true;
+    if (typeStatus.value === "loading" || typeStatus.value === "ready") return;
+    typeStatus.value = "loading";
     try {
       const { code, data } = await getDictTypes({
         status: "ACTIVE",
         pageSize: 100
       });
-      if (code !== 0) return;
+      if (code !== 0) throw new Error("通知类型读取失败");
       const t = data.items.find(x => x.code === "notification_type");
-      if (!t) return;
+      if (!t) throw new Error("未找到通知类型字典");
       const res = await getDictItems({
         typeId: t.id,
         status: "ACTIVE",
@@ -149,9 +171,12 @@ export function useNotifications() {
           label: i.label,
           value: i.code
         }));
+        typeStatus.value = "ready";
+      } else {
+        typeStatus.value = "failed";
       }
     } catch {
-      // 无 dict 读权限 / 不可达 → 保持空 → 表单退化为手填码
+      typeStatus.value = "failed";
     }
   }
 
@@ -179,7 +204,52 @@ export function useNotifications() {
     title: "新建" | "编辑",
     row?: NotificationListItem
   ) {
-    await Promise.all([ensureTypeOptions(), ensureOrgOptions()]);
+    if (typeStatus.value === "idle") void ensureTypeOptions();
+    void ensureOrgOptions();
+    const templates = ref<WechatTemplate[]>();
+    const wecomStatus = ref("开关状态未知");
+    const smsStatus = ref("通道状态未知");
+    if (canRead) {
+      void getWechatTemplates()
+        .then(({ code, data }) => {
+          if (code === 0 && Array.isArray(data)) templates.value = data;
+        })
+        .catch(() => {});
+    }
+    if (hasPerms("wecom-setting.read.singleton")) {
+      void getWecomNotificationSwitches()
+        .then(({ code, data }) => {
+          if (code !== 0) return;
+          if (
+            data === null ||
+            data.enabled === false ||
+            data.messageEnabled === false
+          ) {
+            wecomStatus.value = "消息通道未启用";
+          } else if (data.enabled === true && data.messageEnabled === true) {
+            wecomStatus.value = "消息开关已开启，实际投递仍需满足通道条件";
+          }
+        })
+        .catch(() => {});
+    }
+    if (hasPerms("sms-setting.read.singleton")) {
+      void getSmsSettings()
+        .then(({ code, data }) => {
+          if (code !== 0) return;
+          if (
+            data === null ||
+            data.enabled === false ||
+            data.templateIdNotification === null
+          ) {
+            smsStatus.value = "通知短信未启用或未配置模板";
+          } else if (data.enabled === true && data.templateIdNotification) {
+            smsStatus.value = "已启用并配置通知模板，实际发送以系统校验为准";
+          }
+        })
+        .catch(() => {});
+    }
+    const formRef = ref<InstanceType<typeof NotificationForm>>();
+    const saving = ref(false);
     const isEdit = title === "编辑";
     let initial: NotificationFormModel = {
       title: "",
@@ -190,23 +260,27 @@ export function useNotifications() {
       channels: ["in-app"],
       pinned: false
     };
+    let published = false;
     if (isEdit && row) {
       try {
         const { code, data } = await getNotification(row.id);
-        if (code === 0) {
-          initial = {
-            title: data.title,
-            body: data.body,
-            notificationTypeCode: data.notificationTypeCode,
-            visibilityCode:
-              data.visibilityCode as NotificationFormModel["visibilityCode"],
-            visibleOrganizationIds: data.visibleOrganizationIds ?? [],
-            channels: (data.channels as NotificationFormModel["channels"]) ?? [
-              "in-app"
-            ],
-            pinned: data.pinned
-          };
+        if (code !== 0) {
+          message("加载通知详情失败", { type: "error" });
+          return;
         }
+        published = data.statusCode === "published";
+        initial = {
+          title: data.title,
+          body: data.body,
+          notificationTypeCode: data.notificationTypeCode,
+          visibilityCode:
+            data.visibilityCode as NotificationFormModel["visibilityCode"],
+          visibleOrganizationIds: data.visibleOrganizationIds ?? [],
+          channels: (data.channels as NotificationFormModel["channels"]) ?? [
+            "in-app"
+          ],
+          pinned: data.pinned
+        };
       } catch (error: any) {
         message(bizErrorMessage(error, "加载通知详情失败"), {
           type: "error"
@@ -214,64 +288,104 @@ export function useNotifications() {
         return;
       }
     }
+    async function save(done: () => void) {
+      const form = formRef.value?.getRef();
+      if (!form || saving.value) return;
+      saving.value = true;
+      try {
+        const valid = await form.validate().catch(() => false);
+        if (!valid) return;
+        const payload = {
+          title: initial.title,
+          body: initial.body,
+          notificationTypeCode: initial.notificationTypeCode,
+          visibilityCode: initial.visibilityCode,
+          visibleOrganizationIds:
+            initial.visibilityCode === "department"
+              ? initial.visibleOrganizationIds
+              : [],
+          channels: initial.channels.includes("in-app")
+            ? initial.channels
+            : ["in-app" as const, ...initial.channels],
+          pinned: initial.pinned
+        };
+        const result =
+          isEdit && row
+            ? await updateNotification(row.id, payload)
+            : await createNotification(payload);
+        if (result.code !== 0) {
+          message("保存失败", { type: "error" });
+          return;
+        }
+        message(
+          result.data.statusCode === "draft"
+            ? "草稿已保存，未发送提醒"
+            : "修改已保存",
+          { type: "success" }
+        );
+        done();
+        onSearch();
+      } catch (error: any) {
+        message(bizErrorMessage(error, "保存失败"), { type: "error" });
+      } finally {
+        saving.value = false;
+      }
+    }
+
+    const FormContent = {
+      render: () =>
+        h(NotificationForm, {
+          ref: formRef,
+          formInline: initial,
+          typeOptions: typeOptions.value,
+          typeStatus: typeStatus.value,
+          orgOptions: orgOptions.value,
+          templates: templates.value,
+          wecomStatus: wecomStatus.value,
+          smsStatus: smsStatus.value,
+          published,
+          onRetryTypes: ensureTypeOptions
+        })
+    };
     addDialog({
-      title: `${title}通知`,
+      title: title + "通知",
       width: "60%",
+      top: "5vh",
+      bodyClass: "srvf-notification-form-body",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,
       closeOnClickModal: false,
-      sureBtnLoading: true,
-      props: {
-        formInline: initial,
-        typeOptions: typeOptions.value,
-        orgOptions: orgOptions.value
+      beforeClose: done => {
+        if (!saving.value) done();
       },
-      contentRenderer: () => h(NotificationForm, { ref: formRef }),
-      beforeSure: (done, { options, closeLoading }) => {
-        const curData = options.props.formInline as NotificationFormModel;
-        formRef.value.getRef().validate(async (valid: boolean) => {
-          if (!valid) {
-            closeLoading();
-            return;
-          }
-          // 非 department 可见性不提交可见部门;站内恒发 → 确保 channels 含 in-app
-          const visOrgs =
-            curData.visibilityCode === "department"
-              ? curData.visibleOrganizationIds
-              : [];
-          const channels: NotificationChannel[] = curData.channels.includes(
-            "in-app"
-          )
-            ? curData.channels
-            : ["in-app", ...curData.channels];
-          const payload = {
-            title: curData.title,
-            body: curData.body,
-            notificationTypeCode: curData.notificationTypeCode,
-            visibilityCode: curData.visibilityCode,
-            visibleOrganizationIds: visOrgs,
-            channels,
-            pinned: curData.pinned
-          };
-          try {
-            if (isEdit && row) {
-              await updateNotification(row.id, payload);
-              message("修改成功", { type: "success" });
-            } else {
-              await createNotification(payload);
-              message("新建草稿成功", { type: "success" });
-            }
-            done();
-            onSearch();
-          } catch (error: any) {
-            message(bizErrorMessage(error, "保存失败"), {
-              type: "error"
-            });
-            closeLoading();
-          }
-        });
-      }
+      contentRenderer: () => FormContent,
+      footerRenderer: ({ options, index }) => ({
+        render: () =>
+          h("div", [
+            h(
+              ElButton,
+              {
+                disabled: saving.value,
+                onClick: () =>
+                  closeDialog(options, index, { command: "cancel" })
+              },
+              () => "取消"
+            ),
+            h(
+              ElButton,
+              {
+                type: "primary",
+                loading: saving.value,
+                onClick: () =>
+                  void save(() =>
+                    closeDialog(options, index, { command: "sure" })
+                  )
+              },
+              () => (published ? "保存修改" : "保存草稿")
+            )
+          ])
+      })
     });
   }
 
@@ -280,11 +394,26 @@ export function useNotifications() {
     row: NotificationListItem,
     action: "publish" | "unpublish" | "archive"
   ) {
+    const channels = row.channels ?? [];
+    const audience = VISIBILITY_LABEL[row.visibilityCode] ?? "可见范围未知";
+    const publishTip = [
+      "发布后，通知在站内对目标受众可见（" + audience + "）。",
+      ...(channels.includes("wechat")
+        ? ["微信小程序：模板启用时才尝试提醒可见且有订阅额度的队员。"]
+        : []),
+      ...(channels.includes("wecom")
+        ? ["企业微信：开关状态未知；启用时才尝试提醒可见且已绑定的队员。"]
+        : []),
+      channels.includes("sms")
+        ? "短信不随发布发送；发布后可手动发起，需确认条数及费用。"
+        : "短信不随发布发送。",
+      "发布成功不代表提醒已送达。"
+    ].join(" ");
     const meta = {
       publish: {
         label: "发布",
         fn: publishNotification,
-        tip: "草稿将发布;勾了微信渠道的会向已订阅会员推送(短信不随发布发)。"
+        tip: publishTip
       },
       unpublish: {
         label: "撤回",
@@ -341,7 +470,7 @@ export function useNotifications() {
       return;
     }
     ElMessageBox.confirm(
-      `将向 ${recipientCount} 位「可见且有手机」的队员发送短信(= ${recipientCount} 条计费)。短信仅作紧急召集兜底，确认发送？`,
+      `预览：${recipientCount} 位可见且有手机号的队员，预计 ${recipientCount} 条计费。预览未发送；确认后才发起短信发送，不代表全部送达。确认发送？`,
       "发送短信 · 计费确认",
       {
         confirmButtonText: `确认发送 ${recipientCount} 条`,
@@ -407,6 +536,7 @@ export function useNotifications() {
     ensureTypeOptions,
     onSearch,
     onFilterChange,
+    clearFilters,
     openDialog,
     runStateAction,
     openSendSms,

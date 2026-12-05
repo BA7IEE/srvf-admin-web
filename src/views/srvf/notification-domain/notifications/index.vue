@@ -5,10 +5,11 @@ import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { useNotifications } from "./utils/hook";
 
 import AddFill from "~icons/ri/add-circle-line";
-import { SrvfListPage, SrvfStatusTag } from "@/srvf-kit";
+import { SrvfFilterBar, SrvfListPage, SrvfStatusTag } from "@/srvf-kit";
 import {
   NOTIFICATION_STATUS_LABEL,
-  NOTIFICATION_STATUS_TAG
+  NOTIFICATION_STATUS_TAG,
+  type NotificationListItem
 } from "@/api/srvf-notification";
 
 defineOptions({
@@ -43,6 +44,7 @@ const {
   ensureTypeOptions,
   onSearch,
   onFilterChange,
+  clearFilters,
   openDialog,
   runStateAction,
   openSendSms,
@@ -50,6 +52,18 @@ const {
   handleSizeChange,
   handleCurrentChange
 } = useNotifications();
+
+function canSendRowSms(row: NotificationListItem) {
+  return (
+    canSendSms &&
+    row.statusCode === "published" &&
+    row.channels?.includes("sms")
+  );
+}
+
+function canManagePublished(row: NotificationListItem) {
+  return (canPublish && row.statusCode === "published") || canSendRowSms(row);
+}
 
 onMounted(() => {
   consumeQuickCreate();
@@ -62,46 +76,53 @@ onMounted(() => {
   <SrvfListPage
     :can-read="canRead"
     title="通知管理"
-    intro="向队员发布通知：站内消息随发布送达；勾选短信的通知可在发布后手动发送短信（按条计费，需二次确认）。"
     :columns="columns"
     :loading="loading"
     :data-list="dataList"
     :pagination="pagination"
+    flow-on-narrow
+    compact-empty
+    content-align="left"
     empty-action="查看通知"
     empty-code="notification.read.record"
     @refresh="onSearch"
     @page-size-change="handleSizeChange"
     @page-current-change="handleCurrentChange"
   >
+    <template #filters>
+      <SrvfFilterBar
+        :loading="loading"
+        @apply="onFilterChange"
+        @reset="clearFilters"
+      >
+        <el-form-item label="状态">
+          <el-select v-model="statusFilter" placeholder="全部状态">
+            <el-option
+              v-for="opt in statusOptions"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="类型">
+          <el-select
+            v-model="typeFilter"
+            placeholder="全部类型"
+            :value-on-clear="''"
+            clearable
+          >
+            <el-option
+              v-for="opt in typeOptions"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-select>
+        </el-form-item>
+      </SrvfFilterBar>
+    </template>
     <template #buttons>
-      <el-select
-        v-model="statusFilter"
-        class="w-32!"
-        placeholder="状态"
-        @change="onFilterChange"
-      >
-        <el-option
-          v-for="opt in statusOptions"
-          :key="opt.value"
-          :label="opt.label"
-          :value="opt.value"
-        />
-      </el-select>
-      <el-select
-        v-model="typeFilter"
-        class="w-40!"
-        placeholder="全部类型"
-        clearable
-        @change="onFilterChange"
-        @clear="onFilterChange"
-      >
-        <el-option
-          v-for="opt in typeOptions"
-          :key="opt.value"
-          :label="opt.label"
-          :value="opt.value"
-        />
-      </el-select>
       <el-button
         v-if="canCreate"
         type="primary"
@@ -110,6 +131,18 @@ onMounted(() => {
       >
         新建通知
       </el-button>
+    </template>
+    <template #title="{ row }">
+      <el-button
+        v-if="canUpdate && row.statusCode !== 'archived'"
+        class="notification-title srvf-list-link"
+        link
+        type="primary"
+        @click="openDialog('编辑', row)"
+      >
+        {{ row.title }}
+      </el-button>
+      <span v-else>{{ row.title }}</span>
     </template>
     <template #statusCode="{ row }">
       <SrvfStatusTag
@@ -120,68 +153,67 @@ onMounted(() => {
     </template>
     <template #operation="{ row, size }">
       <el-button
-        v-if="canUpdate && row.statusCode !== 'archived'"
-        class="reset-margin"
-        link
-        :size="size"
-        @click="openDialog('编辑', row)"
-      >
-        编辑
-      </el-button>
-      <el-button
         v-if="canPublish && row.statusCode === 'draft'"
-        class="reset-margin"
         link
-        type="success"
         :size="size"
+        class="notification-publish"
         @click="runStateAction(row, 'publish')"
       >
         发布
       </el-button>
-      <el-button
-        v-if="canPublish && row.statusCode === 'published'"
-        class="reset-margin"
-        link
-        type="warning"
-        :size="size"
-        @click="runStateAction(row, 'unpublish')"
+      <el-dropdown
+        v-if="canDelete || canManagePublished(row)"
+        trigger="click"
+        class="ml-2"
       >
-        撤回
-      </el-button>
-      <el-button
-        v-if="canPublish && row.statusCode === 'published'"
-        class="reset-margin"
-        link
-        type="info"
-        :size="size"
-        @click="runStateAction(row, 'archive')"
-      >
-        归档
-      </el-button>
-      <el-button
-        v-if="
-          canSendSms &&
-          row.statusCode === 'published' &&
-          (row.channels ?? []).includes('sms')
-        "
-        class="reset-margin"
-        link
-        type="danger"
-        :size="size"
-        @click="openSendSms(row)"
-      >
-        发送短信
-      </el-button>
-      <el-button
-        v-if="canDelete"
-        class="reset-margin"
-        link
-        type="danger"
-        :size="size"
-        @click="handleDelete(row)"
-      >
-        删除
-      </el-button>
+        <el-button link :size="size" :aria-label="`更多操作：${row.title}`">
+          更多
+        </el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <template v-if="canPublish && row.statusCode === 'published'">
+              <el-dropdown-item @click="runStateAction(row, 'unpublish')">
+                撤回
+              </el-dropdown-item>
+              <el-dropdown-item @click="runStateAction(row, 'archive')">
+                归档
+              </el-dropdown-item>
+            </template>
+            <el-dropdown-item
+              v-if="canSendRowSms(row)"
+              @click="openSendSms(row)"
+            >
+              发送短信（按条计费）
+            </el-dropdown-item>
+            <el-dropdown-item
+              v-if="canDelete"
+              :divided="canManagePublished(row)"
+              class="list-destructive"
+              @click="handleDelete(row)"
+            >
+              删除
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
     </template>
   </SrvfListPage>
 </template>
+
+<style scoped>
+.notification-title {
+  max-width: 100%;
+  height: auto;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.notification-publish {
+  color: var(--srvf-navy);
+}
+
+.list-destructive {
+  color: var(--el-color-danger);
+}
+</style>

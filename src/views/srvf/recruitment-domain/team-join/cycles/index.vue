@@ -34,6 +34,7 @@ onMounted(() => {
 
 <template>
   <SrvfListPage
+    flow-on-narrow
     :can-read="canRead"
     title="入队轮次"
     intro="入队是第二道门：已获得队员编号的志愿者提交入队申请 → 考核与综合评定 → 一键入队成为正式队员。"
@@ -62,15 +63,19 @@ onMounted(() => {
         {{ statusMeta(row.statusCode).text }}
       </el-tag>
     </template>
-    <template #operation="{ row, size }">
+    <template #detailEntry="{ row, size }">
+      <div class="break-all">{{ row.name }}</div>
       <el-button
-        class="reset-margin"
         link
+        type="primary"
         :size="size"
+        :aria-label="`查看详情：${row.name}`"
         @click="openCockpit(row)"
       >
-        管理
+        查看详情
       </el-button>
+    </template>
+    <template #operation="{ row, size }">
       <el-button
         v-if="canUpdate"
         class="reset-margin"

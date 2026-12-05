@@ -1,9 +1,12 @@
 import { bizErrorMessage } from "@/api/srvf-error";
 import dayjs from "dayjs";
-import { h, ref } from "vue";
+import { computed, h, ref } from "vue";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
+import { getMyPermissions } from "@/api/user";
+import { initRouter } from "@/router/utils";
+import { useUserStoreHook } from "@/store/modules/user";
 import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
 import { addDrawer } from "@/components/ReDrawer";
@@ -12,7 +15,6 @@ import RoleForm, { type RoleFormModel } from "../form.vue";
 import PermissionsDrawer from "../permissions-drawer.vue";
 import {
   getRoles,
-  reloadRbac,
   createRole,
   updateRole,
   deleteRole,
@@ -23,20 +25,11 @@ import {
 
 export function useRoles() {
   const formRef = ref();
-  /** 读权限（后端真实 RBAC 码）；无权限不请求、不渲染表格 */
-  const canRead = hasPerms("rbac.role.read");
-  /** 重载缓存权限（改完角色/权限绑定后触发,否则不即时生效） */
-  const canReload = hasPerms("rbac.config.reload");
-  const canCreate = hasPerms("rbac.role.create");
-  const canUpdate = hasPerms("rbac.role.update");
-  const canDelete = hasPerms("rbac.role.delete");
-  const canManagePermissions =
-    hasPerms("rbac.role-permission.create") ||
-    hasPerms("rbac.role-permission.delete");
-  const hasAnyAction = canUpdate || canDelete || canManagePermissions;
-
-  /** 权限点分配抽屉的内容组件 ref（beforeSure 经它调 save，见 openPermissionsDrawer） */
-  const permsDrawerRef = ref();
+  const canRead = computed(() => hasPerms("rbac.role.read"));
+  const canCreate = computed(() => hasPerms("rbac.role.create"));
+  const canUpdate = computed(() => hasPerms("rbac.role.update"));
+  const canDelete = computed(() => hasPerms("rbac.role.delete"));
+  const refreshingPermissions = ref(false);
 
   const {
     dataList,
@@ -49,59 +42,55 @@ export function useRoles() {
     fetch: getRoles,
     buildParams: () => ({}),
     errorMessage: "加载角色列表失败",
-    canRead
+    get canRead() {
+      return canRead.value;
+    }
   });
 
   const columns: TableColumnList = [
-    { label: "角色编码", prop: "code", minWidth: 160 },
-    { label: "角色名称", prop: "displayName", minWidth: 140 },
+    { label: "角色名称", prop: "displayName", minWidth: 170, align: "left" },
     {
-      label: "描述",
+      label: "用途",
       prop: "description",
-      minWidth: 200,
-      formatter: ({ description }) => description ?? "—"
+      minWidth: 260,
+      align: "left",
+      slot: "purpose"
     },
+    { label: "角色代码", prop: "code", minWidth: 160, align: "left" },
     {
       label: "创建时间",
       prop: "createdAt",
       minWidth: 170,
+      align: "left",
       formatter: ({ createdAt }) =>
         dayjs(createdAt).format("YYYY-MM-DD HH:mm:ss")
     },
-    ...(hasAnyAction
-      ? [
-          {
-            label: "操作",
-            fixed: "right" as const,
-            width: 260,
-            slot: "operation"
-          }
-        ]
-      : [])
+    { label: "操作", fixed: "right", width: 152, slot: "operation" }
   ];
 
-  /** 重载 RBAC 缓存(全量;改完绑定后即时生效) */
-  function handleReload() {
-    ElMessageBox.confirm(
-      "确定重载 RBAC 权限缓存吗？改完角色/权限绑定后需重载才即时生效。",
-      "使权限立即生效",
-      {
-        confirmButtonText: "确定重载",
-        cancelButtonText: "取消",
-        type: "warning"
+  async function refreshCurrentPermissions() {
+    if (refreshingPermissions.value) return;
+    const user = useUserStoreHook();
+    const previousPermissions = user.permissions;
+    refreshingPermissions.value = true;
+    try {
+      const result = await getMyPermissions();
+      // 登出或切换会话后，不把旧请求的结果写进新会话。
+      if (user.permissions !== previousPermissions) return;
+      if (result.code !== 0 || !Array.isArray(result.data?.permissions)) {
+        message("读取当前会话权限失败", { type: "error" });
+        return;
       }
-    )
-      .then(async () => {
-        try {
-          await reloadRbac("all");
-          message("缓存已重载", { type: "success" });
-        } catch (error: any) {
-          message(bizErrorMessage(error, "重载失败"), {
-            type: "error"
-          });
-        }
-      })
-      .catch(() => {});
+      user.SET_PERMS(result.data.permissions);
+      await initRouter();
+      message("已重新读取当前账号的权限", { type: "success" });
+    } catch (error) {
+      message(bizErrorMessage(error, "刷新当前会话权限失败"), {
+        type: "error"
+      });
+    } finally {
+      refreshingPermissions.value = false;
+    }
   }
 
   /** 新建 / 编辑角色（create：code+displayName+description；edit：code 只读） */
@@ -179,41 +168,46 @@ export function useRoles() {
       .catch(() => {});
   }
 
-  /** 打开权限点分配抽屉；底部「确定」经 beforeSure 调内容组件 save() —
-   *  成功 → done() 关闭 + onSearch 刷新角色列表(承接原 @saved="onSearch")；
-   *  真错误 → closeLoading 保持打开待重试。 */
   function openPermissionsDrawer(row: RoleItem) {
+    if (!canRead.value) return;
+    const drawer = ref<InstanceType<typeof PermissionsDrawer>>();
     addDrawer({
-      title: `权限点分配 — ${row.displayName} (${row.code})`,
+      title: `角色权限点 — ${row.displayName} (${row.code})`,
       size: "640px",
       sureBtnLoading: true,
-      contentRenderer: () =>
-        h(PermissionsDrawer, { ref: permsDrawerRef, role: row }),
-      beforeSure: (done, { closeLoading }) => {
-        permsDrawerRef.value
-          .save()
-          .then(() => {
-            done();
-            onSearch();
-          })
-          .catch(() => closeLoading());
+      beforeClose: done => {
+        if (!drawer.value?.saving) done();
+      },
+      beforeCancel: done => {
+        if (!drawer.value?.saving) done();
+      },
+      contentRenderer: () => h(PermissionsDrawer, { ref: drawer, role: row }),
+      beforeSure: async (done, { closeLoading }) => {
+        if (drawer.value?.saving) return;
+        try {
+          const saved = await drawer.value?.save();
+          if (saved === undefined) return;
+          done();
+          if (saved) onSearch();
+        } finally {
+          closeLoading();
+        }
       }
     });
   }
 
   return {
     canRead,
-    canReload,
+    refreshingPermissions,
     canCreate,
     canUpdate,
     canDelete,
-    canManagePermissions,
     loading,
     columns,
     dataList,
     pagination,
     onSearch,
-    handleReload,
+    refreshCurrentPermissions,
     handleSizeChange,
     handleCurrentChange,
     openDialog,

@@ -1,5 +1,6 @@
 import dayjs from "dayjs";
-import { h, ref, watch } from "vue";
+import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
+import { h, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
@@ -17,6 +18,7 @@ import {
 } from "@/api/srvf-position-assignment";
 import { getOrgOptions, type OrgOptionItem } from "@/api/srvf-organization";
 import {
+  getActivities,
   getActivityOptions,
   type ActivityOptionItem
 } from "@/api/srvf-activity";
@@ -43,6 +45,40 @@ import RoleBindingForm, { type RoleBindingFormModel } from "../form.vue";
 
 /** 任职选择器候选项形状（principalType=POSITION_ASSIGNMENT 时的下拉,标签自拼"队员-职务@组织"）。 */
 type PositionAssignmentOption = { id: string; label: string };
+
+function bindingPrincipalLabel(row: RoleBindingItem) {
+  const typeLabel =
+    PRINCIPAL_TYPE_LABEL[row.principalType] ?? row.principalType;
+  const principal = row.principal;
+  if (!principal || principal.type !== row.principalType) {
+    return row.principalType === "SYSTEM"
+      ? typeLabel
+      : [typeLabel, "主体信息不可用"].join(" · ");
+  }
+  if (principal.type === "MEMBER" || principal.type === "POSITION_ASSIGNMENT") {
+    const member = formatVisibleMember({
+      label: principal.memberLabel,
+      realName: principal.realName,
+      memberNo: principal.memberNo
+    });
+    if (principal.type === "MEMBER") return member;
+    return [typeLabel, member, principal.id?.trim()]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  if (principal.type === "USER") {
+    return (
+      [principal.username?.trim(), principal.nickname?.trim()]
+        .filter(Boolean)
+        .join(" · ") || typeLabel
+    );
+  }
+  return typeLabel;
+}
+
+function bindingRoleLabel(row: RoleBindingItem) {
+  return row.role?.displayName?.trim() || row.roleId;
+}
 
 /**
  * 角色绑定（主体 → 角色 @ scope 的实际授予，是 scoped-authz 判权的数据源；
@@ -95,17 +131,100 @@ export function useRoleBindings() {
       onSearch();
     }
   );
+  const visibleActivityTitles = ref(new Map<string, string>());
+  const pendingActivityIds = ref(new Set<string>());
+
+  function isActivityLabelPending(row: RoleBindingItem) {
+    return (
+      row.scopeType === "ACTIVITY" &&
+      pendingActivityIds.value.has(row.scopeActivityId ?? "")
+    );
+  }
+
+  function bindingScopeLabel(row: RoleBindingItem) {
+    const typeLabel = SCOPE_TYPE_LABEL[row.scopeType] ?? row.scopeType;
+    if (row.scopeType !== "ACTIVITY") return typeLabel;
+    if (!row.scopeActivityId?.trim()) return typeLabel + "：未提供活动";
+    if (isActivityLabelPending(row)) return typeLabel + "：正在读取活动名称";
+    const visibleTitle = visibleActivityTitles.value.get(row.scopeActivityId);
+    if (visibleTitle === undefined) {
+      return typeLabel + "：活动名称不可用";
+    }
+    const title = visibleTitle || "活动未命名";
+    return typeLabel + "：" + title + " · " + row.scopeActivityId;
+  }
+
+  function bindingIdentity(row: RoleBindingItem) {
+    return (
+      [
+        bindingPrincipalLabel(row),
+        bindingRoleLabel(row),
+        bindingScopeLabel(row)
+      ].join(" / ") +
+      "（绑定编号：" +
+      row.id +
+      "）"
+    );
+  }
+
+  async function loadVisibleActivityTitles(
+    items: RoleBindingItem[],
+    isCurrent: () => boolean
+  ) {
+    visibleActivityTitles.value = new Map();
+    const pending = reactive(
+      new Set(
+        items.flatMap(row =>
+          row.scopeType === "ACTIVITY" && row.scopeActivityId?.trim()
+            ? [row.scopeActivityId]
+            : []
+        )
+      )
+    );
+    pendingActivityIds.value = pending;
+    // 详情和通用标签解析没有活动列表的组织范围过滤；只从正常可见列表取名称。
+    // 绑定可能指向较早或已归档的活动，不限于选择器的前 100 项。
+    try {
+      const pageSize = 100;
+      for (let page = 1; pending.size > 0; page += 1) {
+        const { code, data } = await getActivities({
+          page,
+          pageSize,
+          includeArchived: true
+        });
+        if (!isCurrent() || code !== 0) return;
+        for (const activity of data.items) {
+          if (!pending.delete(activity.id)) continue;
+          visibleActivityTitles.value.set(
+            activity.id,
+            activity.title?.trim() ?? ""
+          );
+        }
+        if (!data.items.length || page * data.pageSize >= data.total) break;
+      }
+    } catch {
+      // 名称读取失败不阻断绑定列表，不改用更宽的查询。
+    } finally {
+      // 仅释放本次扫描的待解析项；过期扫描不触碰新页面的集合。
+      pending.clear();
+    }
+  }
+
   const formRef = ref();
   const {
     dataList,
     loading,
+    loadFailed,
     pagination,
     onSearch,
+    retryFailedLoad,
     onFilterChange,
     handleSizeChange,
     handleCurrentChange
   } = useSrvfList<RoleBindingItem, RoleBindingListQuery>({
     fetch: getRoleBindingsPage,
+    clearRowsOnLoad: true,
+    onLoaded: loadVisibleActivityTitles,
     buildParams: () => ({
       expand: "role,principal",
       ...(principalTypeFilter.value
@@ -183,7 +302,7 @@ export function useRoleBindings() {
             positionAssignmentOptions.value = data.items.map(
               (it: PositionAssignmentItem) => ({
                 id: it.id,
-                label: `${it.member?.displayName ?? it.memberId} · ${it.position?.name ?? it.positionId} @ ${it.organization?.name ?? it.organizationId}`
+                label: `${formatVisibleMember(it.member)} · ${it.position?.name ?? it.positionId} @ ${it.organization?.name ?? it.organizationId}`
               })
             );
           }
@@ -206,26 +325,25 @@ export function useRoleBindings() {
   const columns: TableColumnList = [
     {
       label: "主体",
+      align: "left",
       prop: "principal",
       minWidth: 160,
-      formatter: ({ principal, principalType, principalId }) => {
-        if (!principal) return principalId ?? "—";
-        if (principal.type === "USER")
-          return `${principal.username}${principal.nickname ? `（${principal.nickname}）` : ""}`;
-        if (principal.type === "MEMBER")
-          return `${principal.displayName}（${principal.memberNo}）`;
-        if (principal.type === "POSITION_ASSIGNMENT")
-          return `${principal.displayName}（任职）`;
-        return `${PRINCIPAL_TYPE_LABEL[principalType] ?? principalType}`;
-      }
+      formatter: bindingPrincipalLabel
     },
     {
       label: "角色",
+      align: "left",
       prop: "role",
       minWidth: 130,
-      formatter: ({ role, roleId }) => role?.displayName ?? roleId
+      formatter: bindingRoleLabel
     },
-    { label: "生效范围", prop: "scopeType", minWidth: 110, slot: "scopeType" },
+    {
+      label: "生效范围",
+      align: "left",
+      prop: "scopeType",
+      minWidth: 110,
+      slot: "scopeType"
+    },
     { label: "状态", prop: "status", minWidth: 90, slot: "status" },
     {
       // 「状态」是绑定自己的字段,这一列回答的是另一个问题:它此刻到底产不产生权限。
@@ -237,6 +355,7 @@ export function useRoleBindings() {
     },
     {
       label: "起始",
+      align: "left",
       prop: "startedAt",
       minWidth: 110,
       formatter: ({ startedAt }) =>
@@ -244,6 +363,7 @@ export function useRoleBindings() {
     },
     {
       label: "结束",
+      align: "left",
       prop: "endedAt",
       minWidth: 110,
       formatter: ({ endedAt }) =>
@@ -252,9 +372,6 @@ export function useRoleBindings() {
     { label: "操作", fixed: "right" as const, width: 160, slot: "operation" }
   ];
 
-  function scopeTypeLabel(code: string) {
-    return SCOPE_TYPE_LABEL[code] ?? code;
-  }
   function statusMeta(code: string) {
     return {
       text: BINDING_STATUS_LABEL[code] ?? code,
@@ -384,8 +501,9 @@ export function useRoleBindings() {
 
   /** 编辑：仅状态/任期/备注可改。 */
   function openEditDialog(row: RoleBindingItem) {
+    if (isActivityLabelPending(row)) return;
     ElMessageBox.prompt(
-      "修改备注（可空；状态/任期请用下方按钮操作）",
+      `绑定：${bindingIdentity(row)}。修改备注（可空）。`,
       `编辑绑定 · ${row.role?.displayName ?? row.roleId}`,
       {
         confirmButtonText: "保存",
@@ -410,14 +528,23 @@ export function useRoleBindings() {
 
   /** 暂停/恢复（status 在 ACTIVE/SUSPENDED 间切换）。 */
   function handleToggleSuspend(row: RoleBindingItem) {
+    if (isActivityLabelPending(row)) return;
     const next: BindingStatus =
       row.status === "SUSPENDED" ? "ACTIVE" : "SUSPENDED";
     const action = next === "SUSPENDED" ? "暂停" : "恢复";
-    ElMessageBox.confirm(`确定${action}该角色绑定吗？`, "系统提示", {
-      confirmButtonText: "确定",
-      cancelButtonText: "取消",
-      type: "warning"
-    })
+    const effect =
+      next === "SUSPENDED"
+        ? "暂停期间，此绑定不再授予权限。"
+        : "恢复后，仅在任期和范围有效时授予权限。";
+    ElMessageBox.confirm(
+      `${bindingIdentity(row)}。${effect}`,
+      `${action}角色绑定`,
+      {
+        confirmButtonText: "确定",
+        cancelButtonText: "取消",
+        type: "warning"
+      }
+    )
       .then(async () => {
         try {
           await updateRoleBinding(row.id, { status: next });
@@ -434,11 +561,12 @@ export function useRoleBindings() {
 
   /** 软删（status→ENDED，保历史）。 */
   function handleDelete(row: RoleBindingItem) {
+    if (isActivityLabelPending(row)) return;
     ElMessageBox.confirm(
-      `确定删除「${row.role?.displayName ?? row.roleId}」这条角色绑定吗？记录将标记结束，保留历史。`,
-      "删除角色绑定",
+      `${bindingIdentity(row)}。收回后，此绑定不再授予权限，绑定记录标记为结束并保留历史。`,
+      "收回角色绑定",
       {
-        confirmButtonText: "确定删除",
+        confirmButtonText: "确认收回",
         cancelButtonText: "取消",
         type: "warning"
       }
@@ -463,6 +591,7 @@ export function useRoleBindings() {
     canUpdate,
     canDelete,
     loading,
+    loadFailed,
     principalTypeFilter,
     principalTypeOptions,
     scopeTypeFilter,
@@ -477,11 +606,13 @@ export function useRoleBindings() {
     columns,
     dataList,
     pagination,
-    scopeTypeLabel,
+    bindingScopeLabel,
+    isActivityLabelPending,
     statusMeta,
     effectiveMeta,
     canResume,
     onSearch,
+    retryFailedLoad,
     onFilterChange,
     openCreateDialog,
     openEditDialog,

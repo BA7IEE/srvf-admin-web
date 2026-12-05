@@ -11,7 +11,7 @@ export type Envelope<T> = { code: number; message: string; data: T };
  *
  * ⚠️ **每一块都是可选的**：没有对应读码时后端**整块省略**（不是返回 0）。
  * 所以渲染必须按「块在不在」判断——把缺失当 0 画出来，会让无权的人以为
- * 「没有待办」，那是最坏的一种错。块内个别字段同理（见 `pendingFirstReview`）。
+ * 「没有待办」，那是最坏的一种错。
  *
  * `activityPublishReviews` 块（活动发布审核待办）属 P6 冻结区，后端虽已返，
  * 但前端暂不渲染——线上后端未部署该能力时画出来就是误导。
@@ -22,18 +22,6 @@ export type DashboardSummary = {
     pending: number;
     /** 候补中报名数（registration_status=waitlisted） */
     waitlisted: number;
-  };
-  attendanceSheets?: {
-    /** 待一级审核考勤单数（attendance_sheet_status=pending） */
-    pending: number;
-    /**
-     * 一级审核授权范围内的待审数。
-     * **无 `attendance.approve.sheet` 动作权限时后端省略此字段**——
-     * 缺失 ≠ 0，缺失时整行不渲染。
-     */
-    pendingFirstReview?: number;
-    /** 待终审考勤单数（attendance_sheet_status=pending_final_review） */
-    pendingFinalReview: number;
   };
   activities?: {
     /** 进行中活动数（activity_status=published） */

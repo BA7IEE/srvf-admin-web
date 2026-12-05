@@ -4,8 +4,7 @@ import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { useContents } from "./utils/hook";
 
 import AddFill from "~icons/ri/add-circle-line";
-import Search from "~icons/ri/search-line";
-import { SrvfListPage, SrvfStatusTag } from "@/srvf-kit";
+import { SrvfFilterBar, SrvfListPage, SrvfStatusTag } from "@/srvf-kit";
 import { CONTENT_STATUS_LABEL, CONTENT_STATUS_TAG } from "@/api/srvf-content";
 
 defineOptions({
@@ -16,6 +15,7 @@ const {
   canRead,
   canCreate,
   canUpdate,
+  canEdit,
   canDelete,
   canPublish,
   loading,
@@ -27,6 +27,7 @@ const {
   pagination,
   onSearch,
   onFilterChange,
+  clearFilters,
   openDialog,
   runStateAction,
   handleDelete,
@@ -44,41 +45,41 @@ onMounted(() => {
   <SrvfListPage
     :can-read="canRead"
     title="内容发布"
-    intro="面向队内或公众的图文内容：先保存为草稿，点「发布」上线，可随时撤回或归档。"
     :columns="columns"
     :loading="loading"
     :data-list="dataList"
     :pagination="pagination"
+    flow-on-narrow
+    compact-empty
+    content-align="left"
     empty-action="查看内容"
     empty-code="content.read.record"
     @refresh="onSearch"
     @page-size-change="handleSizeChange"
     @page-current-change="handleCurrentChange"
   >
-    <template #buttons>
-      <el-select
-        v-model="statusFilter"
-        class="w-32!"
-        placeholder="状态"
-        @change="onFilterChange"
+    <template #filters>
+      <SrvfFilterBar
+        :loading="loading"
+        @apply="onFilterChange"
+        @reset="clearFilters"
       >
-        <el-option
-          v-for="opt in statusOptions"
-          :key="opt.value"
-          :label="opt.label"
-          :value="opt.value"
-        />
-      </el-select>
-      <el-input
-        v-model="keyword"
-        class="w-52!"
-        placeholder="标题/正文关键词"
-        clearable
-        :prefix-icon="useRenderIcon(Search)"
-        @keyup.enter="onFilterChange"
-        @clear="onFilterChange"
-      />
-      <el-button type="primary" @click="onFilterChange">搜索</el-button>
+        <el-form-item label="关键词">
+          <el-input v-model="keyword" placeholder="标题或正文" clearable />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-select v-model="statusFilter" placeholder="全部状态">
+            <el-option
+              v-for="opt in statusOptions"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-select>
+        </el-form-item>
+      </SrvfFilterBar>
+    </template>
+    <template #buttons>
       <el-button
         v-if="canCreate"
         type="primary"
@@ -87,6 +88,18 @@ onMounted(() => {
       >
         新建内容
       </el-button>
+    </template>
+    <template #title="{ row }">
+      <el-button
+        v-if="canEdit(row)"
+        link
+        type="primary"
+        class="content-title srvf-list-link"
+        @click="openDialog('编辑', row)"
+      >
+        {{ row.title }}
+      </el-button>
+      <span v-else>{{ row.title }}</span>
     </template>
     <template #statusCode="{ row }">
       <SrvfStatusTag
@@ -97,7 +110,7 @@ onMounted(() => {
     </template>
     <template #operation="{ row, size }">
       <el-button
-        v-if="canUpdate && row.statusCode !== 'archived'"
+        v-if="canEdit(row)"
         class="reset-margin"
         link
         :size="size"
@@ -106,54 +119,73 @@ onMounted(() => {
         编辑
       </el-button>
       <el-button
-        v-if="canUpdate"
+        v-else-if="canPublish && row.statusCode === 'draft'"
         class="reset-margin"
         link
-        :size="size"
-        @click="openMedia(row)"
-      >
-        封面/附件
-      </el-button>
-      <el-button
-        v-if="canPublish && row.statusCode === 'draft'"
-        class="reset-margin"
-        link
-        type="success"
+        type="primary"
         :size="size"
         @click="runStateAction(row, 'publish')"
       >
         发布
       </el-button>
-      <el-button
-        v-if="canPublish && row.statusCode === 'published'"
-        class="reset-margin"
-        link
-        type="warning"
-        :size="size"
-        @click="runStateAction(row, 'unpublish')"
+      <el-dropdown
+        v-if="
+          canUpdate ||
+          canDelete ||
+          (canPublish && row.statusCode === 'published')
+        "
+        trigger="click"
+        class="ml-2"
       >
-        撤回
-      </el-button>
-      <el-button
-        v-if="canPublish && row.statusCode === 'published'"
-        class="reset-margin"
-        link
-        type="info"
-        :size="size"
-        @click="runStateAction(row, 'archive')"
-      >
-        归档
-      </el-button>
-      <el-button
-        v-if="canDelete"
-        class="reset-margin"
-        link
-        type="danger"
-        :size="size"
-        @click="handleDelete(row)"
-      >
-        删除
-      </el-button>
+        <el-button link :size="size" :aria-label="`更多操作：${row.title}`">
+          更多
+        </el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item v-if="canUpdate" @click="openMedia(row)">
+              封面和附件
+            </el-dropdown-item>
+            <el-dropdown-item
+              v-if="canUpdate && canPublish && row.statusCode === 'draft'"
+              @click="runStateAction(row, 'publish')"
+            >
+              发布
+            </el-dropdown-item>
+            <template v-if="canPublish && row.statusCode === 'published'">
+              <el-dropdown-item @click="runStateAction(row, 'unpublish')">
+                撤回
+              </el-dropdown-item>
+              <el-dropdown-item @click="runStateAction(row, 'archive')">
+                归档
+              </el-dropdown-item>
+            </template>
+            <el-dropdown-item
+              v-if="canDelete"
+              :divided="
+                canUpdate || (canPublish && row.statusCode === 'published')
+              "
+              class="list-destructive"
+              @click="handleDelete(row)"
+            >
+              删除
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
     </template>
   </SrvfListPage>
 </template>
+
+<style scoped>
+.content-title {
+  max-width: 100%;
+  height: auto;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.list-destructive {
+  color: var(--el-color-danger);
+}
+</style>

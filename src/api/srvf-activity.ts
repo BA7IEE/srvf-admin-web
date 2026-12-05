@@ -38,8 +38,6 @@ export type ActivityItem = {
   updatedAt: string;
   /** 报名人数（仅 includeStats=true 时返回） */
   registrationCount?: number;
-  /** 考勤单数（仅 includeStats=true 时返回） */
-  attendanceSheetCount?: number;
 };
 
 export type ActivityListQuery = {
@@ -56,8 +54,10 @@ export type ActivityListQuery = {
   dateTo?: string;
   includeDescendants?: boolean;
   initiatedByMe?: boolean;
-  /** true 时列表项附带 registrationCount / attendanceSheetCount */
+  /** true 时列表项附带 registrationCount */
   includeStats?: boolean;
+  /** 纳入可见的已归档活动；不改变组织范围及 USER 状态白名单。 */
+  includeArchived?: boolean;
 };
 export type ActivityListResult = Envelope<PageResult<ActivityItem>>;
 

@@ -67,12 +67,12 @@ defineExpose({ getRef });
 <template>
   <el-form ref="formRef" :model="form" :rules="rules" label-width="96px">
     <el-row :gutter="16">
-      <el-col :span="12">
+      <el-col :xs="24" :sm="12">
         <el-form-item label="分管人" prop="supervisorMemberId">
           <el-select
             v-model="form.supervisorMemberId"
             filterable
-            placeholder="选择队员（与职务正交，不要求持职务）"
+            placeholder="选择分管人"
             class="w-full"
           >
             <el-option
@@ -84,7 +84,7 @@ defineExpose({ getRef });
           </el-select>
         </el-form-item>
       </el-col>
-      <el-col :span="12">
+      <el-col :xs="24" :sm="12">
         <el-form-item label="被分管组织" prop="organizationId">
           <el-select
             v-model="form.organizationId"
@@ -102,14 +102,14 @@ defineExpose({ getRef });
           </el-select>
         </el-form-item>
       </el-col>
-      <el-col :span="12">
+      <el-col :xs="24" :sm="12">
         <el-form-item label="覆盖范围">
           <el-radio-group
             v-model="form.scopeMode"
             @change="emit('preview-coverage')"
           >
-            <el-radio value="TREE">含全部下级 TREE</el-radio>
-            <el-radio value="EXACT">仅该节点 EXACT</el-radio>
+            <el-radio value="TREE">本组织及下级组织</el-radio>
+            <el-radio value="EXACT">仅本组织</el-radio>
           </el-radio-group>
         </el-form-item>
       </el-col>
@@ -129,7 +129,7 @@ defineExpose({ getRef });
           :title="`将覆盖 ${props.coveragePreview.length} 个组织：${props.coveragePreview.join('、')}`"
         />
       </el-col>
-      <el-col :span="12">
+      <el-col :xs="24" :sm="12">
         <el-form-item label="任期起" prop="startedAt">
           <el-date-picker
             v-model="form.startedAt"
@@ -140,7 +140,7 @@ defineExpose({ getRef });
           />
         </el-form-item>
       </el-col>
-      <el-col :span="12">
+      <el-col :xs="24" :sm="12">
         <el-form-item label="任期止">
           <el-date-picker
             v-model="form.endedAt"

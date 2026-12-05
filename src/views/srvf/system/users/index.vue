@@ -4,7 +4,7 @@ import { useUserAccounts } from "./utils/hook";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 
 import AddFill from "~icons/ri/add-circle-line";
-import More from "~icons/ep/more-filled";
+import ArrowDown from "~icons/ep/arrow-down";
 import { SrvfListPage } from "@/srvf-kit";
 import GrantWizard from "@/views/srvf/components/grant-wizard.vue";
 import { hasPerms } from "@/utils/auth";
@@ -22,6 +22,7 @@ const canOpenGrantWizard =
 
 const {
   canRead,
+  canReadMember,
   canCreate,
   canUpdateAccount,
   canResetPassword,
@@ -39,6 +40,7 @@ const {
   roleMeta,
   onSearch,
   onFilterChange,
+  linkedMemberLabel,
   goMemberProfile,
   goUserAuthz,
   openDialog,
@@ -53,8 +55,8 @@ const {
   openRbacRolesDrawer
 } = useUserAccounts();
 
-/** 低频行操作收进「更多」下拉（操作列只保留 编辑 / 启停 两个主操作） */
 const canMoreOps =
+  canUpdateStatus ||
   canResetPassword ||
   canUpdateRole ||
   canRbacRoleManage ||
@@ -72,7 +74,6 @@ onMounted(() => {
     <SrvfListPage
       :can-read="canRead"
       title="系统账号"
-      intro="管理登录本系统的账号：创建账号、重置密码、调整系统角色与业务角色绑定。"
       :columns="columns"
       :loading="loading"
       :data-list="dataList"
@@ -84,42 +85,47 @@ onMounted(() => {
       @page-current-change="handleCurrentChange"
     >
       <template #buttons>
-        <el-input
-          v-model="searchForm.q"
-          class="w-48! mr-2!"
-          placeholder="搜用户名 / 昵称 / 邮箱（回车）"
-          clearable
-          @keyup.enter="onFilterChange"
-          @clear="onFilterChange"
-        />
-        <el-select
-          v-model="searchForm.role"
-          class="w-32! mr-2!"
-          placeholder="系统角色"
-          clearable
-          @change="onFilterChange"
-        >
-          <el-option label="超级管理员" value="SUPER_ADMIN" />
-          <el-option label="管理员" value="ADMIN" />
-          <el-option label="普通用户" value="USER" />
-        </el-select>
-        <el-select
-          v-model="searchForm.status"
-          class="w-28! mr-2!"
-          placeholder="状态"
-          clearable
-          @change="onFilterChange"
-        >
-          <el-option label="正常" value="ACTIVE" />
-          <el-option label="禁用" value="DISABLED" />
-        </el-select>
+        <div class="account-filters">
+          <div class="account-query">
+            <el-input
+              v-model="searchForm.q"
+              aria-label="搜索账号"
+              placeholder="用户名、昵称、邮箱或手机"
+              clearable
+              @keyup.enter="onFilterChange"
+              @clear="onFilterChange"
+            />
+            <el-button @click="onFilterChange">搜索</el-button>
+          </div>
+          <el-select
+            v-model="searchForm.role"
+            aria-label="系统角色"
+            placeholder="系统角色"
+            clearable
+            @change="onFilterChange"
+          >
+            <el-option label="超级管理员" value="SUPER_ADMIN" />
+            <el-option label="管理员" value="ADMIN" />
+            <el-option label="普通用户" value="USER" />
+          </el-select>
+          <el-select
+            v-model="searchForm.status"
+            aria-label="账号状态"
+            placeholder="账号状态"
+            clearable
+            @change="onFilterChange"
+          >
+            <el-option label="正常" value="ACTIVE" />
+            <el-option label="已停用" value="DISABLED" />
+          </el-select>
+        </div>
         <el-button
           v-if="canCreate"
           type="primary"
           :icon="useRenderIcon(AddFill)"
           @click="openDialog('新建')"
         >
-          新建用户
+          新建账号
         </el-button>
         <el-button v-if="canOpenGrantWizard" @click="grantWizardVisible = true">
           授权向导
@@ -132,19 +138,19 @@ onMounted(() => {
       </template>
       <template #status="{ row }">
         <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'danger'">
-          {{ row.status === "ACTIVE" ? "正常" : "禁用" }}
+          {{ row.status === "ACTIVE" ? "正常" : "已停用" }}
         </el-tag>
       </template>
       <template #member="{ row }">
         <el-link
-          v-if="row.member"
-          type="primary"
-          :underline="false"
-          @click="goMemberProfile(row)"
+          v-if="canReadMember && row.memberId"
+          class="linked-member"
+          :href="`#/srvf/members-domain/members/${row.memberId}`"
+          @click.prevent="goMemberProfile(row)"
         >
-          {{ row.member.displayName }}（{{ row.member.memberNo }}）
+          {{ linkedMemberLabel(row) }}
         </el-link>
-        <span v-else>—</span>
+        <span v-else>{{ linkedMemberLabel(row) }}</span>
       </template>
       <template #operation="{ row, size }">
         <el-button
@@ -156,98 +162,65 @@ onMounted(() => {
         >
           编辑
         </el-button>
-        <el-button
-          v-if="canUpdateStatus"
-          class="reset-margin"
-          link
-          :type="row.status === 'ACTIVE' ? 'warning' : 'success'"
-          :size="size"
-          @click="handleToggleStatus(row)"
-        >
-          {{ row.status === "ACTIVE" ? "禁用" : "启用" }}
-        </el-button>
-        <el-dropdown v-if="canMoreOps" trigger="click">
+        <el-dropdown v-if="canMoreOps" trigger="click" class="account-menu">
           <el-button
-            class="ml-3! mt-0.5!"
             link
             :size="size"
-            :icon="useRenderIcon(More)"
-          />
+            :aria-label="`${row.username}的更多操作`"
+          >
+            更多
+            <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+          </el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item v-if="canUpdateRole">
-                <el-button
-                  class="reset-margin!"
-                  link
-                  :size="size"
-                  @click="openRoleDialog(row)"
-                >
-                  改系统角色
-                </el-button>
+              <el-dropdown-item
+                v-if="canRbacRoleManage"
+                @click="goUserAuthz(row)"
+              >
+                查看授权
               </el-dropdown-item>
-              <el-dropdown-item v-if="canRbacRoleManage">
-                <el-button
-                  class="reset-margin!"
-                  link
-                  :size="size"
-                  @click="openRbacRolesDrawer(row)"
-                >
-                  业务角色绑定
-                </el-button>
+              <el-dropdown-item
+                v-if="canRbacRoleManage"
+                @click="openRbacRolesDrawer(row)"
+              >
+                业务角色绑定
               </el-dropdown-item>
-              <el-dropdown-item v-if="canRbacRoleManage">
-                <el-button
-                  class="reset-margin!"
-                  link
-                  :size="size"
-                  @click="goUserAuthz(row)"
-                >
-                  查看授权
-                </el-button>
+              <el-dropdown-item
+                v-if="canUpdateRole"
+                @click="openRoleDialog(row)"
+              >
+                修改系统角色
               </el-dropdown-item>
-              <el-dropdown-item v-if="canResetPassword" divided>
-                <el-button
-                  class="reset-margin!"
-                  link
-                  type="warning"
-                  :size="size"
-                  @click="handleResetPassword(row)"
-                >
-                  重置密码
-                </el-button>
+              <el-dropdown-item
+                v-if="canUpdateStatus"
+                @click="handleToggleStatus(row)"
+              >
+                {{ row.status === "ACTIVE" ? "停用账号" : "启用账号" }}
               </el-dropdown-item>
-              <el-dropdown-item v-if="canClearPhone">
-                <el-button
-                  class="reset-margin!"
-                  link
-                  type="warning"
-                  :size="size"
-                  @click="handleClearPhone(row)"
-                >
-                  清除手机绑定
-                </el-button>
+              <el-dropdown-item
+                v-if="canResetPassword"
+                @click="handleResetPassword(row)"
+              >
+                重置密码
               </el-dropdown-item>
-              <el-dropdown-item v-if="canClearWechat">
-                <el-button
-                  class="reset-margin!"
-                  link
-                  type="warning"
-                  :size="size"
-                  @click="handleClearWechat(row)"
-                >
-                  清除微信绑定
-                </el-button>
+              <el-dropdown-item
+                v-if="canClearPhone"
+                @click="handleClearPhone(row)"
+              >
+                清除手机绑定
               </el-dropdown-item>
-              <el-dropdown-item v-if="canDelete" divided>
-                <el-button
-                  class="reset-margin!"
-                  link
-                  type="danger"
-                  :size="size"
-                  @click="handleDelete(row)"
-                >
-                  删除
-                </el-button>
+              <el-dropdown-item
+                v-if="canClearWechat"
+                @click="handleClearWechat(row)"
+              >
+                清除微信绑定
+              </el-dropdown-item>
+              <el-dropdown-item
+                v-if="canDelete"
+                divided
+                @click="handleDelete(row)"
+              >
+                <span class="account-delete">删除账号</span>
               </el-dropdown-item>
             </el-dropdown-menu>
           </template>
@@ -258,3 +231,49 @@ onMounted(() => {
     <GrantWizard v-model="grantWizardVisible" />
   </div>
 </template>
+
+<style scoped>
+.account-filters,
+.account-query {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.account-filters {
+  flex-wrap: wrap;
+  max-width: 100%;
+  margin-right: 8px;
+}
+
+.account-query {
+  width: 252px;
+  max-width: 100%;
+}
+
+.account-filters > :deep(.el-select) {
+  width: 112px;
+}
+
+@media (width <= 640px) {
+  .account-filters {
+    justify-content: flex-start;
+    width: 100%;
+    margin-right: 0;
+  }
+}
+
+.linked-member {
+  color: var(--el-text-color-regular);
+}
+
+.account-menu {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.account-delete {
+  color: var(--el-color-danger);
+}
+</style>

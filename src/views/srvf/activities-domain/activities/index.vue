@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { computed, onMounted } from "vue";
+import { useRoute } from "vue-router";
 import { useActivities } from "./utils/hook";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 
-import Delete from "~icons/ep/delete";
+import type { ActivityItem } from "@/api/srvf-activity";
 import EditPen from "~icons/ep/edit-pen";
-import { SrvfListPage } from "@/srvf-kit";
+import { SrvfFilterBar, SrvfListPage } from "@/srvf-kit";
 import SimpleEntry from "./simple/entry.vue";
 
 defineOptions({
@@ -14,14 +14,14 @@ defineOptions({
 });
 
 const route = useRoute();
-const router = useRouter();
-const quickCreate = route.query.create === "1";
-
-/** 快捷发起交由本人单场次入口；创建成功直接读取 simple-draft。 */
-function consumeQuickCreate() {
-  if (route.query.create !== "1") return;
-  router.replace({ path: route.path });
-}
+const quickCreate =
+  route.query.create === "1" &&
+  !window.history.state?.srvfActivityCreateConsumed;
+const phaseLabels: Record<string, string> = {
+  upcoming: "未开始",
+  ongoing: "进行中",
+  ended: "已结束"
+};
 
 const {
   canUpdate,
@@ -37,6 +37,15 @@ const {
   pagination,
   statusMeta,
   initiatedByMe,
+  nameDraft,
+  statusCode,
+  statusOptions,
+  restricted,
+  pendingCompletion,
+  loadFailed,
+  retryFailedLoad,
+  submitName,
+  clearFilters,
   onSearch,
   onFilterChange,
   openDialog,
@@ -49,55 +58,160 @@ const {
   handleCurrentChange
 } = useActivities();
 
+const visibleActivities = computed(() =>
+  pendingCompletion
+    ? dataList.value.filter(
+        row => row.statusCode === "published" && row.phase === "ended"
+      )
+    : dataList.value
+);
+
+function showPublish(row: ActivityItem) {
+  return canPublish && row.statusCode === "draft";
+}
+
+function showComplete(row: ActivityItem) {
+  return canComplete && row.statusCode === "published" && row.phase === "ended";
+}
+
+function showCancel(row: ActivityItem) {
+  return canCancel && row.statusCode !== "cancelled";
+}
+
+function handleActivityAction(command: unknown, row: ActivityItem) {
+  switch (command) {
+    case "publish":
+      if (showPublish(row) && !stateBlocked(row.id, "activity.publish.record"))
+        handlePublish(row);
+      break;
+    case "complete":
+      if (showComplete(row)) handleComplete(row);
+      break;
+    case "cancel":
+      if (showCancel(row) && !stateBlocked(row.id, "activity.cancel.record"))
+        handleCancel(row);
+      break;
+    case "delete":
+      if (canDelete) handleDelete(row);
+      break;
+  }
+}
+
 onMounted(() => {
-  consumeQuickCreate();
+  if (quickCreate) {
+    window.history.replaceState(
+      { ...window.history.state, srvfActivityCreateConsumed: true },
+      ""
+    );
+  }
   onSearch();
 });
 </script>
 
 <template>
   <SrvfListPage
+    flow-on-narrow
+    :compact-empty="!pendingCompletion"
+    content-align="left"
     :can-read="true"
-    title="活动列表"
-    intro="先筹备本人的单场次活动；下方列表用于查看当前有权访问的活动。草稿可从本设备入口或已收藏的详情链接重新打开。"
+    :title="pendingCompletion ? '待完结活动' : '活动列表'"
     :columns="columns"
     :loading="loading"
-    :data-list="dataList"
+    :data-list="visibleActivities"
     :pagination="pagination"
     empty-action="查看活动"
     @refresh="onSearch"
     @page-size-change="handleSizeChange"
     @page-current-change="handleCurrentChange"
   >
-    <template #banner><SimpleEntry :quick-create="quickCreate" /></template>
-    <template #buttons>
-      <el-checkbox
-        v-model="initiatedByMe"
-        :disabled="loading"
-        @change="onFilterChange"
+    <template #filters>
+      <SrvfFilterBar @apply="submitName" @reset="clearFilters">
+        <el-form-item label="活动名称">
+          <el-input
+            v-model="nameDraft"
+            aria-label="活动名称"
+            placeholder="输入活动名称"
+            maxlength="200"
+          />
+        </el-form-item>
+        <el-form-item label="业务状态">
+          <el-select
+            v-model="statusCode"
+            aria-label="业务状态"
+            placeholder="全部可见状态"
+            :disabled="restricted || pendingCompletion"
+            @change="onFilterChange"
+          >
+            <el-option label="全部可见状态" value="" />
+            <el-option
+              v-for="option in statusOptions"
+              :key="option.code"
+              :label="option.text"
+              :value="option.code"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="发起范围">
+          <el-checkbox v-model="initiatedByMe" @change="onFilterChange">
+            我发起的
+          </el-checkbox>
+        </el-form-item>
+        <template v-if="restricted" #feedback>
+          <p class="mb-0 mt-2 text-sm">当前角色可查看已发布和已完结活动。</p>
+        </template>
+      </SrvfFilterBar>
+    </template>
+    <template #banner>
+      <el-alert
+        v-if="pendingCompletion"
+        class="mb-2"
+        title="只显示当前页中已发布且已结束的活动。分页和总数按全部符合条件的已发布活动计算，本页无匹配时也可继续翻页。"
+        type="info"
+        :closable="false"
+      />
+      <SimpleEntry :quick-create="quickCreate" />
+      <RouterLink
+        v-if="pendingCompletion"
+        :to="{ path: route.path, query: { statusCode: 'published' } }"
+        class="text-primary"
       >
-        我发起的
-      </el-checkbox>
+        查看全部已发布活动
+      </RouterLink>
+    </template>
+    <template #empty>
+      <div v-if="loadFailed" role="alert">
+        加载活动列表失败
+        <el-button link type="primary" @click="retryFailedLoad">重试</el-button>
+      </div>
+      <span v-else-if="!loading">
+        {{ pendingCompletion ? "本页未显示待完结活动" : "没有符合条件的活动" }}
+      </span>
     </template>
     <template #statusCode="{ row }">
       <el-tag :type="statusMeta(row.statusCode).type">
         {{ statusMeta(row.statusCode).text }}
       </el-tag>
+      <div v-if="row.statusCode === 'published'" class="mt-1">
+        {{ phaseLabels[row.phase] }}
+      </div>
     </template>
     <template #isPublicRegistration="{ row }">
       <el-tag :type="row.isPublicRegistration ? 'success' : 'info'">
         {{ row.isPublicRegistration ? "公开" : "非公开" }}
       </el-tag>
     </template>
-    <template #operation="{ row, size }">
+    <template #detailEntry="{ row, size }">
       <el-button
-        class="reset-margin"
         link
+        type="primary"
+        class="activity-name srvf-list-link"
         :size="size"
         @click="openCockpit(row)"
       >
-        管理
+        {{ row.title }}
       </el-button>
+    </template>
+    <template #operation="{ row, size }">
       <el-button
         v-if="canUpdate"
         class="reset-margin"
@@ -108,74 +222,89 @@ onMounted(() => {
       >
         编辑
       </el-button>
-      <!--
-        按钮态由后端逐条裁决：被状态机拒掉时置灰并说明「不是权限问题」。
-        查不到就维持原有的码门 + 状态判断，不因增强接口失败而灰掉按钮。
-      -->
-      <el-tooltip
-        v-if="canPublish && row.statusCode === 'draft'"
-        :content="stateTip(row.id, 'activity.publish.record')"
-        :disabled="!stateBlocked(row.id, 'activity.publish.record')"
-      >
-        <span class="inline-block">
-          <el-button
-            class="reset-margin"
-            link
-            type="success"
-            :size="size"
-            :disabled="stateBlocked(row.id, 'activity.publish.record')"
-            @click="handlePublish(row)"
-          >
-            发布
-          </el-button>
-        </span>
-      </el-tooltip>
-      <!--
-        完结:唯一完结通路(考勤提交不再推进状态)。
-        显示条件必须同时满足后端 complete 的两个前置(published + phase 已结束),
-        否则点了必返 20030。
-      -->
-      <el-button
+      <el-dropdown
         v-if="
-          canComplete && row.statusCode === 'published' && row.phase === 'ended'
+          showPublish(row) || showComplete(row) || showCancel(row) || canDelete
         "
-        class="reset-margin"
-        link
-        type="primary"
-        :size="size"
-        @click="handleComplete(row)"
+        trigger="click"
+        @command="command => handleActivityAction(command, row)"
       >
-        完结
-      </el-button>
-      <el-tooltip
-        v-if="canCancel && row.statusCode !== 'cancelled'"
-        :content="stateTip(row.id, 'activity.cancel.record')"
-        :disabled="!stateBlocked(row.id, 'activity.cancel.record')"
-      >
-        <span class="inline-block">
-          <el-button
-            class="reset-margin"
-            link
-            type="warning"
-            :size="size"
-            :disabled="stateBlocked(row.id, 'activity.cancel.record')"
-            @click="handleCancel(row)"
-          >
-            取消
-          </el-button>
-        </span>
-      </el-tooltip>
-      <el-button
-        v-if="canDelete"
-        class="reset-margin"
-        link
-        type="danger"
-        :size="size"
-        :icon="useRenderIcon(Delete)"
-        @click="handleDelete(row)"
-      >
-        删除
-      </el-button>
+        <el-button link :size="size" :aria-label="`更多操作 ${row.title}`">
+          更多
+        </el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item
+              v-if="showPublish(row)"
+              command="publish"
+              :disabled="stateBlocked(row.id, 'activity.publish.record')"
+            >
+              <span class="activity-menu-item">
+                发布
+                <small v-if="stateBlocked(row.id, 'activity.publish.record')">
+                  {{ stateTip(row.id, "activity.publish.record") }}
+                </small>
+              </span>
+            </el-dropdown-item>
+            <el-dropdown-item v-if="showComplete(row)" command="complete">
+              完结
+            </el-dropdown-item>
+            <el-dropdown-item
+              v-if="showCancel(row)"
+              :divided="showPublish(row) || showComplete(row)"
+              command="cancel"
+              :disabled="stateBlocked(row.id, 'activity.cancel.record')"
+            >
+              <span
+                class="activity-menu-item"
+                :class="{
+                  'activity-menu-danger': !stateBlocked(
+                    row.id,
+                    'activity.cancel.record'
+                  )
+                }"
+              >
+                取消这场活动
+                <small v-if="stateBlocked(row.id, 'activity.cancel.record')">
+                  {{ stateTip(row.id, "activity.cancel.record") }}
+                </small>
+              </span>
+            </el-dropdown-item>
+            <el-dropdown-item
+              v-if="canDelete"
+              :divided="
+                !showCancel(row) && (showPublish(row) || showComplete(row))
+              "
+              command="delete"
+            >
+              <span class="activity-menu-danger">删除</span>
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
     </template>
   </SrvfListPage>
 </template>
+
+<style scoped>
+.activity-name {
+  max-width: 100%;
+  height: auto;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.activity-menu-item {
+  display: grid;
+  max-width: min(220px, 72vw);
+  white-space: normal;
+}
+
+.activity-menu-item small {
+  color: var(--el-text-color-secondary);
+}
+
+.activity-menu-danger {
+  color: var(--el-color-danger);
+}
+</style>

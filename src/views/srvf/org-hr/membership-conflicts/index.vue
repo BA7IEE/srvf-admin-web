@@ -12,6 +12,7 @@ const {
   canRead,
   loading,
   total,
+  failed,
   columns,
   dataList,
   typeLabel,
@@ -28,19 +29,34 @@ onMounted(() => {
   <div class="main">
     <template v-if="canRead">
       <el-alert
+        v-if="failed"
+        class="mb-2"
+        title="未能取得部门归属冲突结果"
+        type="error"
+        show-icon
+        :closable="false"
+      >
+        <el-button size="small" @click="onSearch">重试检查</el-button>
+      </el-alert>
+      <el-alert
+        v-else
         class="mb-2"
         :title="
-          loading
-            ? '正在体检…'
+          total === null
+            ? '正在检查队员的部门归属…'
             : total === 0
-              ? '归属数据体检通过：未发现重复主属、指向失效对象或挂在停用组织的归属'
-              : `发现 ${total} 项归属冲突，请逐项排查处理`
+              ? '未发现部门归属冲突'
+              : `发现 ${total} 项部门归属冲突，请逐项排查`
         "
-        :type="loading ? 'info' : total === 0 ? 'success' : 'warning'"
+        :type="total === null ? 'info' : total === 0 ? 'success' : 'warning'"
         show-icon
         :closable="false"
       />
-      <PureTableBar title="归属体检结果" :columns="columns" @refresh="onSearch">
+      <PureTableBar
+        title="部门归属冲突检查"
+        :columns="columns"
+        @refresh="onSearch"
+      >
         <template v-slot="{ size, dynamicColumns }">
           <pure-table
             row-key="type"
@@ -51,6 +67,13 @@ onMounted(() => {
             :loading="loading"
             :size="size"
             :data="dataList"
+            :empty-text="
+              failed
+                ? '结果暂未取得'
+                : total === null
+                  ? '正在检查'
+                  : '未发现冲突'
+            "
             :columns="dynamicColumns"
             :header-cell-style="{
               background: 'var(--el-fill-color-light)',

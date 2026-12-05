@@ -1,5 +1,15 @@
 import { defineStore } from "pinia";
-import { store, storageLocal, responsiveStorageNameSpace } from "../utils";
+import { computed, shallowRef, watch } from "vue";
+import {
+  store,
+  router,
+  storageLocal,
+  responsiveStorageNameSpace
+} from "../utils";
+import { findRouteByPath, isOneOfArray } from "@/router/utils";
+import { getRecentAccountId, hasPerms, recentSessionEpoch } from "@/utils/auth";
+import { usePermissionStoreHook } from "./permission";
+import { useUserStoreHook } from "./user";
 
 /** 全局实体搜索（SrvfGlobalSearch）覆盖的实体类型 */
 export type SrvfRecentEntityType =
@@ -24,39 +34,101 @@ export interface SrvfRecentEntity {
   visitedAt: number;
 }
 
-const STORAGE_KEY = `${responsiveStorageNameSpace()}srvf-recents`;
-/** 上限条数（任务书 §3 P2-2 要求） */
 const MAX_ITEMS = 15;
 
-function loadPersisted(): SrvfRecentEntity[] {
-  return storageLocal().getItem<SrvfRecentEntity[]>(STORAGE_KEY) ?? [];
+const RECENT_NAVIGATION = {
+  member: {
+    menu: "/srvf/members-domain/members",
+    detail: "SrvfMemberCockpit",
+    permission: "member.read.record"
+  },
+  activity: {
+    menu: "/srvf/activities-domain/activities",
+    detail: "SrvfActivityCockpit"
+  },
+  organization: {
+    menu: "/srvf/base-data/organizations",
+    permission: "org.read.node"
+  },
+  content: {
+    menu: "/srvf/content-domain/contents",
+    permission: "content.read.record"
+  }
+} as const;
+
+function accountKey(account: string) {
+  // Never read or migrate the old, unowned key.
+  return `${responsiveStorageNameSpace()}srvf-recents:v2:${encodeURIComponent(account)}`;
 }
 
-type SrvfRecentsState = {
-  items: SrvfRecentEntity[];
-};
+export const useSrvfRecentsStore = defineStore("srvf-recents", () => {
+  const navigation = usePermissionStoreHook();
+  const user = useUserStoreHook();
+  let account: string | undefined;
+  const history = shallowRef<SrvfRecentEntity[]>([]);
 
-export const useSrvfRecentsStore = defineStore("srvf-recents", {
-  state: (): SrvfRecentsState => ({
-    items: loadPersisted()
-  }),
-  actions: {
-    /**
-     * 记一条最近访问：同 (type,id) 去重（挪到最前）、超过上限截断、立即落盘。
-     */
-    record(entity: Omit<SrvfRecentEntity, "visitedAt">) {
-      const deduped = this.items.filter(
-        item => !(item.type === entity.type && item.id === entity.id)
+  watch(
+    recentSessionEpoch,
+    () => {
+      account = getRecentAccountId();
+      history.value = [];
+      if (!account) return;
+      const saved = storageLocal().getItem<SrvfRecentEntity[]>(
+        accountKey(account)
       );
-      deduped.unshift({ ...entity, visitedAt: Date.now() });
-      this.items = deduped.slice(0, MAX_ITEMS);
-      storageLocal().setItem(STORAGE_KEY, this.items);
+      if (Array.isArray(saved)) history.value = saved.slice(0, MAX_ITEMS);
     },
-    clear() {
-      this.items = [];
-      storageLocal().removeItem(STORAGE_KEY);
+    { immediate: true, flush: "sync" }
+  );
+
+  function isAllowed(item: Omit<SrvfRecentEntity, "visitedAt">) {
+    if (!item || !Object.hasOwn(RECENT_NAVIGATION, item.type)) return false;
+    const target = RECENT_NAVIGATION[item.type];
+    if ("permission" in target && !hasPerms(target.permission)) return false;
+    if (!findRouteByPath(target.menu, navigation.wholeMenus)) return false;
+
+    const detail = "detail" in target ? target.detail : undefined;
+    if (
+      item.routeName !== detail ||
+      item.path !== (detail ? `${target.menu}/${item.id}` : target.menu) ||
+      (detail && item.routeParams?.id !== item.id)
+    ) {
+      return false;
     }
+    const route = router.resolve(item.path);
+    return (
+      route.matched.length > 0 &&
+      (!detail || route.name === detail) &&
+      route.matched.every(
+        ({ meta }) =>
+          isOneOfArray(meta.roles, user.roles) &&
+          (!meta.auths?.length || hasPerms(meta.auths))
+      )
+    );
   }
+
+  const items = computed(() => history.value.filter(isAllowed));
+
+  function contains(item: Omit<SrvfRecentEntity, "visitedAt">) {
+    return (
+      !!account &&
+      account === getRecentAccountId() &&
+      items.value.includes(item as SrvfRecentEntity)
+    );
+  }
+
+  function record(entity: Omit<SrvfRecentEntity, "visitedAt">) {
+    if (!account || account !== getRecentAccountId() || !isAllowed(entity))
+      return;
+    const deduped = history.value.filter(
+      item => item && !(item.type === entity.type && item.id === entity.id)
+    );
+    deduped.unshift({ ...entity, visitedAt: Date.now() });
+    history.value = deduped.slice(0, MAX_ITEMS);
+    storageLocal().setItem(accountKey(account), history.value);
+  }
+
+  return { items, contains, record };
 });
 
 export function useSrvfRecentsStoreHook() {

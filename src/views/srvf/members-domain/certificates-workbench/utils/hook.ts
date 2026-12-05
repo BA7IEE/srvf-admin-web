@@ -26,6 +26,13 @@ const SOURCE_LABEL: Record<string, string> = {
   RECRUITMENT: "招新发号"
 };
 
+const CERT_STATUS_FALLBACK = {
+  pending: "待核验",
+  verified: "已核验",
+  expired: "已失效",
+  rejected: "已驳回"
+};
+
 /** 六卡定义（顺序即展示顺序；key 对齐后端 stats 字段名，不前端换算） */
 export const STATS_CARDS: Array<{
   key: keyof CertificateWorkbenchStats;
@@ -214,10 +221,10 @@ export function useCertificateWorkbench() {
   }
 
   /* ------------------------------- 展示映射 ------------------------------- */
-  /** 状态标签文案取后端 `cert_status` 字典（含 expired = 已失效），前端只定颜色 */
-  const certStatusLabels = computed<Record<string, string>>(
-    () => dict.byType["cert_status"] ?? {}
-  );
+  const certStatusLabels = computed<Record<string, string>>(() => ({
+    ...CERT_STATUS_FALLBACK,
+    ...dict.byType.cert_status
+  }));
 
   function categoryLabel(code?: string | null) {
     return dict.label("cert_type", code);
@@ -238,11 +245,12 @@ export function useCertificateWorkbench() {
   }
 
   const columns: TableColumnList = [
-    { label: "队员", minWidth: 150, slot: "member" },
-    { label: "证书标准", minWidth: 200, slot: "standard" },
+    { label: "队员", minWidth: 150, align: "left", slot: "member" },
+    { label: "证书标准", minWidth: 200, align: "left", slot: "standard" },
     {
       label: "类别 / 等级",
       minWidth: 130,
+      align: "left",
       formatter: ({ standard }: CertificateWorkbenchItem) =>
         standard.levelCode
           ? `${categoryLabel(standard.categoryCode)} / ${levelLabel(standard.levelCode)}`
@@ -251,6 +259,7 @@ export function useCertificateWorkbench() {
     { label: "状态", minWidth: 100, slot: "status" },
     {
       label: "来源",
+      align: "left",
       minWidth: 110,
       formatter: ({ sourceCode }: CertificateWorkbenchItem) =>
         sourceLabel(sourceCode)
@@ -258,10 +267,12 @@ export function useCertificateWorkbench() {
     {
       label: "发证机构",
       minWidth: 150,
+      align: "left",
       formatter: ({ issuingOrg }: CertificateWorkbenchItem) => issuingOrg || "—"
     },
     {
       label: "发证日",
+      align: "left",
       prop: "issuedAt",
       minWidth: 110,
       // 后端返完整 ISO 时刻（日期语义存在 UTC 零点），直出会变成一串时间戳
@@ -270,6 +281,7 @@ export function useCertificateWorkbench() {
     },
     {
       label: "到期日",
+      align: "left",
       minWidth: 110,
       formatter: ({ expiredAt }: CertificateWorkbenchItem) =>
         expiredAt ? dayjs(expiredAt).format("YYYY-MM-DD") : "终身有效"

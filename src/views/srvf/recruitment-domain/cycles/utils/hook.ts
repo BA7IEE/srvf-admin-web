@@ -1,6 +1,7 @@
 import { bizErrorMessage } from "@/api/srvf-error";
 import { h, ref } from "vue";
 import { useRouter } from "vue-router";
+import { openRecruitmentCycle, recruitmentSourceAt } from "./navigation";
 import dayjs from "dayjs";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
@@ -41,19 +42,33 @@ export function useRecruitmentCycles() {
     canRead
   });
 
+  const source = recruitmentSourceAt(router);
+  if (source?.kind === "list") {
+    pagination.currentPage = source.page;
+    pagination.pageSize = source.pageSize;
+  }
+
   const columns: TableColumnList = [
-    { label: "年度", prop: "year", minWidth: 90 },
-    { label: "轮次名称", prop: "name", minWidth: 180 },
+    {
+      label: "轮次名称",
+      align: "left",
+      prop: "name",
+      minWidth: 180,
+      slot: "detailEntry"
+    },
+    { label: "年度", align: "left", prop: "year", minWidth: 90 },
     { label: "状态", prop: "statusCode", minWidth: 100, slot: "statusCode" },
     {
       label: "容量",
+      align: "right",
       prop: "capacity",
       minWidth: 90,
       formatter: ({ capacity }) => capacity ?? "不限"
     },
-    { label: "已发号", prop: "issuedCount", minWidth: 90 },
+    { label: "已发号", align: "right", prop: "issuedCount", minWidth: 90 },
     {
       label: "创建时间",
+      align: "left",
       prop: "createdAt",
       minWidth: 165,
       formatter: ({ createdAt }) =>
@@ -163,7 +178,12 @@ export function useRecruitmentCycles() {
       params: { id: row.id },
       meta: { title: `招新 · ${row.name}` }
     });
-    router.push(`/srvf/recruitment-domain/cycles/${row.id}`);
+    openRecruitmentCycle(router, {
+      kind: "list",
+      cycleId: row.id,
+      page: pagination.currentPage ?? 1,
+      pageSize: pagination.pageSize ?? 10
+    });
   }
 
   return {

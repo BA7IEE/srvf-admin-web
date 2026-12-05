@@ -20,6 +20,8 @@ const props = withDefaults(
   defineProps<{
     formInline?: ContentFormModel;
     typeOptions?: Option[];
+    typeOptionsComplete?: boolean;
+    originalType?: string;
     orgOptions?: Option[];
     contentId?: string;
     ensureUploadContentId?: () => Promise<string>;
@@ -36,14 +38,23 @@ const props = withDefaults(
       pinned: false
     }),
     typeOptions: () => [],
+    typeOptionsComplete: false,
+    originalType: "",
     orgOptions: () => [],
     contentId: ""
   }
 );
 const model = ref(props.formInline);
 const formRef = ref();
+const editorRef = ref<InstanceType<typeof MarkdownEditor>>();
 
 const isDept = computed(() => model.value.visibilityCode === "department");
+const showOriginalType = computed(
+  () =>
+    props.typeOptionsComplete &&
+    props.originalType &&
+    !props.typeOptions.some(option => option.value === props.originalType)
+);
 
 const rules = {
   title: [{ required: true, message: "请填写标题", trigger: "blur" }],
@@ -59,7 +70,11 @@ const rules = {
 function getRef() {
   return formRef.value;
 }
-defineExpose({ getRef });
+function flushBody() {
+  editorRef.value?.flushBody();
+}
+
+defineExpose({ getRef, flushBody });
 </script>
 
 <template>
@@ -67,15 +82,25 @@ defineExpose({ getRef });
     <el-form-item label="标题" prop="title">
       <el-input v-model="model.title" maxlength="200" />
     </el-form-item>
-    <el-form-item label="类型" prop="contentTypeCode">
+    <el-form-item label="内容类型" prop="contentTypeCode">
       <el-select
         v-model="model.contentTypeCode"
         filterable
-        allow-create
+        :allow-create="!typeOptionsComplete"
         default-first-option
-        placeholder="content_type 字典(查不到可手填码)"
+        :disabled="typeOptionsComplete && !typeOptions.length"
+        :placeholder="
+          typeOptions.length || typeOptionsComplete
+            ? '选择内容类型'
+            : '输入已有的内容类型编码'
+        "
         class="w-full!"
       >
+        <el-option
+          v-if="showOriginalType"
+          :value="originalType"
+          label="沿用原类型"
+        />
         <el-option
           v-for="o in typeOptions"
           :key="o.value"
@@ -83,6 +108,12 @@ defineExpose({ getRef });
           :value="o.value"
         />
       </el-select>
+      <p v-if="!typeOptionsComplete" class="mt-1 text-xs">
+        未能读取完整的内容类型。如已获得类型编码，可直接输入。
+      </p>
+      <p v-else-if="!typeOptions.length" class="mt-1 text-xs">
+        暂无可用类型，请联系管理员启用后再选择。
+      </p>
     </el-form-item>
     <el-form-item label="可见性" prop="visibilityCode">
       <el-select v-model="model.visibilityCode" class="w-full!">
@@ -120,6 +151,7 @@ defineExpose({ getRef });
     </el-form-item>
     <el-form-item label="正文" prop="body">
       <MarkdownEditor
+        ref="editorRef"
         v-model="model.body"
         :upload-content-id="contentId"
         :ensure-upload-content-id="ensureUploadContentId"

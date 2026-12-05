@@ -20,7 +20,7 @@ export type NotificationVisibility =
  *
  * `wecom`(企业微信)是后端 v0.66.0 新增的**第四条通道**,与 `wechat`(微信小程序)
  * 是两套完全独立的身份体系与订阅前提——**同一个人可能同时收到两条**,文案必须分开写。
- * 该通道出厂默认关闭(后端 `enabled=false && messageEnabled=false`),勾了也不会投递。
+ * 是否尝试投递取决于服务端通道就绪状态，勾选不代表送达。
  */
 export type NotificationChannel = "in-app" | "wechat" | "wecom" | "sms";
 
@@ -171,6 +171,13 @@ export const getWechatTemplates = () =>
   http.request<Envelope<WechatTemplate[]>>(
     "get",
     "/api/admin/v1/notification-wechat-templates"
+  );
+
+/** 仅供有设置读取权限的用户查看企业微信通知开关，不写入设置。 */
+export const getWecomNotificationSwitches = () =>
+  http.request<Envelope<{ enabled: boolean; messageEnabled: boolean } | null>>(
+    "get",
+    "/api/system/v1/wecom-settings"
   );
 
 /** 配置某类型微信模板 `PUT .../notification-wechat-templates/{typeCode}`(rbac: `notification.update.template`;upsert)。 */

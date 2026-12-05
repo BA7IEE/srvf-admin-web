@@ -129,7 +129,7 @@ onMounted(() => {
   <div class="main">
     <SrvfPageIntro
       title="参与月报"
-      description="按月看活动数、参与人次、到场率与服务时长分布。数据与每个活动详情里的「参与核对」同源，都来自已终审的考勤单——两处对不上时以活动详情为准。"
+      description="按月查看活动、参与和服务时长。单场活动的考勤明细可在活动详情的「参与核对」查看。"
     />
 
     <SrvfPermEmpty
@@ -140,10 +140,11 @@ onMounted(() => {
 
     <template v-else>
       <el-card shadow="never" class="mb-3">
-        <el-form :inline="true" class="filter-form">
+        <el-form label-position="top" class="filter-form">
           <el-form-item label="活动日期">
             <el-date-picker
               v-model="dateRange"
+              class="filter-control"
               type="daterange"
               value-format="YYYY-MM-DD"
               start-placeholder="开始"
@@ -151,24 +152,24 @@ onMounted(() => {
               :clearable="false"
             />
           </el-form-item>
-          <el-form-item label="组织">
-            <SrvfRemoteSelect
-              v-model="organizationId"
-              :options="orgSelectOptions"
-              placeholder="全部组织"
-              class="w-52!"
-            />
-          </el-form-item>
-          <el-form-item>
-            <el-checkbox
-              v-model="includeDescendants"
-              :disabled="!organizationId"
-            >
-              含下级组织
-            </el-checkbox>
+          <el-form-item label="组织" for="report-organization">
+            <div class="organization-fields">
+              <SrvfRemoteSelect
+                id="report-organization"
+                v-model="organizationId"
+                :options="orgSelectOptions"
+                placeholder="全部组织"
+              />
+              <el-checkbox
+                v-model="includeDescendants"
+                :disabled="!organizationId"
+              >
+                含下级组织
+              </el-checkbox>
+            </div>
           </el-form-item>
           <el-form-item label="活动类型">
-            <el-select v-model="activityTypeCode" class="w-40!">
+            <el-select v-model="activityTypeCode" class="filter-control">
               <el-option
                 v-for="o in activityTypeOptions"
                 :key="o.value"
@@ -177,7 +178,7 @@ onMounted(() => {
               />
             </el-select>
           </el-form-item>
-          <el-form-item>
+          <el-form-item class="filter-actions">
             <el-button type="primary" :loading="loading" @click="onSearch">
               查询
             </el-button>
@@ -250,9 +251,7 @@ onMounted(() => {
           </template>
         </el-table>
         <div class="table-note">
-          到场率与缺席率<b>只统计已完结的活动</b>——没完结的活动考勤还没终审，
-          算进去只会把比率拉低。参与人次是逐活动的到场人数相加，
-          同一个人参加两个活动算两次。
+          到场率与缺席率只统计已完结的活动。同一个人参加两场活动，计两人次。
         </div>
       </el-card>
     </template>
@@ -265,7 +264,46 @@ onMounted(() => {
 }
 
 .filter-form {
-  margin-bottom: -18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.15fr) minmax(0, 1fr) auto;
+  gap: 12px 16px;
+  align-items: start;
+}
+
+.filter-form :deep(.el-form-item) {
+  min-width: 0;
+  margin: 0;
+}
+
+.filter-form .filter-control,
+.organization-fields {
+  width: 100%;
+  min-width: 0;
+}
+
+.organization-fields {
+  display: grid;
+  gap: 4px;
+}
+
+.filter-form .filter-actions {
+  margin-top: 30px;
+}
+
+@media (width <= 1050px) {
+  .filter-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (width <= 600px) {
+  .filter-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .filter-form .filter-actions {
+    margin-top: 0;
+  }
 }
 
 .table-note {

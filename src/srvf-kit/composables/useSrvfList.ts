@@ -1,4 +1,4 @@
-import { ref, reactive } from "vue";
+import { getCurrentScope, onScopeDispose, ref, reactive } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { message } from "@/utils/message";
 import { bizErrorMessage } from "@/api/srvf-error";
@@ -32,6 +32,10 @@ export interface UseSrvfListOptions<T, P extends SrvfListFetchParams> {
    * 只真正加载一次）。取代各页 onSearch 里手写的「await ensureXOptions()」。
    */
   beforeFetch?: () => Promise<void>;
+  /** 请求新结果时撤下旧行，避免在新筛选或页码下操作旧结果。 */
+  clearRowsOnLoad?: boolean;
+  /** 当前页已接纳；非阻塞补充读取在应用结果前应检查 isCurrent。 */
+  onLoaded?: (items: T[], isCurrent: () => boolean) => void;
 }
 
 /**
@@ -45,34 +49,77 @@ export function useSrvfList<
 >(options: UseSrvfListOptions<T, P>) {
   const dataList = ref<T[]>([]);
   const loading = ref(false);
+  const loadFailed = ref(false);
   const pagination = reactive<PaginationProps>({
     total: 0,
     pageSize: 10,
     currentPage: 1,
     background: true
   });
+  let latestRequest = 0;
+  let failedParams: P | undefined;
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      latestRequest += 1;
+    });
+  }
 
-  async function onSearch() {
+  async function loadPage(params?: P) {
     if (options.canRead === false) return;
+    const request = ++latestRequest;
+    const isCurrent = () => request === latestRequest;
     loading.value = true;
+    if (options.clearRowsOnLoad) {
+      dataList.value = [];
+      loadFailed.value = false;
+      failedParams = undefined;
+    }
+    let loaded = false;
     try {
       if (options.beforeFetch) await options.beforeFetch();
-      const { code, data } = await options.fetch({
+      if (!isCurrent()) return;
+      params ??= {
         page: pagination.currentPage,
         pageSize: pagination.pageSize,
         ...options.buildParams()
-      } as P);
+      } as P;
+      const { code, data } = await options.fetch(params);
+      if (!isCurrent()) return;
       if (code === 0) {
         dataList.value = data.items;
         pagination.total = data.total;
         pagination.pageSize = data.pageSize;
         pagination.currentPage = data.page;
+        loaded = true;
+        options.onLoaded?.(data.items, isCurrent);
+      } else if (options.clearRowsOnLoad) {
+        message(options.errorMessage, { type: "error" });
       }
     } catch (error: any) {
-      message(bizErrorMessage(error, options.errorMessage), { type: "error" });
+      if (isCurrent()) {
+        message(bizErrorMessage(error, options.errorMessage), {
+          type: "error"
+        });
+      }
     } finally {
-      loading.value = false;
+      if (isCurrent()) {
+        // Resetting total on failure would clamp the requested page and emit
+        // a navigation to page 1. Only a successful result updates the total.
+        if (options.clearRowsOnLoad && !loaded) {
+          failedParams = params;
+          loadFailed.value = true;
+        }
+        loading.value = false;
+      }
     }
+  }
+
+  function onSearch() {
+    return loadPage();
+  }
+
+  function retryFailedLoad() {
+    if (loadFailed.value) return loadPage(failedParams);
   }
 
   /** 筛选条件变化：回到第一页重查（列表页搜索框/下拉的 @change、@keyup.enter 统一接这个） */
@@ -94,8 +141,10 @@ export function useSrvfList<
   return {
     dataList,
     loading,
+    loadFailed,
     pagination,
     onSearch,
+    retryFailedLoad,
     onFilterChange,
     handleSizeChange,
     handleCurrentChange

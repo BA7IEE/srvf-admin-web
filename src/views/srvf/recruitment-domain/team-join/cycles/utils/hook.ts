@@ -42,11 +42,18 @@ export function useTeamJoinCycles() {
   });
 
   const columns: TableColumnList = [
-    { label: "年度", prop: "year", minWidth: 90 },
-    { label: "轮次名称", prop: "name", minWidth: 200 },
+    {
+      label: "轮次名称",
+      align: "left",
+      prop: "name",
+      minWidth: 200,
+      slot: "detailEntry"
+    },
+    { label: "年度", align: "left", prop: "year", minWidth: 90 },
     { label: "状态", prop: "statusCode", minWidth: 100, slot: "statusCode" },
     {
       label: "创建时间",
+      align: "left",
       prop: "createdAt",
       minWidth: 165,
       formatter: ({ createdAt }) =>

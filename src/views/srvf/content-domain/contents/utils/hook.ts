@@ -62,10 +62,17 @@ export function useContents() {
     canRead
   });
 
-  /** content_type 字典下拉 + 可见部门下拉(懒加载;空 → 退化) */
-  const typeOptions = ref<Option[]>([]);
+  function clearFilters() {
+    statusFilter.value = "";
+    keyword.value = "";
+    onFilterChange();
+  }
+
+  function canEdit(row: ContentListItem) {
+    return canUpdate && row.statusCode !== "archived";
+  }
+
   const orgOptions = ref<Option[]>([]);
-  let typeResolved = false;
   let orgResolved = false;
 
   const statusOptions = [
@@ -77,9 +84,16 @@ export function useContents() {
   ];
 
   const columns: TableColumnList = [
-    { label: "标题", prop: "title", minWidth: 200 },
+    {
+      label: "标题",
+      prop: "title",
+      minWidth: 200,
+      align: "left",
+      slot: "title"
+    },
     {
       label: "类型",
+      align: "left",
       prop: "contentTypeCode",
       minWidth: 110,
       formatter: ({ contentTypeCode }) =>
@@ -88,6 +102,7 @@ export function useContents() {
     { label: "状态", prop: "statusCode", minWidth: 100, slot: "statusCode" },
     {
       label: "可见性",
+      align: "left",
       prop: "visibilityCode",
       minWidth: 120,
       formatter: ({ visibilityCode }) =>
@@ -99,15 +114,16 @@ export function useContents() {
       minWidth: 80,
       formatter: ({ pinned }) => (pinned ? "是" : "否")
     },
-    { label: "浏览", prop: "viewCount", minWidth: 80 },
+    { label: "浏览", prop: "viewCount", minWidth: 80, align: "right" },
     {
       label: "更新时间",
       prop: "updatedAt",
       minWidth: 165,
+      align: "left",
       formatter: ({ updatedAt }) =>
         updatedAt ? dayjs(updatedAt).format("YYYY-MM-DD HH:mm") : "—"
     },
-    { label: "操作", fixed: "right" as const, width: 320, slot: "operation" }
+    { label: "操作", fixed: "right" as const, width: 126, slot: "operation" }
   ];
 
   function statusMeta(code: string) {
@@ -117,30 +133,36 @@ export function useContents() {
     };
   }
 
-  async function ensureTypeOptions() {
-    if (typeResolved) return;
-    typeResolved = true;
+  async function loadTypeOptions(): Promise<{
+    options: Option[];
+    complete: boolean;
+  }> {
+    const unavailable = { options: [], complete: false };
     try {
       const { code, data } = await getDictTypes({
         status: "ACTIVE",
         pageSize: 100
       });
-      if (code !== 0) return;
-      const t = data.items.find(x => x.code === "content_type");
-      if (!t) return;
+      if (code !== 0) return unavailable;
+      const contentType = data.items.find(item => item.code === "content_type");
+      if (!contentType) {
+        return { options: [], complete: data.items.length >= data.total };
+      }
       const res = await getDictItems({
-        typeId: t.id,
+        typeId: contentType.id,
         status: "ACTIVE",
         pageSize: 100
       });
-      if (res.code === 0) {
-        typeOptions.value = res.data.items.map(i => ({
-          label: i.label,
-          value: i.code
-        }));
-      }
+      if (res.code !== 0) return unavailable;
+      return {
+        options: res.data.items.map(item => ({
+          label: item.label,
+          value: item.code
+        })),
+        complete: res.data.items.length >= res.data.total
+      };
     } catch {
-      // 无 dict 读权限 / 不可达 → 保持空 → 表单退化为手填码
+      return unavailable;
     }
   }
 
@@ -165,7 +187,10 @@ export function useContents() {
 
   /** 新建 / 编辑（编辑先取详情拿 body + 可见部门；archived 冻结由后端拒绝 → 弹 message） */
   async function openDialog(title: "新建" | "编辑", row?: ContentListItem) {
-    await Promise.all([ensureTypeOptions(), ensureOrgOptions()]);
+    const [typeCatalog] = await Promise.all([
+      loadTypeOptions(),
+      ensureOrgOptions()
+    ]);
     const isEdit = title === "编辑";
     let initial: ContentFormModel = {
       title: "",
@@ -201,6 +226,7 @@ export function useContents() {
       }
     }
     let persistedId = isEdit && row ? row.id : "";
+    let savedType = initial.contentTypeCode;
     let ensureInFlight: Promise<string> | null = null;
 
     function buildPayload(curData: ContentFormModel, bodyOverride?: string) {
@@ -245,11 +271,13 @@ export function useContents() {
           throw new Error("请先选择可见部门，系统会自动保存草稿并插入图片");
         }
         try {
-          const { code, data } = await createContent(buildPayload(curData));
+          const payload = buildPayload(curData);
+          const { code, data } = await createContent(payload);
           if (code !== 0 || !data?.id) {
             throw new Error("自动保存草稿失败");
           }
           persistedId = data.id;
+          savedType = payload.contentTypeCode;
           dialogOptions.props = {
             ...dialogOptions.props,
             contentId: persistedId
@@ -275,10 +303,13 @@ export function useContents() {
       fullscreen: deviceDetection(),
       fullscreenIcon: true,
       closeOnClickModal: false,
+      confirmButtonText: isEdit ? "保存修改" : "保存草稿",
       sureBtnLoading: true,
       props: {
         formInline: initial,
-        typeOptions: typeOptions.value,
+        typeOptions: typeCatalog.options,
+        typeOptionsComplete: typeCatalog.complete,
+        originalType: initial.contentTypeCode,
         orgOptions: orgOptions.value,
         contentId: persistedId,
         ensureUploadContentId: ensureDraft
@@ -286,6 +317,8 @@ export function useContents() {
       contentRenderer: () => h(ContentForm, { ref: formRef }),
       beforeSure: (done, { options, closeLoading }) => {
         const curData = options.props.formInline as ContentFormModel;
+        // Paste and toolbar actions can update Vditor before its input callback.
+        formRef.value.flushBody();
         formRef.value.getRef().validate(async (valid: boolean) => {
           if (!valid) {
             closeLoading();
@@ -294,7 +327,11 @@ export function useContents() {
           const payload = buildPayload(curData, curData.body);
           try {
             if (persistedId) {
-              await updateContent(persistedId, payload);
+              const { contentTypeCode, ...otherChanges } = payload;
+              await updateContent(
+                persistedId,
+                contentTypeCode === savedType ? otherChanges : payload
+              );
               message(isEdit ? "修改成功" : "新建草稿成功", {
                 type: "success"
               });
@@ -322,16 +359,20 @@ export function useContents() {
     action: "publish" | "unpublish" | "archive"
   ) {
     const meta = {
-      publish: { label: "发布", fn: publishContent, tip: "草稿将发布上线。" },
+      publish: {
+        label: "发布",
+        fn: publishContent,
+        tip: "发布后，内容将对所选受众可见。"
+      },
       unpublish: {
         label: "撤回",
         fn: unpublishContent,
-        tip: "已发布内容将撤回为草稿。"
+        tip: "内容将停止展示，并回到草稿。"
       },
       archive: {
         label: "归档",
         fn: archiveContent,
-        tip: "归档后为终态，不可逆。"
+        tip: "归档后无法重新发布。"
       }
     }[action];
     ElMessageBox.confirm(
@@ -391,6 +432,7 @@ export function useContents() {
     canRead,
     canCreate,
     canUpdate,
+    canEdit,
     canDelete,
     canPublish,
     loading,
@@ -403,6 +445,7 @@ export function useContents() {
     statusMeta,
     onSearch,
     onFilterChange,
+    clearFilters,
     openDialog,
     runStateAction,
     handleDelete,

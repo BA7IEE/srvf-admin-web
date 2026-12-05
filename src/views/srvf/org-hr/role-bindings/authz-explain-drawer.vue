@@ -42,7 +42,7 @@ const form = reactive<{
   resourceId: string;
 }>({
   userId: "",
-  action: "attendance.final-approve.sheet",
+  action: "activity.publish.record",
   resourceType: "",
   resourceId: ""
 });
@@ -54,7 +54,7 @@ const rules: FormRules = {
   action: [
     {
       required: true,
-      message: "请输入权限标识（如 attendance.final-approve.sheet）",
+      message: "请输入权限标识（如 activity.publish.record）",
       trigger: "blur"
     }
   ]
@@ -75,14 +75,7 @@ const actionOptions = [
   "activity-registration.approve.record",
   "activity-registration.reject.record",
   "activity-registration.cancel.record",
-  "attendance.read.sheet",
-  "attendance.create.sheet",
-  "attendance.update.sheet",
-  "attendance.delete.sheet",
-  "attendance.approve.sheet",
-  "attendance.reject.sheet",
-  "attendance.final-approve.sheet",
-  "attendance.final-reject.sheet"
+  "attendance.read.sheet"
 ];
 
 const decisionTagType = computed(() =>
@@ -131,7 +124,7 @@ async function loadUserOptions() {
 
 function resetForm() {
   applyInitial();
-  form.action = "attendance.final-approve.sheet";
+  form.action = "activity.publish.record";
   form.resourceType = "";
   form.resourceId = "";
   nextTick(() => formRef.value?.clearValidate());
@@ -312,7 +305,7 @@ onMounted(async () => {
         v-model="batchRawText"
         type="textarea"
         :rows="8"
-        placeholder="示例：&#10;cmxxx001 attendance.final-approve.sheet&#10;cmxxx002 activity.publish.record activity cmyyy001"
+        placeholder="示例：&#10;cmxxx001 activity.publish.record&#10;cmxxx002 activity.update.record activity cmyyy001"
       />
       <div class="mt-2">
         <el-button type="primary" :loading="batchLoading" @click="submitBatch">
@@ -404,7 +397,7 @@ onMounted(async () => {
           allow-create
           default-first-option
           clearable
-          placeholder="如 attendance.final-approve.sheet"
+          placeholder="如 activity.publish.record"
           class="w-full"
         >
           <el-option
