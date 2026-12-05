@@ -267,6 +267,9 @@ export const exportRegistrations = (
 
 /* ----------------------------- 报名审核错误码 → 人话 ----------------------------- */
 
+const allocationApprovalHint =
+  "后台不能直接通过（21038）。已有场次报名的，请办理资格排序或抽签分配，无需重新报名；旧报名缺少场次信息的，请走 App 报名主链。";
+
 /**
  * 报名审核失败的专用文案。码源 = 后端 `biz-code.constant.ts` + handoff §2.1：
  * - 21030 `ACTIVITY_REGISTRATION_STATUS_INVALID`：报名状态不允许——v0.44 起并发审批
@@ -284,7 +287,8 @@ export const exportRegistrations = (
  */
 export function registrationReviewErrorMessage(
   error: unknown,
-  fallback: string
+  fallback: string,
+  approve = false
 ): string {
   const data = (
     error as { response?: { data?: { code?: unknown; message?: string } } }
@@ -297,6 +301,7 @@ export function registrationReviewErrorMessage(
   if (code === 21035) return "这个活动按岗位报名，必须先选岗位（21035）";
   if (code === 17030)
     return "该队员已停用（17030）：停用的队员不能报名，也不能通过审核";
+  if (code === 21038 && approve) return allocationApprovalHint;
   if (code === 21038)
     return "这个活动只能由队员自己在 App 里报名（21038）：它启用了新版报名主链（有场次 / 报名表 / 岗位资格规则），后台没有代报名和代审批的通路，请引导队员自行提交";
   if (code === 21040)
@@ -312,7 +317,10 @@ export function registrationReviewErrorMessage(
  * 批量审批里单条失败的 BizCode → 人话（结果对话框逐行用）。
  * 与单条审批共用一套码义，这里只是换成不带「列表已刷新」这类整页话术的短句。
  */
-export function bulkFailureText(failure: BulkReviewFailure): string {
+export function bulkFailureText(
+  failure: BulkReviewFailure,
+  approve = false
+): string {
   switch (failure.code) {
     case 21001:
       return "这条报名不存在（可能刚被删除）";
@@ -327,6 +335,7 @@ export function bulkFailureText(failure: BulkReviewFailure): string {
     case 20126:
       return "活动还是草稿，需先发布";
     case 21038:
+      if (approve) return allocationApprovalHint;
       return "该活动只能由队员在 App 自行报名，后台无代批通路";
     case 21040:
       return "不满足活动资格条件（重试无用）";
