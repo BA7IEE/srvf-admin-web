@@ -34,12 +34,16 @@ test("new-content image upload auto-saves a draft instead of only blocking", () 
 
   assert.match(hook, /async function ensureDraft\(\): Promise<string>/);
   assert.match(hook, /ensureUploadContentId: ensureDraft/);
-  assert.match(hook, /await createContent\(buildPayload\(curData\)\)/);
+  assert.match(hook, /if \(ensureInFlight\) return ensureInFlight/);
+  assert.match(
+    hook,
+    /const (\w+) = buildPayload\(curData\);\s*const \{ code, data \} = await createContent\(\1\);/
+  );
   assert.match(hook, /persistedId = data\.id/);
   assert.match(hook, /contentId: persistedId/);
   assert.match(
     hook,
-    /if \(persistedId\) \{\s*await updateContent\(persistedId/
+    /if \(persistedId\) \{\s*const \{ contentTypeCode, \.\.\.otherChanges \} = payload;\s*await updateContent\(\s*persistedId,/
   );
   assert.match(hook, /请先填写标题和内容类型，系统会自动保存草稿并插入图片/);
   assert.doesNotMatch(hook, /contentId: isEdit && row \? row\.id : ""/);
