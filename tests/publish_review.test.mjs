@@ -36,6 +36,21 @@ test('initial V7 full frozen facts can be reviewed without claiming simple prove
   assert(!state.canDecide(record(), record().submittedByUserId, permissions, 'approve'));
   assert(!state.canDecide(record(), record().submittedByUserId, permissions, 'return'));
 });
+test('reviews the frozen classification on both sides, rejects unknown or malformed assignments', () => {
+  const row = { dimensionCode: 'format', optionCode: 'event_support' };
+  const r = record();
+  for (const side of [r.snapshot, r.snapshot.base]) side.plannedSemanticAssignments = [row];
+  const p = state.projectReview(r);
+  assert.deepEqual(p.issues, []);
+  assert(JSON.stringify(p.sections).includes('赛事保障'));
+  for (const bad of [[{ ...row, hidden: true }], [{ ...row, optionCode: 'future' }], [{ ...row, dimensionCode: 'action' }], [row, row], [null], {}]) {
+    for (const side of ['target','base']) {
+      const invalid = structuredClone(r);
+      (side === 'base' ? invalid.snapshot.base : invalid.snapshot).plannedSemanticAssignments = bad;
+      assert(!state.canDecide(invalid, 'reviewer-a', permissions, 'approve'));
+    }
+  }
+});
 test('V8 and V9 are not mistaken for a professional/simple provenance flag', () => {
   for (const version of [8,9]) {
     const r=record();r.snapshot.schemaVersion=version;r.snapshot.timePolicySelectionExplicit=false;
