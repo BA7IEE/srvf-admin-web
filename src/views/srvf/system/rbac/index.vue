@@ -109,7 +109,7 @@ onMounted(() => {
           <p>{{ row.description }}</p>
         </details>
       </template>
-      <span v-else>{{ row.description?.trim() || "暂无说明" }}</span>
+      <span v-else>{{ row.description?.trim() || "该角色未填写说明" }}</span>
     </template>
     <template #operation="{ row, size }">
       <el-button

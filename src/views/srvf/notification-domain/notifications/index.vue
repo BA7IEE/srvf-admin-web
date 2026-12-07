@@ -109,6 +109,7 @@ onMounted(() => {
           <el-select
             v-model="typeFilter"
             placeholder="全部类型"
+            aria-label="全部类型"
             :value-on-clear="''"
             clearable
           >
@@ -211,6 +212,11 @@ onMounted(() => {
 
 .notification-publish {
   color: var(--srvf-navy);
+}
+
+/* 深色底上盾蓝只有 2.03:1，换成浅蓝（与设置中心一致） */
+.dark .notification-publish {
+  color: var(--srvf-navy-tint);
 }
 
 .list-destructive {

@@ -64,7 +64,7 @@ export function useContributionRules() {
         dict.label("attendance_role", attendanceRoleCode)
     },
     {
-      label: "时长门槛(小时)",
+      label: "时长门槛（小时）",
       align: "right",
       prop: "durationThreshold",
       minWidth: 110,
@@ -96,7 +96,7 @@ export function useContributionRules() {
     const isEdit = title === "编辑";
     addDialog({
       title: `${title}贡献值规则`,
-      width: "42%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

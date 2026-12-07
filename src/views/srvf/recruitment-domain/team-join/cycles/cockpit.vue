@@ -86,7 +86,7 @@ function openEditDialog() {
   const c = cycle.value;
   addDialog({
     title: "编辑入队轮",
-    width: "40%",
+    width: "600px",
     draggable: true,
     fullscreen: deviceDetection(),
     fullscreenIcon: true,
@@ -180,9 +180,9 @@ onMounted(() => {
       @back="router.push('/srvf/recruitment-domain/team-join')"
     >
       <template #title>
-        <span class="cockpit-header__name">
+        <h1 class="cockpit-header__name">
           {{ cycle.year }} · {{ cycle.name }}
-        </span>
+        </h1>
         <el-tag :type="cycle.statusCode === 'open' ? 'success' : 'info'">
           {{ cycleStatusText(cycle.statusCode) }}
         </el-tag>
@@ -232,6 +232,7 @@ onMounted(() => {
                 <pure-table
                   row-key="id"
                   adaptive
+                  class="srvf-adaptive-table"
                   :adaptiveConfig="{ offsetBottom: 108 }"
                   align-whole="center"
                   table-layout="auto"

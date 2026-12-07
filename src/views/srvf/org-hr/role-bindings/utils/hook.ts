@@ -151,7 +151,7 @@ export function useRoleBindings() {
       return typeLabel + "：活动名称不可用";
     }
     const title = visibleTitle || "活动未命名";
-    return typeLabel + "：" + title + " · " + row.scopeActivityId;
+    return typeLabel + "：" + title;
   }
 
   function bindingIdentity(row: RoleBindingItem) {
@@ -424,7 +424,7 @@ export function useRoleBindings() {
     };
     addDialog({
       title: "新建角色绑定",
-      width: "56%",
+      width: "800px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

@@ -111,7 +111,7 @@ export function useAnnouncementImport() {
         result.value = data;
         const { ok, alreadyExists, blocked, needsManual } = data.summary;
         message(
-          `执行完成：成功 ${ok} · 已存在(跳过) ${alreadyExists} · 受阻 ${blocked} · 待人工 ${needsManual}`,
+          `执行完成：成功 ${ok} · 已存在（跳过） ${alreadyExists} · 受阻 ${blocked} · 待人工 ${needsManual}`,
           { type: blocked || needsManual ? "warning" : "success" }
         );
       }

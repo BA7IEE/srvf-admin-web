@@ -297,9 +297,9 @@ onMounted(() => {
 <template>
   <div class="main">
     <div class="summary-header task-queue">
-      <h2 ref="taskQueue" class="summary-title" tabindex="-1">
+      <h1 ref="taskQueue" class="summary-title" tabindex="-1">
         工作台待办列表
-      </h2>
+      </h1>
       <div class="summary-header-actions">
         <el-button link @click="openHelp">使用手册</el-button>
         <el-button
@@ -334,7 +334,6 @@ onMounted(() => {
     <PureTableBar
       v-else-if="activeQueue?.kind === 'registrations'"
       :key="narrowApprovalQueue ? 'registration-compact' : 'registration-wide'"
-      title="报名审批"
       :columns="narrowApprovalQueue ? regCompactColumns : regColumns"
       @refresh="regOnSearch"
     >
@@ -343,6 +342,7 @@ onMounted(() => {
           v-model="regKeyword"
           class="w-48! mr-2!"
           placeholder="关键词搜索（回车）"
+          aria-label="关键词搜索（回车）"
           clearable
           @keyup.enter="regOnFilterChange"
           @clear="regOnFilterChange"
@@ -351,6 +351,7 @@ onMounted(() => {
           v-model="regStatusFilter"
           class="w-40!"
           placeholder="按状态筛选"
+          aria-label="按状态筛选"
           @change="regOnFilterChange"
         >
           <el-option
@@ -501,7 +502,12 @@ onMounted(() => {
         </div>
       </template>
 
-      <el-skeleton v-if="summaryLoading && !summary" animated :rows="2" />
+      <el-skeleton
+        v-if="summaryLoading && !summary"
+        class="summary-skeleton"
+        animated
+        :rows="2"
+      />
       <el-alert
         v-else-if="summaryError"
         :title="summaryError"
@@ -701,6 +707,11 @@ onMounted(() => {
   gap: 12px;
 }
 
+/* 骨架屏和卡片一样高，数据回来时下面的内容不会被顶下去（.summary-item 的高度：内边距 32 + 标题 20 + 数字 36 + 说明 26） */
+.summary-skeleton {
+  min-height: 114px;
+}
+
 .summary-item {
   /* --card-accent 由模板按语义注入（告警红/待命琥珀/进行绿/信息盾蓝）；
      缺省兜底盾蓝，保证无 token 环境也不塌成透明。 */
@@ -728,7 +739,7 @@ onMounted(() => {
 }
 
 .summary-item-clickable:focus-visible,
-.task-queue h2:focus-visible {
+.task-queue h1:focus-visible {
   outline: 2px solid var(--el-color-primary);
   outline-offset: 2px;
 }
@@ -738,7 +749,7 @@ onMounted(() => {
   margin-bottom: 8px;
 }
 
-.task-queue h2 {
+.task-queue h1 {
   scroll-margin-top: 96px;
 }
 
@@ -814,10 +825,15 @@ onMounted(() => {
   color: var(--card-accent);
 }
 
+/* 深色底上盾蓝 / 品牌红只有 1.85 / 2.7:1，统一提亮；不支持 color-mix 的浏览器保持上面的颜色 */
+.dark .summary-item-value {
+  color: color-mix(in srgb, var(--card-accent), #fff 55%);
+}
+
 .summary-item-desc {
   margin-top: 8px;
   font-size: 12px;
-  color: var(--el-text-color-placeholder);
+  color: var(--el-text-color-secondary);
 }
 
 .dashboard-row {

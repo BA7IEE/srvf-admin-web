@@ -271,7 +271,7 @@ export function useMemberProfile(externalMemberId: string) {
     const isEdit = title === "编辑";
     addDialog({
       title: `${title}队员档案`,
-      width: "60%",
+      width: "800px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

@@ -132,7 +132,7 @@ onMounted(() => {
     <el-dialog
       v-model="uploadVisible"
       title="上传附件"
-      width="480px"
+      width="600px"
       destroy-on-close
     >
       <el-form label-width="96px">
@@ -175,10 +175,10 @@ onMounted(() => {
     <el-dialog
       v-model="editVisible"
       title="编辑附件元数据"
-      width="480px"
+      width="600px"
       destroy-on-close
     >
-      <el-form label-width="88px">
+      <el-form label-width="96px">
         <el-form-item label="备注">
           <el-input
             v-model="editForm.description"

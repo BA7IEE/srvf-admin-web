@@ -22,7 +22,7 @@ const formRef = ref();
 const rules = {
   typeConfigId: [{ required: true, message: "请选择类型", trigger: "change" }],
   mime: [
-    { required: true, message: "请填写 MIME(如 image/png)", trigger: "blur" }
+    { required: true, message: "请填写 MIME（如 image/png）", trigger: "blur" }
   ]
 };
 
@@ -33,7 +33,7 @@ defineExpose({ getRef });
 </script>
 
 <template>
-  <el-form ref="formRef" :model="model" :rules="rules" label-width="90px">
+  <el-form ref="formRef" :model="model" :rules="rules" label-width="96px">
     <el-form-item label="类型" prop="typeConfigId">
       <el-select
         v-model="model.typeConfigId"

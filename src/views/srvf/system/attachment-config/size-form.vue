@@ -28,7 +28,7 @@ const formRef = ref();
 const rules = {
   typeConfigId: [{ required: true, message: "请选择类型", trigger: "change" }],
   maxSizeBytes: [
-    { required: true, message: "请填写大小上限(字节)", trigger: "blur" }
+    { required: true, message: "请填写大小上限（字节）", trigger: "blur" }
   ]
 };
 
@@ -39,7 +39,7 @@ defineExpose({ getRef });
 </script>
 
 <template>
-  <el-form ref="formRef" :model="model" :rules="rules" label-width="100px">
+  <el-form ref="formRef" :model="model" :rules="rules" label-width="96px">
     <el-form-item label="类型" prop="typeConfigId">
       <el-select
         v-model="model.typeConfigId"

@@ -229,7 +229,7 @@ async function openAddMemberDialog() {
   }
   addDialog({
     title: `添加成员 — ${props.orgName}`,
-    width: "40%",
+    width: "600px",
     draggable: true,
     fullscreen: deviceDetection(),
     closeOnClickModal: false,

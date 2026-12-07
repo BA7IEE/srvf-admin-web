@@ -171,7 +171,7 @@ export function useMemberMemberships(externalMemberId: string) {
     await ensureOrgOptions();
     addDialog({
       title: `${title}组织归属`,
-      width: "46%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       closeOnClickModal: false,
@@ -258,7 +258,7 @@ export function useMemberMemberships(externalMemberId: string) {
     await ensureOrgOptions();
     addDialog({
       title: "迁移组织归属",
-      width: "42%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       closeOnClickModal: false,

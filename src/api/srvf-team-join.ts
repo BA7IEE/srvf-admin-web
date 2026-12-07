@@ -196,7 +196,7 @@ export const TJ_CYCLE_STATUS_LABEL: Record<string, string> = {
 export const TJ_APP_STATUS_LABEL: Record<string, string> = {
   joining: "考核中",
   pending_evaluation: "待综合评定",
-  approved: "综合评定通过(待入队)",
+  approved: "综合评定通过（待入队）",
   joined: "已入队",
   rejected: "已拒"
 };
@@ -232,7 +232,7 @@ export const GATE_CODES = [...GENERAL_GATE_CODES, ...SPECIALTY_GATE_CODES];
 export const GATE_LABEL: Record<string, string> = {
   fitness: "基础体能",
   "first-aid-training": "初级救援培训",
-  military: "军训(2天2夜)",
+  military: "军训（2天2夜）",
   psych: "心理测试",
   interview: "部门面试",
   "dept-assessment": "部门考核",

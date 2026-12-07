@@ -641,7 +641,7 @@ onBeforeUnmount(() => {
     <el-dialog
       :model-value="!!dialog"
       :title="dialog === 'approve' ? approveTitle : '退回修改'"
-      width="min(560px, 94vw)"
+      width="600px"
       :close-on-click-modal="false"
       :close-on-press-escape="!busy"
       :show-close="!busy"

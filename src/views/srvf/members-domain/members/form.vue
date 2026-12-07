@@ -87,7 +87,7 @@ defineExpose({ getRef });
     ref="ruleFormRef"
     :model="newFormInline"
     :rules="rules"
-    label-width="92px"
+    label-width="96px"
   >
     <el-row :gutter="30">
       <re-col>

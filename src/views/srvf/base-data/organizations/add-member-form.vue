@@ -54,7 +54,7 @@ defineExpose({ getRef });
     ref="ruleFormRef"
     :model="newFormInline"
     :rules="rules"
-    label-width="88px"
+    label-width="96px"
   >
     <re-col>
       <el-form-item label="队员" prop="memberId">

@@ -102,7 +102,7 @@ export function useDictTypes() {
     const isEdit = title === "编辑";
     addDialog({
       title: `${title}字典类型`,
-      width: "36%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,
@@ -248,7 +248,7 @@ export function useDictTypes() {
     const typeId = selectedType.value.id;
     addDialog({
       title: `${title}字典条目`,
-      width: "40%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

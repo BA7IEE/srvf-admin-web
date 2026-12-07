@@ -134,7 +134,7 @@ defineExpose({ getRef });
     ref="ruleFormRef"
     :model="newFormInline"
     :rules="rules"
-    label-width="110px"
+    label-width="96px"
   >
     <el-alert
       v-if="!newFormInline.isEdit"

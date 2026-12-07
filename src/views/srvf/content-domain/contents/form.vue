@@ -78,7 +78,7 @@ defineExpose({ getRef, flushBody });
 </script>
 
 <template>
-  <el-form ref="formRef" :model="model" :rules="rules" label-width="80px">
+  <el-form ref="formRef" :model="model" :rules="rules" label-width="96px">
     <el-form-item label="标题" prop="title">
       <el-input v-model="model.title" maxlength="200" />
     </el-form-item>

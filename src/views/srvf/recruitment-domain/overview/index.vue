@@ -227,6 +227,7 @@ onMounted(() => {
 
 <template>
   <div class="main">
+    <h1 class="srvf-page-title mb-2!">招新总览</h1>
     <SrvfPageIntro
       class="mb-2"
       title="两道门总览：第一道门「招新」把报名者变成持编号的志愿者，第二道门「入队」把志愿者变成正式队员。选择轮次查看各阶段人数，点「查看招新轮次」或「查看入队轮次」进入对应详情。"
@@ -242,6 +243,7 @@ onMounted(() => {
               v-model="recCycleId"
               :disabled="recLoading"
               placeholder="选择招新轮次"
+              aria-label="选择招新轮次"
               size="small"
               style="width: 200px"
               @change="loadRecStats"
@@ -310,6 +312,7 @@ onMounted(() => {
               v-model="tjCycleId"
               :disabled="tjLoading"
               placeholder="选择入队轮次"
+              aria-label="选择入队轮次"
               size="small"
               style="width: 200px"
               @change="loadTjCounts"

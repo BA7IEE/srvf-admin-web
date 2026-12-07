@@ -45,7 +45,7 @@ defineExpose({ getRef });
 </script>
 
 <template>
-  <el-form ref="formRef" :model="model" :rules="rules" label-width="84px">
+  <el-form ref="formRef" :model="model" :rules="rules" label-width="96px">
     <template v-if="!model.isEdit">
       <el-form-item label="用户名" prop="username">
         <el-input v-model="model.username" maxlength="64" />

@@ -339,7 +339,7 @@ watch(visible, open => {
   <el-dialog
     v-model="visible"
     title="授权向导"
-    width="640px"
+    width="800px"
     :close-on-click-modal="false"
     destroy-on-close
   >
@@ -347,7 +347,7 @@ watch(visible, open => {
 
     <!-- 第 1 步 · 选人 -->
     <div v-if="step === 1">
-      <el-form label-width="72px">
+      <el-form label-width="96px">
         <el-form-item label="队员" required>
           <el-select
             v-model="memberId"
@@ -391,7 +391,7 @@ watch(visible, open => {
       </div>
 
       <!-- A · 任命职务 -->
-      <el-form v-if="scenario === 'appoint'" label-width="88px" class="mt-4">
+      <el-form v-if="scenario === 'appoint'" label-width="96px" class="mt-4">
         <el-form-item label="组织" required>
           <el-select
             v-model="appointForm.organizationId"
@@ -444,7 +444,7 @@ watch(visible, open => {
           :closable="false"
           title="该队员还没有登录账号——业务角色授予的是登录账号。请先到其档案页开通账号，再回来授权。"
         />
-        <el-form v-else label-width="88px">
+        <el-form v-else label-width="96px">
           <el-form-item label="业务角色" required>
             <el-select
               v-model="globalForm.roleCode"

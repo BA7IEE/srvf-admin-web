@@ -116,7 +116,7 @@ async function openImages(row: RecruitmentCertificateClaim) {
   if (!data) return;
   addDialog({
     title: `证据图 · ${claimSubject(row)}`,
-    width: "52%",
+    width: "800px",
     draggable: true,
     hideFooter: true,
     destroyOnClose: true,

@@ -309,7 +309,7 @@ export function useMembers() {
     }
     addDialog({
       title: `${title}队员`,
-      width: "42%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,
@@ -451,7 +451,7 @@ export function useMembers() {
     }));
     addDialog({
       title: `批量开通账号（${rows.length} 人）`,
-      width: "50%",
+      width: "960px",
       draggable: true,
       fullscreen: deviceDetection(),
       closeOnClickModal: false,

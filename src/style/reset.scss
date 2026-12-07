@@ -106,6 +106,19 @@ button,
   background-image: none;
 }
 
+/*
+ * 浏览器给 <button> 的默认样式是灰底加凸起边框，Element Plus 的样式表和本文件都没清掉它，
+ * 所以项目里每个裸 <button> 都要自己写一遍 bg-transparent border-0（lay-search、lay-notice 等）。
+ * 放在 base 层：Tailwind 的 bg-* / border-* 工具类、Element Plus 和组件自己的样式都压得过它，
+ * 只有"什么都没写"的裸按钮会变成透明无边框。写了 bg-transparent / border-0 的裸按钮不用再逐个清理。
+ */
+@layer base {
+  button {
+    background-color: transparent;
+    border: 0;
+  }
+}
+
 :-moz-focusring {
   outline: auto;
 }

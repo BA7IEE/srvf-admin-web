@@ -160,7 +160,7 @@ defineExpose({ getRef });
     ref="ruleFormRef"
     :model="newFormInline"
     :rules="rules"
-    label-width="102px"
+    label-width="96px"
   >
     <!-- v0.45：改动关键信息会让已核验/已拒绝的证书自动退回待核验 -->
     <el-alert

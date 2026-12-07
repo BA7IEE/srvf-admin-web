@@ -68,5 +68,10 @@ const { title, getLogo } = useNav();
       white-space: nowrap;
     }
   }
+
+  /* 侧栏收起后容器只剩 54px，标题会被裁成 5px 的半个字母露在右边 */
+  &.collapses .sidebar-title {
+    display: none;
+  }
 }
 </style>
