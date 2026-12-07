@@ -87,7 +87,7 @@ export function projectReview(
     )
   )
     result.issues.push(
-      "V9 初发必须完整核对时长和贡献政策，不能当作无政策申请通过。"
+      "V9 申请必须完整核对时长和贡献政策，不能当作无政策申请通过。"
     );
   const snapshot = review.snapshot;
   for (const side of [snapshot.base, snapshot]) {
