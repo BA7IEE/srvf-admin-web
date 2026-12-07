@@ -1,6 +1,9 @@
 /** Read-only coverage of ea4a3579 proposal fields. Unknown/complex facts never disappear into approval. */
 import { metricFacts } from "./metrics";
-import { registrationFormFacts, supportsFrozenFormVersion } from "./registration-form";
+import {
+  registrationFormFacts,
+  supportsFrozenFormVersion
+} from "./registration-form";
 import type { PolicyFacts } from "./policy-binding";
 export type FrozenFact = {
   label: string;
