@@ -7,7 +7,7 @@
  * 用法：<pure-table adaptive class="srvf-adaptive-table" …>
  * 需要随内容展开的表格（空态、窄屏），在组件里用 min-height: 0 覆盖。
  */
-.srvf-adaptive-table {
+.el-table.srvf-adaptive-table {
   min-height: 260px;
 }
 

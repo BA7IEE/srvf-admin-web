@@ -221,6 +221,18 @@ def desktop(browser):
     check("面包屑链接高度 ≥ 24", all_at_least(m["breadcrumb"], 0, 24), str(m["breadcrumb"]))
     check("头像有 alt", m["avatarAlt"] == ["用户头像"], str(m["avatarAlt"]))
 
+    table_parts = page.evaluate("""() => {
+      const table = document.querySelector('.el-table.srvf-adaptive-table');
+      const pagination = document.querySelector('.el-pagination.srvf-adaptive-table');
+      return table && pagination && {
+        table: parseFloat(getComputedStyle(table).minHeight),
+        pagination: parseFloat(getComputedStyle(pagination).minHeight)
+      };
+    }""")
+    check("表身有最低高度且分页条不被撑高",
+          table_parts is not None and table_parts["table"] >= 260 and table_parts["pagination"] < 260,
+          str(table_parts))
+
     root_vars = page.evaluate("""() => {
       const s = getComputedStyle(document.documentElement);
       return ['--el-color-success', '--el-color-warning', '--el-color-danger', '--el-color-info',
