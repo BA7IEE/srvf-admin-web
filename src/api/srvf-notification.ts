@@ -238,7 +238,7 @@ export const CHANNEL_LABEL: Record<string, string> = {
 };
 export const CHANNEL_OPTIONS: { value: NotificationChannel; label: string }[] =
   [
-    { value: "in-app", label: "站内(恒发)" },
+    { value: "in-app", label: "站内（恒发）" },
     { value: "wechat", label: "微信小程序订阅" },
     { value: "wecom", label: "企业微信" },
     { value: "sms", label: "短信兜底" }

@@ -29,7 +29,7 @@ defineExpose({ getRef });
 </script>
 
 <template>
-  <el-form ref="formRef" :model="model" :rules="rules" label-width="64px">
+  <el-form ref="formRef" :model="model" :rules="rules" label-width="96px">
     <el-form-item label="队员" prop="memberId">
       <el-select
         v-model="model.memberId"

@@ -5,6 +5,9 @@
 @use "dark";
 @use "srvf-tokens";
 @use "srvf-responsive";
+@use "srvf-tables";
+@use "srvf-palette";
+@use "srvf-hit-targets";
 
 /* 自定义全局 CssVar */
 :root {

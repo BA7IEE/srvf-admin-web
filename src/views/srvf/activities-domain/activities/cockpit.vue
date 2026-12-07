@@ -510,6 +510,7 @@ onMounted(async () => {
               <pure-table
                 row-key="activityPositionId"
                 adaptive
+                class="srvf-adaptive-table"
                 :adaptiveConfig="{ offsetBottom: 108 }"
                 align-whole="center"
                 table-layout="auto"
@@ -650,6 +651,7 @@ onMounted(async () => {
                 <pure-table
                   row-key="id"
                   adaptive
+                  class="srvf-adaptive-table"
                   :adaptiveConfig="{ offsetBottom: 108 }"
                   align-whole="center"
                   table-layout="auto"
@@ -804,6 +806,7 @@ onMounted(async () => {
               <template v-slot="{ size, dynamicColumns }">
                 <pure-table
                   adaptive
+                  class="srvf-adaptive-table"
                   :adaptiveConfig="{ offsetBottom: 108 }"
                   align-whole="center"
                   table-layout="auto"
@@ -928,10 +931,10 @@ onMounted(async () => {
               @refresh="recOnSearch"
             >
               <template v-slot="{ size, dynamicColumns }">
+                <!-- 表格上方有汇总卡片，自适应高度会把它压到只剩表头；改为随内容展开，超过 480px 在表内滚动 -->
                 <pure-table
                   row-key="memberId"
-                  adaptive
-                  :adaptiveConfig="{ offsetBottom: 108 }"
+                  :max-height="480"
                   align-whole="center"
                   table-layout="auto"
                   :loading="recLoading"
@@ -983,10 +986,10 @@ onMounted(async () => {
               @refresh="ciOnSearch"
             >
               <template v-slot="{ size, dynamicColumns }">
+                <!-- 同上：上方有说明文字，不用自适应高度 -->
                 <pure-table
                   row-key="id"
-                  adaptive
-                  :adaptiveConfig="{ offsetBottom: 108 }"
+                  :max-height="480"
                   align-whole="center"
                   table-layout="auto"
                   :loading="ciLoading"
@@ -1115,6 +1118,11 @@ onMounted(async () => {
     margin: 0;
     color: var(--srvf-navy);
   }
+}
+
+/* 深色底上盾蓝只有 2.03:1，换成浅蓝（与设置中心一致） */
+.dark .cockpit-related :deep(.el-button) {
+  color: var(--srvf-navy-tint);
 }
 
 .cockpit-facts {

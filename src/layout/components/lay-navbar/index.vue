@@ -62,7 +62,7 @@ const {
       <!-- 退出登录 -->
       <el-dropdown trigger="click">
         <span class="el-dropdown-link navbar-bg-hover select-none">
-          <img :src="userAvatar" :style="avatarsStyle" />
+          <img :src="userAvatar" :style="avatarsStyle" alt="用户头像" />
           <p v-if="username" class="dark:text-white">{{ username }}</p>
         </span>
         <template #dropdown>
@@ -143,6 +143,14 @@ const {
   &.navbar--mobile {
     // Keep the actions beside the hamburger, not under the tab strip.
     display: flex;
+
+    // 手机宽度下顶栏放不下：用户名、全屏、主题模式都收掉。
+    // 主题模式在「系统配置」面板里仍然可以切换。
+    #full-screen,
+    #header-theme-mode,
+    .el-dropdown-link p {
+      display: none;
+    }
 
     .hamburger-container {
       flex: none;

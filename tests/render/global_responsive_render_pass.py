@@ -90,13 +90,14 @@ def main():
         print(f"PASS 1070: table bar fits (scrollWidth {overflow[0]} <= {overflow[1]}), icons right={round(icons_right)}, icon span={round(icon_span)}")
 
         logo = page.locator(".double-logo img")
-        if logo.count():
+        # 默认是单栏侧边布局，.double-logo 在 DOM 里但不可见；只有双栏布局才量它
+        if logo.count() and logo.first.is_visible():
             logo_height = logo.first.evaluate("e => e.getBoundingClientRect().height")
             assert logo_height <= 48, f"double-logo img height={logo_height}"
             print(f"PASS double-layout logo: img height {round(logo_height)}px <= 48")
             page.locator(".double-logo").first.screenshot(path=str(SHOTS / f"{LABEL}-logo-double.png"))
         else:
-            print("SKIP double-layout logo: .double-logo not rendered at this layout")
+            print("SKIP double-layout logo: .double-logo not visible at this layout")
         page.screenshot(path=str(SHOTS / f"{LABEL}-members-1070.png"))
         context.close()
 

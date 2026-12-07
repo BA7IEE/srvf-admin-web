@@ -104,9 +104,10 @@ onKeyStroke(e => {
 
 <template>
   <div>
+    <!-- 背景与边框由 reset.scss 的 @layer base 统一清掉；xl:px-2! 用来压过其中未进 @layer 的 button{padding:0} -->
     <button
       type="button"
-      class="srvf-global-search-trigger navbar-bg-hover flex-c h-12 w-10 gap-1.5 xl:w-auto xl:px-2"
+      class="srvf-global-search-trigger navbar-bg-hover flex-c h-12 w-10 gap-1.5 xl:w-auto xl:px-2!"
       title="搜业务记录（Ctrl/Cmd + K）"
       aria-label="搜业务记录"
       aria-haspopup="dialog"
@@ -121,7 +122,7 @@ onKeyStroke(e => {
       v-model="show"
       top="5vh"
       class="srvf-global-search-dialog"
-      :show-close="false"
+      title="搜业务记录"
       width="min(600px, 92vw)"
       :style="{ borderRadius: '6px' }"
       append-to-body

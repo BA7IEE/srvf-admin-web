@@ -546,7 +546,7 @@ export function useRegistrations(externalActivityId: string) {
     await Promise.allSettled([ensureMemberOptions(), ensurePositionOptions()]);
     addDialog({
       title: "代报名",
-      width: "40%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

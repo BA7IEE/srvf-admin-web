@@ -81,11 +81,10 @@ const activeTab = ref(
     <el-tabs v-if="anyRead" v-model="activeTab" class="ac-tabs">
       <!-- 类型配置 -->
       <el-tab-pane v-if="canReadType" label="类型配置" name="type">
-        <PureTableBar
-          title="附件类型配置"
-          :columns="typeColumns"
-          @refresh="onSearchType"
-        >
+        <PureTableBar :columns="typeColumns" @refresh="onSearchType">
+          <template #title>
+            <h1 class="srvf-page-title truncate">附件类型配置</h1>
+          </template>
           <template #buttons>
             <el-button
               v-if="canCreateType"

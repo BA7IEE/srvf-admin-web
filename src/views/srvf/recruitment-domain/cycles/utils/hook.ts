@@ -89,7 +89,7 @@ export function useRecruitmentCycles() {
     const isEdit = title === "编辑";
     addDialog({
       title: `${title}招新轮次`,
-      width: "42%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

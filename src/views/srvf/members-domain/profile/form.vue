@@ -199,7 +199,7 @@ defineExpose({ getRef });
     ref="ruleFormRef"
     :model="newFormInline"
     :rules="rules"
-    label-width="110px"
+    label-width="96px"
   >
     <el-row :gutter="30">
       <!-- ===== 必填身份 ===== -->

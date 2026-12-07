@@ -349,7 +349,7 @@ export function useNotifications() {
     };
     addDialog({
       title: title + "通知",
-      width: "60%",
+      width: "800px",
       top: "5vh",
       bodyClass: "srvf-notification-form-body",
       draggable: true,
@@ -466,7 +466,7 @@ export function useNotifications() {
       return;
     }
     if (recipientCount <= 0) {
-      message("无可发送收件人(可见且有手机的队员为 0)", { type: "warning" });
+      message("无可发送收件人（可见且有手机的队员为 0）", { type: "warning" });
       return;
     }
     ElMessageBox.confirm(

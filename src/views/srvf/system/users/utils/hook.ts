@@ -156,7 +156,7 @@ export function useUserAccounts() {
     const isEdit = title === "编辑";
     addDialog({
       title: `${title}用户`,
-      width: "42%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       closeOnClickModal: false,
@@ -265,7 +265,7 @@ export function useUserAccounts() {
   function openRoleDialog(row: UserAccountItem) {
     addDialog({
       title: `修改「${row.username}」的角色`,
-      width: "32%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       closeOnClickModal: false,

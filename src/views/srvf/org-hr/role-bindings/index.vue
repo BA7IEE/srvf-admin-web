@@ -122,6 +122,7 @@ onMounted(() => {
         v-model="keyword"
         class="w-40! mr-2!"
         placeholder="搜主体（回车）"
+        aria-label="搜主体（回车）"
         clearable
         @keyup.enter="onFilterChange"
         @clear="onFilterChange"
@@ -130,6 +131,7 @@ onMounted(() => {
         v-model="principalTypeFilter"
         class="w-32! mr-2!"
         placeholder="主体类型"
+        aria-label="主体类型"
         @change="onFilterChange"
       >
         <el-option
@@ -143,6 +145,7 @@ onMounted(() => {
         v-model="scopeTypeFilter"
         class="w-32! mr-2!"
         placeholder="生效范围"
+        aria-label="生效范围"
         @change="onFilterChange"
       >
         <el-option
@@ -156,6 +159,7 @@ onMounted(() => {
         v-model="statusFilter"
         class="w-28! mr-2!"
         placeholder="状态"
+        aria-label="状态"
         @change="onFilterChange"
       >
         <el-option

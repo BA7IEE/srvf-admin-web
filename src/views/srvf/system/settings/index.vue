@@ -105,6 +105,7 @@ function credentialTag(status?: string | null) {
 
 <template>
   <div class="main">
+    <h1 class="srvf-page-title mb-2!">系统设置</h1>
     <SrvfPageIntro
       class="mb-2"
       title="服务设置会影响全队。更换服务商前，请先确认对应的账号和凭证。"
@@ -115,7 +116,7 @@ function credentialTag(status?: string | null) {
         <el-tab-pane v-if="canReadStorage" label="存储" name="storage">
           <el-form
             :model="storageModel"
-            label-width="130px"
+            label-width="120px"
             class="settings-form"
           >
             <el-form-item label="服务商">
@@ -199,7 +200,7 @@ function credentialTag(status?: string | null) {
 
         <!-- 短信 -->
         <el-tab-pane v-if="canReadSms" label="短信" name="sms">
-          <el-form :model="smsModel" label-width="130px" class="settings-form">
+          <el-form :model="smsModel" label-width="120px" class="settings-form">
             <el-form-item label="服务商">
               <el-select
                 v-model="smsModel.providerType"
@@ -261,7 +262,7 @@ function credentialTag(status?: string | null) {
         <el-tab-pane v-if="canReadWechat" label="微信" name="wechat">
           <el-form
             :model="wechatModel"
-            label-width="130px"
+            label-width="120px"
             class="settings-form"
           >
             <el-form-item label="服务商">
@@ -320,7 +321,7 @@ function credentialTag(status?: string | null) {
         <el-tab-pane v-if="canReadRealname" label="实名核验" name="realname">
           <el-form
             :model="realnameModel"
-            label-width="130px"
+            label-width="120px"
             class="settings-form"
           >
             <el-form-item label="服务商">

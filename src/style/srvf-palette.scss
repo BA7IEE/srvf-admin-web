@@ -1,0 +1,65 @@
+/*
+ * 语义色板：把 Element Plus 默认的浅色语义色压深到 WCAG AA（普通文字 4.5:1）。
+ *
+ * 2026-12-07 巡检：36 个页面里 17.5% 的可见文字对比度不达标，集中在状态标签、次要文字、
+ * 占位符和铃铛红点。默认的 success / warning / danger / info 在白底和各自的浅色标签底上
+ * 只有 2.0–3.1:1。这里按「色相不变、等比压暗」重算：
+ *
+ *   - 基色同时满足三条：自身做文字压白底 ≥ 4.5、白字压在基色上 ≥ 4.5、
+ *     基色压在自己的 light-9（标签 / 提示条底色）上 ≥ 4.5
+ *   - light-3/5/7/8/9 与 dark-2 沿用 Element Plus 的混色公式（与白按 30/50/70/80/90%、
+ *     与黑按 20% 混合）从新基色重新派生，悬停、描边、标签底仍是一族颜色
+ *   - 实测（白底 / 自身 light-9）：success #417a25（5.20 / 4.57）、warning #8f6525（5.18 / 4.56）、
+ *     danger #af4d4d（5.26 / 4.58）、info #6b6d71（5.18 / 4.55）；占位符 #74767a（白底 4.55）
+ *
+ * 选择器用 html:not(.dark) 而不是 :root：本文件经 index.scss 在 main.ts 里先于
+ * element-plus 的样式加载，:root 会被后者的同名变量覆盖；:not(.dark) 优先级更高，
+ * 且不会渗进深色模式（深色模式由 element-plus 的 html.dark 变量接管）。
+ *
+ * 深色模式里「品牌红当文字用」的那部分覆盖在 dark.scss，和其它深色适配放在一起。
+ */
+html:not(.dark) {
+  --el-color-success: #417a25;
+  --el-color-success-light-3: #7aa266;
+  --el-color-success-light-5: #a0bd92;
+  --el-color-success-light-7: #c6d7be;
+  --el-color-success-light-8: #d9e4d3;
+  --el-color-success-light-9: #ecf2e9;
+  --el-color-success-dark-2: #34621e;
+  --el-color-warning: #8f6525;
+  --el-color-warning-light-3: #b19366;
+  --el-color-warning-light-5: #c7b292;
+  --el-color-warning-light-7: #ddd1be;
+  --el-color-warning-light-8: #e9e0d3;
+  --el-color-warning-light-9: #f4f0e9;
+  --el-color-warning-dark-2: #72511e;
+  --el-color-danger: #af4d4d;
+  --el-color-danger-light-3: #c78282;
+  --el-color-danger-light-5: #d7a6a6;
+  --el-color-danger-light-7: #e7caca;
+  --el-color-danger-light-8: #efdbdb;
+  --el-color-danger-light-9: #f7eded;
+  --el-color-danger-dark-2: #8c3e3e;
+
+  /* error 是 danger 的别名 */
+  --el-color-error: #af4d4d;
+  --el-color-error-light-3: #c78282;
+  --el-color-error-light-5: #d7a6a6;
+  --el-color-error-light-7: #e7caca;
+  --el-color-error-light-8: #efdbdb;
+  --el-color-error-light-9: #f7eded;
+  --el-color-error-dark-2: #8c3e3e;
+  --el-color-info: #6b6d71;
+  --el-color-info-light-3: #97999c;
+  --el-color-info-light-5: #b5b6b8;
+  --el-color-info-light-7: #d3d3d4;
+  --el-color-info-light-8: #e1e2e3;
+  --el-color-info-light-9: #f0f0f1;
+  --el-color-info-dark-2: #56575a;
+
+  /* 次要文字（空状态、说明文字、KPI 标签）原先 #909399，在 #fafafa / #f5f7fa 上不达标 */
+  --el-text-color-secondary: #6b6d71;
+
+  /* 占位符、面包屑分隔符原先 #a8abb2（白底 2.30:1） */
+  --el-text-color-placeholder: #74767a;
+}

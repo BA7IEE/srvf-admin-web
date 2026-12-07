@@ -235,7 +235,7 @@ export function useSystemSettings() {
     const mode = kind === "wechat" || kind === "sms" ? kind : "cloud";
     addDialog({
       title: `重置${{ storage: "存储", sms: "短信", wechat: "微信", realname: "实名核验" }[kind]}凭证`,
-      width: "40%",
+      width: "600px",
       draggable: true,
       closeOnClickModal: false,
       sureBtnLoading: true,

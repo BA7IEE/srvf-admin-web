@@ -94,7 +94,13 @@ async function loadOrganizations() {
   try {
     organizations.value = (await getSimpleOrganizations()).data;
   } catch (e) {
-    organizationError.value = bizErrorMessage(e, "无法读取本人可发起的组织");
+    const status = (e as { response?: { status?: number } })?.response?.status;
+    // 403 是后端的既定行为：这个接口只返回「本人可发起」的组织，要求正式成员身份 + 对应组织的发起资格，
+    // 纯后台管理员账号没有这份资格。把原因写出来，免得只看到一个空下拉框。
+    organizationError.value =
+      status === 403
+        ? "当前账号不能发起活动：需要正式成员身份和对应组织的发起资格（接口返回 403）。请联系管理员核实。"
+        : bizErrorMessage(e, "无法读取本人可发起的组织");
   } finally {
     loadingOrganizations.value = false;
   }
@@ -442,7 +448,7 @@ defineExpose({ busy });
     <p v-if="!canCreate" class="mb-3">
       当前账号没有创建活动权限，请联系管理员。
     </p>
-    <div class="flex flex-wrap justify-end gap-2">
+    <div class="srvf-dialog-actions flex flex-wrap justify-end gap-2">
       <el-button :disabled="busy" @click="emit('cancel')">{{
         pending ? "暂时关闭，稍后确认" : "取消"
       }}</el-button>

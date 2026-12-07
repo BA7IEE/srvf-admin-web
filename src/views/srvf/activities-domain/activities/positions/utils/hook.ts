@@ -153,7 +153,7 @@ export function useActivityPositions(externalActivityId: string) {
     const isEdit = title === "编辑";
     addDialog({
       title: `${title}活动岗位`,
-      width: "46%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

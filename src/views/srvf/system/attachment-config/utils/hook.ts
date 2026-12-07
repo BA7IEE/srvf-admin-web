@@ -104,7 +104,7 @@ export function useAttachmentConfigs() {
     { label: "显示名", prop: "displayName", minWidth: 140 },
     { label: "归属表", prop: "ownerTable", minWidth: 120 },
     {
-      label: "默认上限(字节)",
+      label: "默认上限（字节）",
       prop: "defaultMaxSizeBytes",
       minWidth: 130,
       formatter: ({ defaultMaxSizeBytes }) => defaultMaxSizeBytes ?? "—"
@@ -148,7 +148,7 @@ export function useAttachmentConfigs() {
     const isEdit = title === "编辑";
     addDialog({
       title: `${title}附件类型配置`,
-      width: "46%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       closeOnClickModal: false,
@@ -280,7 +280,7 @@ export function useAttachmentConfigs() {
     await ensureTypeOptions();
     addDialog({
       title: "新建 MIME 配置",
-      width: "42%",
+      width: "600px",
       draggable: true,
       closeOnClickModal: false,
       sureBtnLoading: true,
@@ -339,7 +339,7 @@ export function useAttachmentConfigs() {
       minWidth: 150,
       formatter: ({ typeConfigId }) => typeName(typeConfigId)
     },
-    { label: "大小上限(字节)", prop: "maxSizeBytes", minWidth: 140 },
+    { label: "大小上限（字节）", prop: "maxSizeBytes", minWidth: 140 },
     {
       label: "备注",
       prop: "remark",
@@ -388,7 +388,7 @@ export function useAttachmentConfigs() {
     await ensureTypeOptions();
     addDialog({
       title: `${title}尺寸限制配置`,
-      width: "42%",
+      width: "600px",
       draggable: true,
       closeOnClickModal: false,
       sureBtnLoading: true,

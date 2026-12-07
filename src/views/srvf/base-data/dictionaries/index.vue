@@ -87,6 +87,7 @@ function itemRowClassName({ row }: { row: DictItemTreeNode }) {
             v-model="typeKeyword"
             clearable
             placeholder="搜索类型名称或系统编码"
+            aria-label="搜索类型名称或系统编码"
             :prefix-icon="useRenderIcon(Search)"
           />
         </div>
@@ -120,7 +121,11 @@ function itemRowClassName({ row }: { row: DictItemTreeNode }) {
                 v-if="canUpdateType || canDeleteType"
                 trigger="click"
               >
-                <el-button link :icon="useRenderIcon(More)" />
+                <el-button
+                  link
+                  :icon="useRenderIcon(More)"
+                  aria-label="更多操作"
+                />
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item v-if="canUpdateType">
@@ -170,15 +175,16 @@ function itemRowClassName({ row }: { row: DictItemTreeNode }) {
 
     <!-- 右：字典条目（树形表格，随左侧选中类型切换） -->
     <div :class="[deviceDetection() ? 'w-full' : 'flex-1']">
-      <PureTableBar
-        :title="
-          selectedType
-            ? `字典条目 · ${selectedType.label} ${selectedType.code}`
-            : '字典条目'
-        "
-        :columns="itemColumns"
-        @refresh="fetchItems"
-      >
+      <PureTableBar :columns="itemColumns" @refresh="fetchItems">
+        <template #title>
+          <h1 class="srvf-page-title truncate">
+            {{
+              selectedType
+                ? `字典条目 · ${selectedType.label} ${selectedType.code}`
+                : "字典条目"
+            }}
+          </h1>
+        </template>
         <template #buttons>
           <el-button
             v-if="canCreateItem"
@@ -204,6 +210,7 @@ function itemRowClassName({ row }: { row: DictItemTreeNode }) {
             v-else
             row-key="id"
             adaptive
+            class="srvf-adaptive-table"
             default-expand-all
             show-overflow-tooltip
             :indent="24"
@@ -252,6 +259,7 @@ function itemRowClassName({ row }: { row: DictItemTreeNode }) {
                   link
                   :size="size"
                   :icon="useRenderIcon(More)"
+                  aria-label="更多操作"
                 />
                 <template #dropdown>
                   <el-dropdown-menu>

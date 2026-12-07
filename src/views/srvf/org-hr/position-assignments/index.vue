@@ -71,6 +71,7 @@ onMounted(() => {
   <SrvfListPage
     :can-read="canRead"
     title="任命记录"
+    empty-text="暂无任命记录；如有筛选条件，可放宽后重试"
     flow-on-narrow
     :columns="columns"
     :loading="loading"
@@ -87,6 +88,7 @@ onMounted(() => {
         v-model="keyword"
         class="w-40! mr-2!"
         placeholder="搜队员/组织（回车）"
+        aria-label="搜队员/组织（回车）"
         clearable
         @keyup.enter="onFilterChange"
         @clear="onFilterChange"
@@ -95,6 +97,7 @@ onMounted(() => {
         v-model="orgFilter"
         class="w-36! mr-2!"
         placeholder="全部组织"
+        aria-label="全部组织"
         clearable
         filterable
         @change="onFilterChange"
@@ -118,6 +121,7 @@ onMounted(() => {
         v-model="positionFilter"
         class="w-32! mr-2!"
         placeholder="全部职务"
+        aria-label="全部职务"
         clearable
         filterable
         @change="onFilterChange"
@@ -133,6 +137,7 @@ onMounted(() => {
         v-model="statusFilter"
         class="w-36!"
         placeholder="全部状态"
+        aria-label="全部状态"
         @change="onFilterChange"
       >
         <el-option

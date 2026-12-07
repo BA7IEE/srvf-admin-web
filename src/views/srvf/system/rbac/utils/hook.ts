@@ -98,7 +98,7 @@ export function useRoles() {
     const isEdit = title === "编辑";
     addDialog({
       title: `${title}角色`,
-      width: "42%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       closeOnClickModal: false,

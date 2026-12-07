@@ -417,7 +417,7 @@ export function useCertificates(externalMemberId: string) {
     }
     addDialog({
       title: `${title}证书`,
-      width: "46%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,
@@ -557,7 +557,7 @@ export function useCertificates(externalMemberId: string) {
     if (!data) return;
     addDialog({
       title: `证书证据 · ${certSubject(row)}`,
-      width: "56%",
+      width: "800px",
       draggable: true,
       hideFooter: true,
       destroyOnClose: true,

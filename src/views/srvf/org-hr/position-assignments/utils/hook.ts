@@ -181,7 +181,7 @@ export function usePositionAssignmentList() {
     const historyLoading = ref(true);
     addDialog({
       title: `任职历史 · ${rowSubject(row)} / ${rowPosition(row)}`,
-      width: "44%",
+      width: "800px",
       draggable: true,
       hideFooter: true,
       contentRenderer: () =>

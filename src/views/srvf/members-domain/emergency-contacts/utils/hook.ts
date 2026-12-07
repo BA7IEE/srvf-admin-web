@@ -163,7 +163,7 @@ export function useEmergencyContacts(externalMemberId: string) {
     const isEdit = title === "编辑";
     addDialog({
       title: `${title}紧急联系人`,
-      width: "46%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,
