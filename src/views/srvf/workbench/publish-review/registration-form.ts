@@ -282,10 +282,14 @@ async function verifyForm(value: unknown) {
   }
 }
 
+export function supportsFrozenFormVersion(value: unknown): value is 7 | 8 | 9 {
+  return value === 7 || value === 8 || value === 9;
+}
+
 export async function verifyRegistrationForms(
   snapshot: Record<string, unknown>
 ) {
-  if (snapshot.schemaVersion !== 9) return;
+  if (!supportsFrozenFormVersion(snapshot.schemaVersion)) return;
   const base = snapshot.base as Record<string, unknown> | null | undefined;
   await Promise.all([
     verifyForm(base?.registrationForm),

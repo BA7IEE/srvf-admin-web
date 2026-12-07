@@ -1,6 +1,6 @@
 /** Read-only coverage of ea4a3579 proposal fields. Unknown/complex facts never disappear into approval. */
 import { metricFacts } from "./metrics";
-import { registrationFormFacts } from "./registration-form";
+import { registrationFormFacts, supportsFrozenFormVersion } from "./registration-form";
 import type { PolicyFacts } from "./policy-binding";
 export type FrozenFact = {
   label: string;
@@ -158,7 +158,7 @@ const target: Record<string, Shape> = {
   resolvedConfig: resolution,
   activity,
   sessions: [session],
-  registrationForm: "报名表单|none",
+  registrationForm: "报名表单|registrationForm",
   qualificationRuleSets: { ruleSets: "资格规则|empty" },
   categoryCode: "活动类别|s?",
   plannedSemanticAssignments: "活动分类标签|facets",
@@ -442,7 +442,7 @@ export function frozenProjection(
 ) {
   const issues: string[] = [];
   const version = snapshot.schemaVersion;
-  if (![7, 8, 9].includes(Number(version)) || typeof version !== "number") {
+  if (!supportsFrozenFormVersion(version)) {
     issues.push("本页仅支持 V7–V9 冻结内容的完整核对。");
     return {
       issues,
@@ -455,17 +455,13 @@ export function frozenProjection(
       ]
     };
   }
-  const supportedTarget =
-    version === 9
-      ? { ...target, registrationForm: "报名表单|registrationForm" }
-      : target;
   const schema: Record<string, Shape> = {
     schemaVersion: "冻结内容格式版本|n",
     baseWorkflowRevision: "冻结基线修订|n",
     baseSnapshotHash: "冻结基线校验值|s",
     snapshotHash: "冻结申请校验值|s",
-    base: supportedTarget,
-    ...supportedTarget
+    base: target,
+    ...target
   };
   // Flags differ by persisted schema version; their presence is not a trusted simple-source marker.
   if (version === 7 || version === 9 || "metricSelectionExplicit" in snapshot)

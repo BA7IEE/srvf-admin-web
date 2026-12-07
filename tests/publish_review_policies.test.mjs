@@ -275,3 +275,30 @@ test('V9 structural change approves only with complete, unchanged default polici
   bad.snapshot.timePolicyPointers.resolved.pop();
   assert.throws(()=>binding.bindReferencedPolicies(bad,policies));
 });
+
+test('V7 and V8 frozen forms show the verified attachment on both sides and reject tampering', async () => {
+  for (const version of [7, 8]) {
+    const { review } = withForms();
+    const snapshot = review.snapshot;
+    snapshot.schemaVersion = version;
+    const project = () => state.projectReview(review);
+    const formIssues = () => project().issues.filter(issue => issue.includes('registrationForm'));
+    assert.equal(formIssues().length, 2);
+    await verifyRegistrationForms(snapshot);
+    assert.deepEqual(formIssues(), []);
+    const sections = project().sections;
+    const proposal = sections.find(section => section.label === '报名表单');
+    const baseline = sections.find(section => section.label.includes('冻结原基线')).children
+      .find(section => section.label === '报名表单');
+    assert.deepEqual(proposal, baseline);
+    assert(JSON.stringify(proposal).includes('文件附件'));
+    for (const side of [snapshot, snapshot.base]) {
+      side.registrationForm.definition.fields[0].required = false;
+      await verifyRegistrationForms(snapshot);
+      assert(formIssues().length > 0);
+      side.registrationForm.definition.fields[0].required = true;
+      await verifyRegistrationForms(snapshot);
+      assert.deepEqual(formIssues(), []);
+    }
+  }
+});
