@@ -36,7 +36,7 @@ const activity: Shape = {
   defaultLocationRequired: "默认要求定位|b?",
   archiveWaitingDays: "归档等待（天）|n"
 };
-const position: Shape = {
+const position = {
   positionId: "岗位标识|s?",
   clientRef: "岗位临时引用|s?",
   code: "岗位代码|s",
@@ -55,7 +55,7 @@ const position: Shape = {
   sortOrder: "排序|n",
   cancelled: "已取消|b"
 };
-const session: Shape = {
+const session = {
   sessionId: "场次标识|s?",
   clientRef: "场次临时引用|s?",
   code: "场次代码|s",
@@ -88,7 +88,19 @@ const resolved = (value: string): Shape => ({
   value: `最终值|${value}`,
   source: "取值来源|s"
 });
-const resolvedSession: Shape = {
+const resolvedPosition = {
+  positionId: "岗位标识|s?",
+  code: "岗位代码|s",
+  cancelled: "已取消|b",
+  locationRequired: "要求定位|b",
+  radiusMeters: "定位半径（米）|n?",
+  locationPolicySourceCode: "定位规则来源|s",
+  resolution: {
+    locationRequired: resolved("b"),
+    radiusMeters: resolved("n?")
+  }
+};
+const resolvedSession = {
   sessionId: "场次标识|s?",
   code: "场次代码|s",
   statusCode: "场次状态|s",
@@ -111,20 +123,7 @@ const resolvedSession: Shape = {
     lateGraceMinutes: resolved("n"),
     earlyLeaveThresholdMinutes: resolved("n")
   },
-  positions: [
-    {
-      positionId: "岗位标识|s?",
-      code: "岗位代码|s",
-      cancelled: "已取消|b",
-      locationRequired: "要求定位|b",
-      radiusMeters: "定位半径（米）|n?",
-      locationPolicySourceCode: "定位规则来源|s",
-      resolution: {
-        locationRequired: resolved("b"),
-        radiusMeters: resolved("n?")
-      }
-    }
-  ]
+  positions: [resolvedPosition]
 };
 const place: Shape = {
   id: "地点标识|s",
@@ -363,6 +362,29 @@ function render(
       children.push(invalid(`未支持字段 ${name}，未完整展开`));
   return { label, children };
 }
+// Reuse the full projection labels and formatting for the comparison.
+export function structureFields(
+  kind: "session" | "position",
+  fields: Record<string, unknown>,
+  rules: Record<string, unknown>
+): FrozenFact[] {
+  const selected = (
+    row: Record<string, unknown>,
+    shape: Record<string, Shape>
+  ) =>
+    Object.entries(shape).flatMap(([name, field]) =>
+      Object.hasOwn(row, name) ? [render(row[name], field, name, name, [])] : []
+    );
+  const values = selected(fields, kind === "session" ? session : position);
+  const resolved = selected(
+    rules,
+    kind === "session" ? resolvedSession : resolvedPosition
+  );
+  if (resolved.length)
+    values.push({ label: "冻结的解析规则及来源", children: resolved });
+  return values.length ? values : [{ label: "本层字段", value: "未变更" }];
+}
+
 export function frozenProjection(
   snapshot: Record<string, unknown>,
   policies?: PolicyFacts,

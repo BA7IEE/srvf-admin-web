@@ -241,3 +241,37 @@ test('V9 covers the closed canonical field types and ordinary governance without
     assert(rendered.includes(text), text);
   }
 });
+
+test('V9 structural change approves only with complete, unchanged default policies and bound new scopes', () => {
+  const {review,policies} = data();
+  review.requestType = 'change';
+  review.changeDiff = {kind:'proposal-v9',activityFields:[]};
+  const s = review.snapshot;
+  s.metricSelectionExplicit = s.timePolicySelectionExplicit = s.contributionPolicySelectionExplicit = false;
+  const session = s.sessions[0];
+  const resolution = s.resolvedConfig.sessions[0];
+  const [position] = session.positions;
+  const [resolved] = resolution.positions;
+  session.positions.push({...position,positionId:null,clientRef:'mobile-new-job',code:'new-job',name:'新岗位'});
+  resolution.positions.push({...resolved,positionId:null,code:'new-job'});
+  for (const env of [s.timePolicyPointers,s.contributionPolicyPointers]) {
+    const prior = env.resolved.find(item => item.scope.layerCode === 'position');
+    const scope = {...prior.scope,positionId:'mobile-new-job'};
+    env.resolved.push({...prior,scope});
+    env.referenceKinds[[scope.layerCode,btoa(scope.sessionId),btoa(scope.positionId)].join(":")] =
+      {sessionRefKind:'id',positionRefKind:'clientRef'};
+  }
+
+  const actor = 'reviewer';
+  const permissions = ['activity-review.read.request','activity.publish.record'];
+  const coverage = binding.bindReferencedPolicies(review,policies);
+  assert.deepEqual(state.projectReview(review,coverage).issues,[]);
+  assert(state.canDecide(review,actor,permissions,'approve',coverage));
+  assert(!state.canDecide(review,actor,permissions,'approve'));
+  const bad = structuredClone(review);
+  bad.snapshot.timePolicyPointers.selectionRevision++;
+  const changed = binding.bindReferencedPolicies(bad,policies);
+  assert(!state.canDecide(bad,actor,permissions,'approve',changed));
+  bad.snapshot.timePolicyPointers.resolved.pop();
+  assert.throws(()=>binding.bindReferencedPolicies(bad,policies));
+});

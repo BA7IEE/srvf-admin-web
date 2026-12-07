@@ -150,3 +150,76 @@ test('distinct server failures remain distinct and never imply cancellation', ()
     assert.deepEqual(journal.read(),pending());
   }
 });
+
+function structuralReview(mixed = false) {
+  const r = record();
+  r.requestType = 'change';
+  const {snapshot: s} = r;
+  const baseSession = s.base.sessions[0];
+  const baseRules = s.base.resolvedConfig.sessions[0];
+  const [session] = s.sessions;
+  const [rules] = s.resolvedConfig.sessions;
+  session.name = '合成新名称';
+  session.positions[0].cancelled = rules.positions[0].cancelled = true;
+  session.positions.push({...baseSession.positions[0], positionId:null, clientRef:'new-job', code:'new-job', name:'新增合成岗位'});
+  rules.positions.push({...baseRules.positions[0], positionId:null, code:'new-job'});
+  const addSession = (id, code, name, statusCode, existing = false) => {
+    const target = existing ? s.base : s;
+    target.sessions.push({...structuredClone(baseSession), sessionId:id, clientRef:id ? null : code, code, name, statusCode, positions:[]});
+    target.resolvedConfig.sessions.push({...structuredClone(baseRules), sessionId:id, code, statusCode, positions:[]});
+  };
+  addSession('old-session', 'old', '取消合成场次', 'scheduled', true);
+  addSession('old-session', 'old', '取消合成场次', 'cancelled');
+  addSession(null, 'new', '新增合成场次', 'scheduled');
+  if (mixed) {
+    s.activity.title = '混合申请标题';
+    r.changeDiff.activityFields = ['title'];
+  }
+  return r;
+}
+
+test('structural-only and mixed proposals show frozen session and position differences and permit independent approval', () => {
+  for (const mixed of [false,true]) {
+    const r = structuralReview(mixed);
+    const {sections,issues} = state.projectReview(r);
+    assert.deepEqual(issues, []);
+    const summary = JSON.stringify(sections[0]);
+    for (const text of ['本次活动','合成新名称','取消岗位','新增岗位','新增合成岗位','新增合成场次','取消合成场次','原值','提议值'])
+      assert(summary.includes(text), text);
+    assert.equal(summary.includes('混合申请标题'),mixed);
+    assert(state.canDecide(r,'reviewer-a',permissions,'approve'));
+    assert(!state.canDecide(r,r.submittedByUserId,permissions,'approve'));
+    assert(!state.canDecide(r,'reviewer-a',[permissions[0]],'approve'));
+  }
+});
+
+test('withdrawn or returned structural proposal is terminal; return still requires an independent reviewer and a reason', () => {
+  const r = structuralReview();
+  assert(state.canDecide(r,'reviewer-a',permissions,'return'));
+  assert.throws(() => state.decisionBody('return','structural-return-1',''));
+  assert(!state.canDecide(r,r.submittedByUserId,permissions,'return'));
+  for (const status of ['returned','withdrawn']) {
+    const closed = {...r,status};
+    assert.notEqual(state.reviewToken(r),state.reviewToken(closed));
+    for (const action of ['approve','return'])
+      assert(!state.canDecide(closed,'reviewer-a',permissions,action));
+  }
+  assert.notEqual(state.reviewToken(r),state.reviewToken({...r,requestVersion:r.requestVersion+1}));
+});
+
+test('structural approval fails closed on unrendered fields, lost identities and unrelated changes', () => {
+  for (const mutate of [
+    s=>s.sessions[0].positions[1].unseen=true,
+    s=>s.base.sessions[0].unseen=true,
+    s=>s.sessions.pop() && s.sessions.pop(),
+    s=>s.resolvedConfig.sessions[0].code='wrong-binding',
+    s=>s.sessions[0].positions[0].positionId='different',
+    s=>s.activity.registrationNotes='unsupported',
+    s=>s.schemaVersion=99
+  ]) {
+    const r = structuralReview(true);
+    mutate(r.snapshot);
+    assert(!state.canDecide(r,'reviewer-a',permissions,'approve'));
+    assert(state.canDecide(r,'reviewer-a',permissions,'return'));
+  }
+});
