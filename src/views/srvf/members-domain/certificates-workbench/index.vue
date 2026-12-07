@@ -65,6 +65,7 @@ const advancedCount = computed(
   <SrvfListPage
     :can-read="canRead"
     title="证书管理"
+    empty-text="没有符合条件的证书，可放宽或清空筛选条件"
     compact-empty
     content-align="left"
     flow-on-narrow
@@ -100,6 +101,7 @@ const advancedCount = computed(
             v-model="searchForm.certStatusCode"
             clearable
             placeholder="全部状态"
+            aria-label="全部状态"
             @change="onFilterApply"
           >
             <el-option
@@ -141,6 +143,7 @@ const advancedCount = computed(
               v-model="searchForm.categoryCode"
               clearable
               placeholder="全部类别"
+              aria-label="全部类别"
               @change="onFilterApply"
             >
               <el-option
@@ -156,6 +159,7 @@ const advancedCount = computed(
               v-model="searchForm.levelCode"
               clearable
               placeholder="全部等级"
+              aria-label="全部等级"
               @change="onFilterApply"
             >
               <el-option
@@ -171,6 +175,7 @@ const advancedCount = computed(
               v-model="searchForm.sourceCode"
               clearable
               placeholder="全部来源"
+              aria-label="全部来源"
               @change="onFilterApply"
             >
               <el-option label="管理端录入" value="ADMIN" />

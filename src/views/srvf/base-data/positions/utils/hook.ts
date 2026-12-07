@@ -122,7 +122,7 @@ export function usePositions() {
     };
     addDialog({
       title: `${title}职务`,
-      width: "46%",
+      width: "800px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

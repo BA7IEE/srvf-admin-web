@@ -36,6 +36,7 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
 
 <template>
   <div class="announcement-import-page">
+    <h1 class="srvf-page-title mb-2!">公告导入（一次性工具）</h1>
     <el-alert
       type="warning"
       :closable="false"
@@ -68,6 +69,7 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
         type="textarea"
         :rows="16"
         class="json-input"
+        aria-label="结构化 JSON"
         :placeholder="ANNOUNCEMENT_IMPORT_PLACEHOLDER"
       />
       <el-alert
@@ -107,7 +109,7 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
       <div class="summary-row">
         <span>总行数 {{ result.summary.total }}</span>
         <span>可创建 {{ result.summary.ok }}</span>
-        <span>已存在(跳过) {{ result.summary.alreadyExists }}</span>
+        <span>已存在（跳过） {{ result.summary.alreadyExists }}</span>
         <span>受阻 {{ result.summary.blocked }}</span>
         <span>待人工确认 {{ result.summary.needsManual }}</span>
       </div>

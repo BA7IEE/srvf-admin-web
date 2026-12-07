@@ -14,6 +14,59 @@ html.dark {
   /* switch关闭状态下的color 需要时可取用 */
   --pure-switch-off-color: #ffffff3f;
 
+  /*
+   * 品牌红 #c4001b 做文字压在深色底上只有 2.95:1。下面只改「品牌红当文字用」的场景，
+   * 统一换成浅红 #ff6b78（6.1–7.4:1）；实心按钮、开关、分页当前页这些「红底白字」的
+   * 场景不动。（--el-color-primary 由 useDataThemeChange 写在 html 的行内样式上，
+   * 样式表改不动它，只能逐个覆盖消费它的组件变量。）
+   */
+  --srvf-red-on-dark: #ff6b78;
+
+  /* 铃铛红点：白字压在 #f56c6c 上只有 2.9:1 */
+  .el-badge__content--danger {
+    background-color: #b23c3c;
+  }
+
+  .el-tag--primary {
+    --el-tag-text-color: var(--srvf-red-on-dark);
+  }
+
+  .el-button.is-link.el-button--primary,
+  .el-button.is-text.el-button--primary {
+    --el-button-text-color: var(--srvf-red-on-dark);
+    --el-button-hover-link-text-color: #ffa3ab;
+    --el-button-active-color: #ffa3ab;
+  }
+
+  .el-link.el-link--primary {
+    --el-link-text-color: var(--srvf-red-on-dark);
+    --el-link-hover-text-color: #ffa3ab;
+    --el-link-active-text-color: #ffa3ab;
+  }
+
+  .el-checkbox {
+    --el-checkbox-checked-text-color: var(--srvf-red-on-dark);
+  }
+
+  .el-tabs__item.is-active,
+  .el-select-dropdown__item.is-selected,
+  .el-radio__input.is-checked + .el-radio__label,
+  .el-breadcrumb__inner.is-link:hover,
+  .el-breadcrumb__inner a:hover {
+    color: var(--srvf-red-on-dark);
+  }
+
+  /*
+   * 侧栏激活菜单：流行风格下文字和底色都取自品牌红的色阶（红字压深红底）。
+   * 经典风格是白字压红底，对比度够，不动。
+   */
+  &[data-theme-popular] {
+    body[layout] .el-menu-item.is-active.nest-menu > *,
+    body[layout] .is-active.submenu-title-noDropdown.outer-most > * {
+      color: var(--srvf-red-on-dark);
+    }
+  }
+
   /* 菜单风格-流行 */
   &[data-theme-popular] {
     --pure-theme-sub-menu-active-text: #fff;
@@ -68,7 +121,7 @@ html.dark {
 
       .chrome-tab {
         .tag-title {
-          color: #666;
+          color: #a3a3a3;
         }
 
         &:hover {
@@ -77,9 +130,22 @@ html.dark {
           }
 
           .tag-title {
-            color: #adadad;
+            color: #d0d0d0;
           }
         }
+      }
+    }
+
+    /* 卡片风格下鼠标移出后的页签标题（lay-tag 里写死 #666） */
+    .card-out .tag-title {
+      color: #a3a3a3;
+    }
+
+    /* 激活页签：标题和关闭按钮的品牌红换成浅红（盖过 lay-tag 里的 !important） */
+    .scroll-item.is-active {
+      .tag-title,
+      .chrome-close-btn {
+        color: var(--srvf-red-on-dark) !important;
       }
     }
   }

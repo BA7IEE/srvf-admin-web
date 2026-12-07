@@ -59,7 +59,7 @@ defineExpose({ getRef });
 </script>
 
 <template>
-  <el-form ref="formRef" :model="form" :rules="rules" label-width="88px">
+  <el-form ref="formRef" :model="form" :rules="rules" label-width="96px">
     <el-alert
       v-if="props.violations.length"
       class="mb-3"

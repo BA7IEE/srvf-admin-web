@@ -223,7 +223,9 @@ const groups = computed(() => {
 
 .settings-links {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+
+  /* auto-fill：空出来的格子保留，同组 2 条和 4 条时卡片等宽；auto-fit 会把最后一行拉满 */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
   gap: 10px;
   padding: 0;
   margin: 0;
@@ -284,7 +286,11 @@ const groups = computed(() => {
   --el-collapse-border-color: var(--el-border-color);
   --el-collapse-header-height: 44px;
 
+  /* 浅灰底把「折叠面板」和里面的白卡片分开（报告 2.2：白面板包白卡片，看不出谁包着谁） */
+  padding: 0 12px 12px;
   margin-top: 20px;
+  background: var(--el-fill-color-light);
+  border-radius: 8px;
 
   :deep(.el-collapse-item__header) {
     font-weight: 600;

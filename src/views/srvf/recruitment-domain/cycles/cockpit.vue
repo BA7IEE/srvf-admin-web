@@ -101,7 +101,7 @@ function openEditDialog() {
   const c = cycle.value;
   addDialog({
     title: "编辑招新轮次",
-    width: "42%",
+    width: "600px",
     draggable: true,
     fullscreen: deviceDetection(),
     fullscreenIcon: true,
@@ -265,9 +265,9 @@ onMounted(() => {
       @back="returnFromCockpit"
     >
       <template #title>
-        <span class="cockpit-header__name">
+        <h1 class="cockpit-header__name">
           {{ cycle.year }} · {{ cycle.name }}
-        </span>
+        </h1>
         <el-tag :type="cycle.statusCode === 'open' ? 'success' : 'info'">
           {{ cycleStatusText(cycle.statusCode) }}
         </el-tag>
@@ -484,6 +484,7 @@ onMounted(() => {
             <pure-table
               row-key="id"
               adaptive
+              class="srvf-adaptive-table"
               :adaptiveConfig="{ offsetBottom: 108 }"
               align-whole="center"
               table-layout="auto"
@@ -729,7 +730,7 @@ onMounted(() => {
     <el-dialog
       v-model="precheckVisible"
       title="发放编号预检（将为通过者建立队员档案）"
-      width="72%"
+      width="960px"
       destroy-on-close
     >
       <div v-loading="precheckLoading">
@@ -894,10 +895,10 @@ onMounted(() => {
     <el-dialog
       v-model="batchMarkVisible"
       title="批量标门槛"
-      width="56%"
+      width="800px"
       destroy-on-close
     >
-      <el-form label-width="88px">
+      <el-form label-width="96px">
         <el-form-item label="门槛">
           <el-select v-model="batchMarkThresholdCode" class="w-full">
             <el-option

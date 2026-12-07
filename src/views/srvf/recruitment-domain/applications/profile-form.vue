@@ -62,7 +62,7 @@ defineExpose({ getRef });
 </script>
 
 <template>
-  <el-form ref="formRef" :model="model" label-width="104px">
+  <el-form ref="formRef" :model="model" label-width="96px">
     <el-alert
       v-if="!model.identityEditable"
       type="info"

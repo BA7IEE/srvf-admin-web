@@ -127,9 +127,9 @@ onMounted(() => {
 
 <template>
   <div class="main">
+    <h1 class="srvf-page-title mb-2!">参与月报</h1>
     <SrvfPageIntro
-      title="参与月报"
-      description="按月查看活动、参与和服务时长。单场活动的考勤明细可在活动详情的「参与核对」查看。"
+      title="按月查看活动、参与和服务时长。单场活动的考勤明细可在活动详情的「参与核对」查看。"
     />
 
     <SrvfPermEmpty

@@ -32,7 +32,7 @@ defineExpose({ getRef });
 </script>
 
 <template>
-  <el-form ref="formRef" :model="model" label-width="100px">
+  <el-form ref="formRef" :model="model" label-width="96px">
     <el-form-item label="通知类型">
       <div>
         <span>{{ model.typeLabel }}</span>

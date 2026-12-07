@@ -13,7 +13,7 @@ withDefaults(
   defineProps<{
     /** 读权限门；false 时渲染权限空态（emptyAction/emptyCode），不渲染表格 */
     canRead: boolean;
-    /** PureTableBar 标题（列设置面板抬头，同时也是表格上方大标题） */
+    /** 页面标题：渲染成表格工具栏里的 <h1> */
     title: string;
     /** 列定义：供 PureTableBar 列设置面板 + 表格实际渲染共用 */
     columns: TableColumnList;
@@ -31,6 +31,8 @@ withDefaults(
     flowOnNarrow?: boolean;
     /** 空结果时按内容显示，分页器只在有记录时出现。 */
     compactEmpty?: boolean;
+    /** 表格空状态的文案；不传时用 Element Plus 默认的「暂无数据」 */
+    emptyText?: string;
     /** 已迁入统一列表规范的页面用左对齐，列定义仍可单独指定。 */
     contentAlign?: "center" | "left";
   }>(),
@@ -60,12 +62,11 @@ const columnSlotNames = computed(() =>
       <slot name="filters" />
       <slot name="banner" />
     </template>
-    <PureTableBar
-      v-if="canRead"
-      :title="title"
-      :columns="columns"
-      @refresh="$emit('refresh')"
-    >
+    <PureTableBar v-if="canRead" :columns="columns" @refresh="$emit('refresh')">
+      <!-- 页面标题：工具栏的 title 插槽渲染成 h1，外观与默认的 <p class="font-bold"> 一致 -->
+      <template #title>
+        <h1 class="srvf-page-title truncate">{{ title }}</h1>
+      </template>
       <template #buttons>
         <slot name="buttons" />
       </template>
@@ -73,6 +74,7 @@ const columnSlotNames = computed(() =>
         <pure-table
           :row-key="rowKey"
           adaptive
+          class="srvf-adaptive-table"
           :class="{ 'compact-empty': compactEmpty && !dataList.length }"
           :adaptiveConfig="{ offsetBottom: 108 }"
           :align-whole="contentAlign"
@@ -81,6 +83,7 @@ const columnSlotNames = computed(() =>
           :size="size"
           :data="dataList"
           :columns="dynamicColumns"
+          :empty-text="emptyText"
           :pagination="pagination"
           :paginationSmall="size === 'small' ? true : false"
           :header-cell-style="{
@@ -131,6 +134,7 @@ const columnSlotNames = computed(() =>
 
 :deep(.el-table.compact-empty) {
   height: auto !important;
+  min-height: 0;
 }
 
 :deep(.el-pagination.compact-empty) {
@@ -142,6 +146,7 @@ const columnSlotNames = computed(() =>
 @media (width <= 760px) {
   .flow-on-narrow :deep(.el-table) {
     height: auto !important;
+    min-height: 0;
   }
 }
 </style>

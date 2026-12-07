@@ -57,6 +57,7 @@ onMounted(() => {
         v-model="keyword"
         class="w-48! mr-2!"
         placeholder="搜索队员或组织"
+        aria-label="搜索队员或组织"
         clearable
         @keyup.enter="onFilterChange"
         @clear="onFilterChange"
@@ -68,6 +69,7 @@ onMounted(() => {
         v-model="typeFilter"
         class="w-32! mr-2!"
         placeholder="归属类型"
+        aria-label="归属类型"
         @change="onFilterChange"
       >
         <el-option
@@ -81,6 +83,7 @@ onMounted(() => {
         v-model="statusFilter"
         class="w-36! mr-2!"
         placeholder="归属状态"
+        aria-label="归属状态"
         @change="onFilterChange"
       >
         <el-option

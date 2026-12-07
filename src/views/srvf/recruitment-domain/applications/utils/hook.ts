@@ -316,7 +316,7 @@ export function useRecruitmentApplications(cycleId: string) {
 
     addDialog({
       title: `修改资料 · ${rowSubject(full)}`,
-      width: "44%",
+      width: "600px",
       draggable: true,
       closeOnClickModal: false,
       contentRenderer: () => h(ProfileForm, { formInline: model }),
@@ -510,7 +510,7 @@ export function useRecruitmentApplications(cycleId: string) {
 
   /** 人工 resolve（卡死态；approved→verified 发临时编号〔受容量限〕/ 驳回→未通过） */
   function handleResolve(row: RecruitmentApplication, approved: boolean) {
-    const title = approved ? "通过(发临时编号)" : "驳回";
+    const title = approved ? "通过（发临时编号）" : "驳回";
     ElMessageBox.prompt(
       approved
         ? `确定人工通过「${rowSubject(row)}」并发临时编号吗？受轮次容量限。可填写备注（可空）。`
@@ -569,7 +569,7 @@ export function useRecruitmentApplications(cycleId: string) {
 
     addDialog({
       title: `证件照 · ${rowSubject(row)}`,
-      width: "52%",
+      width: "800px",
       draggable: true,
       hideFooter: true,
       destroyOnClose: true,

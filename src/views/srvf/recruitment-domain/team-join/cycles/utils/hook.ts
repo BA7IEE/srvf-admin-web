@@ -74,7 +74,7 @@ export function useTeamJoinCycles() {
     const isEdit = title === "编辑";
     addDialog({
       title: `${title}入队轮`,
-      width: "40%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

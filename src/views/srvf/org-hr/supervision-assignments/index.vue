@@ -50,6 +50,11 @@ onMounted(() => {
   <SrvfListPage
     :can-read="canRead"
     title="分管总表"
+    :empty-text="
+      canCreate
+        ? '暂无分管记录；可放宽筛选条件，或点「新建分管」添加'
+        : '暂无分管记录；如有筛选条件，可放宽后重试'
+    "
     flow-on-narrow
     :columns="columns"
     :loading="loading"
@@ -76,6 +81,7 @@ onMounted(() => {
         v-model="scopeModeFilter"
         class="w-32! mr-2!"
         placeholder="覆盖范围"
+        aria-label="覆盖范围"
         @change="onFilterChange"
       >
         <el-option
@@ -89,6 +95,7 @@ onMounted(() => {
         v-model="statusFilter"
         class="w-36! mr-2!"
         placeholder="状态"
+        aria-label="状态"
         @change="onFilterChange"
       >
         <el-option

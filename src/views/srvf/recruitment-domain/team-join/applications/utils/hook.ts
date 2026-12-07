@@ -157,7 +157,7 @@ export function useTeamJoinApplications(cycleId: string) {
   function openGateDialog(row: TeamJoinApplication) {
     addDialog({
       title: `标记考核 · ${rowSubject(row)}`,
-      width: "42%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,
@@ -266,7 +266,7 @@ export function useTeamJoinApplications(cycleId: string) {
     }
     addDialog({
       title: `一键入队 · ${rowSubject(row)}`,
-      width: "40%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

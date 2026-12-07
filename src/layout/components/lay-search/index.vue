@@ -16,9 +16,10 @@ function handleTriggerEnter(event: KeyboardEvent) {
 
 <template>
   <div>
+    <!-- 背景与边框由 reset.scss 的 @layer base 统一清掉；xl:px-2! 用来压过其中未进 @layer 的 button{padding:0} -->
     <button
       type="button"
-      class="search-container navbar-bg-hover flex-c h-12 w-10 gap-1.5 xl:w-auto xl:px-2"
+      class="search-container navbar-bg-hover flex-c h-12 w-10 gap-1.5 xl:w-auto xl:px-2!"
       title="找功能（搜索菜单）"
       aria-label="找功能"
       aria-haspopup="dialog"

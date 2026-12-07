@@ -108,12 +108,10 @@ onMounted(() => {
       class="mb-2"
       title="维护大队/中队/组的组织树：行内可查看成员、在任职务、被谁分管，并在「在任职务」里发起任命。"
     />
-    <PureTableBar
-      v-if="canRead"
-      title="组织架构"
-      :columns="columns"
-      @refresh="onSearch"
-    >
+    <PureTableBar v-if="canRead" :columns="columns" @refresh="onSearch">
+      <template #title>
+        <h1 class="srvf-page-title truncate">组织架构</h1>
+      </template>
       <template #buttons>
         <el-button
           v-if="canCreate"
@@ -128,6 +126,7 @@ onMounted(() => {
         <pure-table
           row-key="id"
           adaptive
+          class="srvf-adaptive-table"
           default-expand-all
           showOverflowTooltip
           :adaptiveConfig="{ offsetBottom: 108 }"
@@ -176,6 +175,7 @@ onMounted(() => {
                 link
                 :size="size"
                 :icon="useRenderIcon(More)"
+                aria-label="更多操作"
               />
               <template #dropdown>
                 <el-dropdown-menu>

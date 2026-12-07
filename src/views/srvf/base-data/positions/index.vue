@@ -59,6 +59,7 @@ onMounted(() => {
         v-model="categoryFilter"
         class="w-32! mr-2!"
         placeholder="全部类别"
+        aria-label="全部类别"
         @change="onFilterChange"
       >
         <el-option
@@ -72,6 +73,7 @@ onMounted(() => {
         v-model="statusFilter"
         class="w-32! mr-2!"
         placeholder="全部状态"
+        aria-label="全部状态"
         @change="onFilterChange"
       >
         <el-option

@@ -153,7 +153,7 @@ async function openAssignDialog() {
   };
   addDialog({
     title: `任命 · ${props.orgName}`,
-    width: "52%",
+    width: "800px",
     draggable: true,
     fullscreen: deviceDetection(),
     fullscreenIcon: true,
@@ -250,7 +250,7 @@ function openHistory(row: PositionAssignmentItem) {
   const historyLoading = ref(true);
   addDialog({
     title: `任职历史 · ${memberLabel(row.memberId)} / ${positionLabel(row.positionId)}`,
-    width: "44%",
+    width: "800px",
     draggable: true,
     hideFooter: true,
     contentRenderer: () =>

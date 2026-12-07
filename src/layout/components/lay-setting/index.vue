@@ -430,7 +430,10 @@ onUnmounted(() => removeMatchMedia);
         <button
           v-else
           v-ripple="{ class: 'text-gray-300' }"
+          type="button"
           class="bg-transparent flex-c w-full h-20 rounded-md border border-(--pure-border-color)"
+          aria-label="自定义页宽"
+          title="自定义页宽"
           @click="setStretch(!settings.stretch)"
         >
           <div

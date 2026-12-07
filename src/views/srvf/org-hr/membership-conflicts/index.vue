@@ -52,15 +52,15 @@ onMounted(() => {
         show-icon
         :closable="false"
       />
-      <PureTableBar
-        title="部门归属冲突检查"
-        :columns="columns"
-        @refresh="onSearch"
-      >
+      <PureTableBar :columns="columns" @refresh="onSearch">
+        <template #title>
+          <h1 class="srvf-page-title truncate">部门归属冲突检查</h1>
+        </template>
         <template v-slot="{ size, dynamicColumns }">
           <pure-table
             row-key="type"
             adaptive
+            class="srvf-adaptive-table"
             :adaptiveConfig="{ offsetBottom: 108 }"
             align-whole="center"
             table-layout="auto"

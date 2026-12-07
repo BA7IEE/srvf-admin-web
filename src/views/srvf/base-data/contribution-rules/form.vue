@@ -61,7 +61,7 @@ defineExpose({ getRef });
     ref="ruleFormRef"
     :model="newFormInline"
     :rules="rules"
-    label-width="92px"
+    label-width="120px"
   >
     <el-row :gutter="30">
       <re-col>
@@ -94,7 +94,7 @@ defineExpose({ getRef });
         <el-form-item>
           <template #label>
             <FormLabelTip
-              label="时长门槛(小时)"
+              label="时长门槛（小时）"
               tip="服务时长的分界线：不超过它记「门槛内得分」，超过记「超出门槛得分」；留空表示不分档"
             />
           </template>
