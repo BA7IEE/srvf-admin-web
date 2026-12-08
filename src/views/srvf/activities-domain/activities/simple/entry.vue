@@ -101,7 +101,7 @@ function openCreate() {
   const form = ref<InstanceType<typeof CreateForm>>();
   addDialog({
     title: "筹备单场次活动",
-    width: "min(720px, 96vw)",
+    width: "600px",
     top: "5vh",
     hideFooter: true,
     closeOnClickModal: false,

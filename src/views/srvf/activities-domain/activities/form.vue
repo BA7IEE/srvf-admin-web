@@ -166,7 +166,7 @@ defineExpose({ getRef });
     ref="ruleFormRef"
     :model="newFormInline"
     :rules="rules"
-    label-width="92px"
+    label-width="96px"
     @focusin="keepEditFocusVisible"
   >
     <!-- 终态提示:说清还能改什么,免得用户挨个试哪个字段被拒 -->

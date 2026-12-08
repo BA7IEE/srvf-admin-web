@@ -92,7 +92,7 @@ defineExpose({ getRef });
       >保存草稿不会发送提醒。要让目标受众看到通知，请保存后在列表发布。</template
     >
   </p>
-  <el-form ref="formRef" :model="model" :rules="rules" label-width="88px">
+  <el-form ref="formRef" :model="model" :rules="rules" label-width="96px">
     <el-form-item label="标题" prop="title">
       <el-input v-model="model.title" maxlength="200" />
     </el-form-item>

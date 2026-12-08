@@ -79,7 +79,7 @@ defineExpose({ getRef });
 </script>
 
 <template>
-  <el-form ref="formRef" :model="model" :rules="rules" label-width="92px">
+  <el-form ref="formRef" :model="model" :rules="rules" label-width="96px">
     <template v-if="mode === 'sms'">
       <el-form-item
         v-for="field in smsFields"

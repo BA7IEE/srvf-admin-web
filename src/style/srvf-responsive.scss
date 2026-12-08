@@ -9,7 +9,8 @@
   min-height: 60px;
 }
 
-.h-15.justify-between > p {
+.h-15.justify-between > p,
+.h-15.justify-between > .srvf-page-title {
   flex-shrink: 0;
 }
 
@@ -61,5 +62,20 @@
   .el-drawer.rtl,
   .el-drawer.ltr {
     width: 100% !important;
+  }
+
+  /*
+   * 长弹窗的提交按钮在屏幕最底部，要滚到底才能看到。把底部按钮区吸在视口底部：
+   * 弹窗本身不滚动（滚动的是 .el-overlay-dialog），所以 sticky 的参照物是视口；
+   * 弹窗短于一屏时 sticky 不起作用，按钮仍在原位。
+   */
+  .el-dialog:not(.is-fullscreen) .el-dialog__footer,
+  .el-dialog:not(.is-fullscreen) .srvf-dialog-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    padding-top: 12px;
+    background: var(--el-dialog-bg-color);
+    box-shadow: 0 -1px 0 var(--el-border-color-lighter);
   }
 }

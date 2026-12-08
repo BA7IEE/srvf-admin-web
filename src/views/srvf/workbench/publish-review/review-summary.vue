@@ -25,17 +25,24 @@ const previewLimit = 3;
 const changePreview = computed(() => {
   const facts = props.changes ?? [];
   const entries: { label: string; text: string }[] = [];
-  // changeFacts emits adjacent old/new pairs, with activity fields first.
-  for (let i = 0; i < facts.length && entries.length < previewLimit; i += 2) {
-    const before = facts[i].value;
-    const after = facts[i + 1]?.value;
-    if (before === undefined || after === undefined) continue;
-    entries.push({
-      label: facts[i].label.slice(1),
-      text: previewChange(before, after)
-    });
+  // Activity facts are old/new pairs; structural groups describe one session each.
+  let count = 0;
+  for (let i = 0; i < facts.length; i++) {
+    const fact = facts[i];
+    if (fact.children) {
+      if (count++ < previewLimit)
+        entries.push({ label: fact.label, text: "见完整变更" });
+      continue;
+    }
+    const after = facts[++i]?.value;
+    if (fact.value === undefined || after === undefined) continue;
+    if (count++ < previewLimit)
+      entries.push({
+        label: fact.label.slice(1),
+        text: previewChange(fact.value, after)
+      });
   }
-  return { entries, remaining: facts.length / 2 - entries.length };
+  return { entries, remaining: count - entries.length };
 });
 
 function previewChange(before: string, after: string) {

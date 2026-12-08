@@ -3,9 +3,10 @@ import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {registerHooks} from 'node:module';
-registerHooks({resolve(s,c,next){return next(c.parentURL?.includes('/publish-review/')&&['./snapshot','./policy-rules','./policy-binding'].includes(s)?s+'.ts':s,c);}});
+registerHooks({resolve(s,c,next){return next(c.parentURL?.includes('/publish-review/')&&s.startsWith('.') && !s.endsWith('.ts')?s+'.ts':s,c);}});
 const binding=await import('../src/views/srvf/workbench/publish-review/policy-binding.ts');
 const state=await import('../src/views/srvf/workbench/publish-review/state.ts');
+const {verifyRegistrationForms}=await import('../src/views/srvf/workbench/publish-review/registration-form.ts');
 const data=()=>JSON.parse(readFileSync(new URL('./fixtures/publish-review-v5.synthetic.json',import.meta.url)));
 test('source-shaped V5 non-null policies support approval without catalog permissions',()=>{
   const {review,policies}=data();const coverage=binding.bindReferencedPolicies(review,policies);
@@ -55,4 +56,249 @@ test('definitions/versions remain immutable; changed display facts require anoth
 test('exact referenced-policy contract source bytes are retained separately from mocks/live evidence',()=>{
   const bytes=readFileSync(new URL('./fixtures/referenced-policies-contract.txt',import.meta.url));
   assert.equal(bytes.length,8678);assert.equal(createHash('sha256').update(bytes).digest('hex'),'0bf652c3bcf64644b661edc5ce93315777c7b1a43c79b1699a0a64c452b85f64');
+});
+
+const attachmentField = {
+  label: '合成报名附件', options: null, helpText: null, maxValue: null,
+  minValue: null, required: true, typeCode: 'file', fieldCode: 'qa_proof',
+  maxLength: null, minLength: null, sortOrder: 0, exportable: false,
+  maxSelections: null, visibilityCode: 'self_only'
+};
+const attachmentForm = {
+  definition: { fields: [attachmentField] },
+  schemaHash: '5e0122ac4ee1b8fa7e8afa146f695bbcd75ef583014a8399300043cc1159d0c5'
+};
+const approver = ['activity-review.read.request', 'activity.publish.record'];
+
+function withForms(form = attachmentForm) {
+  const { review, policies } = data();
+  review.snapshot.registrationForm = structuredClone(form);
+  review.snapshot.base.registrationForm = structuredClone(form);
+  return { review, policies };
+}
+
+function definitionHash(definition) {
+  const json = JSON.stringify(definition, (_key, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+      : value);
+  return createHash('sha256').update(json, 'utf8').digest('hex');
+}
+
+test('V9 renders the full frozen attachment requirement on both sides before allowing independent approval', async () => {
+  const { review, policies } = withForms();
+  const coverage = binding.bindReferencedPolicies(review, policies);
+  assert(!state.canDecide(review, 'reviewer', approver, 'approve', coverage));
+  await verifyRegistrationForms(review.snapshot);
+  const { sections, issues } = state.projectReview(review, coverage);
+  assert.deepEqual(issues, []);
+  const target = sections.find(fact => fact.label === '报名表单');
+  const base = sections.find(fact => fact.label.includes('冻结原基线'))
+    .children.find(fact => fact.label === '报名表单');
+  assert.deepEqual(base, target);
+  const fields = target.children.find(fact => fact.label === '报名字段').children;
+  assert.equal(fields.length, 1);
+  assert.deepEqual(Object.fromEntries(fields[0].children.map(({label, value}) => [label, value])), {
+    字段代码: 'qa_proof', 字段名称: '合成报名附件', 字段类型: '文件附件（file）',
+    填写说明: '未设置', 必填: '是', 答案可见范围: '仅本人（self_only）', 可导出: '否',
+    排序: '0', 最小值: '未设置', 最大值: '未设置', 最短长度: '未设置', 最长长度: '未设置',
+    最多可选项数: '未设置', 选项: '未设置'
+  });
+  assert.equal(target.children.find(fact => fact.label === '报名表单校验值').value,
+    attachmentForm.schemaHash);
+  assert(state.canDecide(review, 'reviewer', approver, 'approve', coverage));
+  assert(!state.canDecide(review, review.submittedByUserId, approver, 'approve', coverage));
+  assert(!state.canDecide(review, 'reviewer', [approver[0]], 'approve', coverage));
+  assert(!state.canDecide(review, 'reviewer', approver, 'approve'));
+});
+
+test('V9 distinguishes null from a missing form and renders different base and target values', async () => {
+  const { review, policies } = withForms(null);
+  const coverage = binding.bindReferencedPolicies(review, policies);
+  const projection = state.projectReview(review, coverage);
+  assert.deepEqual(projection.issues, []);
+  assert.equal(projection.sections.find(fact => fact.label === '报名表单').value, '未设置');
+  review.snapshot.registrationForm = structuredClone(attachmentForm);
+  await verifyRegistrationForms(review.snapshot);
+  const different = state.projectReview(review, binding.bindReferencedPolicies(review, policies));
+  assert.deepEqual(different.issues, []);
+  const base = different.sections.find(fact => fact.label.includes('冻结原基线'));
+  assert.equal(base.children.find(fact => fact.label === '报名表单').value, '未设置');
+  assert(different.sections.find(fact => fact.label === '报名表单').children.length);
+});
+
+test('V9 keeps either side fail-closed on unknown or malformed form contracts', async () => {
+  const bad = [
+    target => delete target.registrationForm,
+    target => { target.registrationForm = []; },
+    target => { target.registrationForm.schemaHash = 'not-a-hash'; },
+    target => { target.registrationForm.extra = true; },
+    target => { target.registrationForm.definition.extra = true; },
+    target => { target.registrationForm.definition.fields = []; },
+    target => target.registrationForm.definition.fields.push(structuredClone(attachmentField)),
+    ...[
+      field => { field.extra = true; },
+      field => { field.typeCode = 'unknown_file'; },
+      field => { field.visibilityCode = 'public'; },
+      field => { field.required = 'true'; },
+      field => { field.sortOrder = -1; },
+      field => { field.options = []; },
+      field => { field.maxLength = 1; },
+      field => { field.governance = { purposeCode: 'unknown' }; },
+      field => { field.typeCode = 'single_choice'; field.options = [{ value: 'a', label: '甲', extra: true }]; },
+      field => { field.typeCode = 'number'; field.minValue = '999999999999.999999'; field.maxValue = '999999999999.999998'; },
+      field => { delete field.exportable; }
+    ].map(mutate => target => mutate(target.registrationForm.definition.fields[0]))
+  ];
+  for (const side of ['base', 'target']) {
+    for (const mutate of bad) {
+      const { review, policies } = withForms();
+      const target = side === 'base' ? review.snapshot.base : review.snapshot;
+      mutate(target);
+      const form = target.registrationForm;
+      if (/^[0-9a-f]{64}$/.test(form?.schemaHash))
+        form.schemaHash = definitionHash(form.definition);
+      await verifyRegistrationForms(review.snapshot);
+      const coverage = binding.bindReferencedPolicies(review, policies);
+      const path = side === 'base' ? '冻结申请.base.registrationForm' : '冻结申请.registrationForm';
+      assert(state.projectReview(review, coverage).issues.some(issue => issue.startsWith(path)));
+      assert(!state.canDecide(review, 'reviewer', approver, 'approve', coverage));
+      assert(state.canDecide(review, 'reviewer', [...approver, 'activity-review.return.request'], 'return', coverage));
+    }
+  }
+});
+
+test('V9 binds both definitions to their own hashes and preserves independent return', async () => {
+  for (const side of ['base', 'target']) {
+    const {review, policies} = withForms();
+    const form = (side === 'base' ? review.snapshot.base : review.snapshot).registrationForm;
+    await verifyRegistrationForms(review.snapshot);
+    const canApprove = () => state.canDecide(review, 'reviewer', approver, 'approve',
+      binding.bindReferencedPolicies(review, policies));
+    assert(canApprove());
+    form.definition.fields[0].required = false;
+    assert(!canApprove(), 'previous proof must not cover mutated content');
+    await verifyRegistrationForms(review.snapshot);
+    const coverage = binding.bindReferencedPolicies(review, policies);
+    const path = side === 'base' ? '冻结申请.base.registrationForm' : '冻结申请.registrationForm';
+    assert(state.projectReview(review, coverage).issues.some(issue => issue.startsWith(path)));
+    assert(!canApprove());
+    assert(state.canDecide(review, 'reviewer', [...approver, 'activity-review.return.request'], 'return', coverage));
+    form.schemaHash = '73549e1534fe48052def68e17d1b3ea434e22121b0aa005ccf0677fb4009d21b';
+    assert(!canApprove());
+    await verifyRegistrationForms(review.snapshot);
+    assert(canApprove(), 'valid differing base and target must pass');
+  }
+});
+
+test('a failed form digest blocks approval but does not prevent return', async ({mock}) => {
+  mock.method(globalThis.crypto.subtle, 'digest', async () => {
+    throw new Error('digest unavailable');
+  });
+  const {review, policies} = withForms();
+  await verifyRegistrationForms(review.snapshot);
+  const coverage = binding.bindReferencedPolicies(review, policies);
+  assert(!state.canDecide(review, 'reviewer', approver, 'approve', coverage));
+  assert(state.canDecide(review, 'reviewer', [...approver, 'activity-review.return.request'], 'return', coverage));
+});
+
+test('V9 covers the closed canonical field types and ordinary governance without dropping constraints', async () => {
+  const options = [{value: 'a', label: '甲'}, {value: 'b', label: '乙'}];
+  const variants = {
+    short_text: {minLength: 0, maxLength: 40},
+    long_text: {maxLength: 200},
+    number: {minValue: '-0.25', maxValue: '12.345678'},
+    date: {},
+    single_choice: {options},
+    multi_choice: {options, maxSelections: 2},
+    file: {},
+    confirmation: {}
+  };
+  const governance = {
+    purposeCode: 'activity_specific_note', dataClassCode: 'ordinary',
+    retentionPolicyCode: 'activity_lifecycle', maskingPolicyCode: 'none', prefillSourceCode: null
+  };
+  const fields = Object.entries(variants).map(([typeCode, constraints], sortOrder) => ({
+    ...attachmentField, ...constraints, typeCode, fieldCode: typeCode, sortOrder: sortOrder < 2 ? 0 : sortOrder,
+    helpText: '合成填写说明', visibilityCode: 'self_and_registration_staff', governance
+  }));
+  // API sorts long_text before short_text for the shared sortOrder.
+  [fields[0], fields[1]] = [fields[1], fields[0]];
+  const definition = { fields };
+  const { review, policies } = withForms({ definition, schemaHash: definitionHash(definition) });
+  review.snapshot.registrationForm.definition.fields.reverse();
+  await verifyRegistrationForms(review.snapshot);
+  const projection = state.projectReview(review, binding.bindReferencedPolicies(review, policies));
+  assert.deepEqual(projection.issues, []);
+  assert.deepEqual(
+    projection.sections.find(fact => fact.label === '报名表单'),
+    projection.sections.find(fact => fact.label.includes('冻结原基线'))
+      .children.find(fact => fact.label === '报名表单')
+  );
+  const rendered = JSON.stringify(projection.sections.find(fact => fact.label === '报名表单'));
+  for (const text of [...Object.keys(variants), '-0.25', '12.345678', '合成填写说明',
+    '活动说明（activity_specific_note）', '活动生命周期（activity_lifecycle）', '甲', '乙']) {
+    assert(rendered.includes(text), text);
+  }
+});
+
+test('V9 structural change approves only with complete, unchanged default policies and bound new scopes', () => {
+  const {review,policies} = data();
+  review.requestType = 'change';
+  review.changeDiff = {kind:'proposal-v9',activityFields:[]};
+  const s = review.snapshot;
+  s.metricSelectionExplicit = s.timePolicySelectionExplicit = s.contributionPolicySelectionExplicit = false;
+  const session = s.sessions[0];
+  const resolution = s.resolvedConfig.sessions[0];
+  const [position] = session.positions;
+  const [resolved] = resolution.positions;
+  session.positions.push({...position,positionId:null,clientRef:'mobile-new-job',code:'new-job',name:'新岗位'});
+  resolution.positions.push({...resolved,positionId:null,code:'new-job'});
+  for (const env of [s.timePolicyPointers,s.contributionPolicyPointers]) {
+    const prior = env.resolved.find(item => item.scope.layerCode === 'position');
+    const scope = {...prior.scope,positionId:'mobile-new-job'};
+    env.resolved.push({...prior,scope});
+    env.referenceKinds[[scope.layerCode,btoa(scope.sessionId),btoa(scope.positionId)].join(":")] =
+      {sessionRefKind:'id',positionRefKind:'clientRef'};
+  }
+
+  const actor = 'reviewer';
+  const permissions = ['activity-review.read.request','activity.publish.record'];
+  const coverage = binding.bindReferencedPolicies(review,policies);
+  assert.deepEqual(state.projectReview(review,coverage).issues,[]);
+  assert(state.canDecide(review,actor,permissions,'approve',coverage));
+  assert(!state.canDecide(review,actor,permissions,'approve'));
+  const bad = structuredClone(review);
+  bad.snapshot.timePolicyPointers.selectionRevision++;
+  const changed = binding.bindReferencedPolicies(bad,policies);
+  assert(!state.canDecide(bad,actor,permissions,'approve',changed));
+  bad.snapshot.timePolicyPointers.resolved.pop();
+  assert.throws(()=>binding.bindReferencedPolicies(bad,policies));
+});
+
+test('V7 and V8 frozen forms show the verified attachment on both sides and reject tampering', async () => {
+  for (const version of [7, 8]) {
+    const { review } = withForms();
+    const snapshot = review.snapshot;
+    snapshot.schemaVersion = version;
+    const project = () => state.projectReview(review);
+    const formIssues = () => project().issues.filter(issue => issue.includes('registrationForm'));
+    assert.equal(formIssues().length, 2);
+    await verifyRegistrationForms(snapshot);
+    assert.deepEqual(formIssues(), []);
+    const sections = project().sections;
+    const proposal = sections.find(section => section.label === '报名表单');
+    const baseline = sections.find(section => section.label.includes('冻结原基线')).children
+      .find(section => section.label === '报名表单');
+    assert.deepEqual(proposal, baseline);
+    assert(JSON.stringify(proposal).includes('文件附件'));
+    for (const side of [snapshot, snapshot.base]) {
+      side.registrationForm.definition.fields[0].required = false;
+      await verifyRegistrationForms(snapshot);
+      assert(formIssues().length > 0);
+      side.registrationForm.definition.fields[0].required = true;
+      await verifyRegistrationForms(snapshot);
+      assert.deepEqual(formIssues(), []);
+    }
+  }
 });

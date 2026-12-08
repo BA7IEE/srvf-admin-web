@@ -496,7 +496,7 @@ export const CYCLE_STATUS_LABEL: Record<string, string> = {
 /** 报名状态码 → 中文（后端 APP_STATUS_*；含历史兼容 pending_verification / 卡死态 mismatch）。 */
 export const APP_STATUS_LABEL: Record<string, string> = {
   pending_verification: "待核验",
-  verified: "已核验(临时编号)",
+  verified: "已核验（临时编号）",
   manual_review: "人工待核",
   mismatch: "核验不匹配",
   rejected: "未通过",

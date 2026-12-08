@@ -96,6 +96,7 @@ const {
               v-model="filters.q"
               clearable
               placeholder="搜索名称 / code"
+              aria-label="搜索名称或编码"
               :prefix-icon="useRenderIcon(Search)"
               @keyup.enter="fetchStandards"
               @clear="fetchStandards"
@@ -105,6 +106,7 @@ const {
                 v-model="filters.kind"
                 clearable
                 placeholder="类型"
+                aria-label="类型"
                 @change="fetchStandards"
               >
                 <el-option label="具体证书" value="CREDENTIAL" />
@@ -114,6 +116,7 @@ const {
                 v-model="filters.status"
                 clearable
                 placeholder="状态"
+                aria-label="状态"
                 @change="fetchStandards"
               >
                 <el-option label="草稿" value="DRAFT" />
@@ -126,6 +129,7 @@ const {
                 v-model="filters.categoryCode"
                 clearable
                 placeholder="证书大类"
+                aria-label="证书大类"
                 @change="fetchStandards"
               >
                 <el-option
@@ -139,6 +143,7 @@ const {
                 v-model="filters.levelCode"
                 clearable
                 placeholder="证书等级"
+                aria-label="证书等级"
                 @change="fetchStandards"
               >
                 <el-option
@@ -208,7 +213,11 @@ const {
                   :tag-dict="STANDARD_STATUS_TAG"
                 />
                 <el-dropdown v-if="canUpdate || canDelete" trigger="click">
-                  <el-button link :icon="useRenderIcon(More)" />
+                  <el-button
+                    link
+                    :icon="useRenderIcon(More)"
+                    aria-label="更多操作"
+                  />
                   <template #dropdown>
                     <el-dropdown-menu>
                       <el-dropdown-item v-if="canUpdate">
@@ -264,15 +273,16 @@ const {
 
       <!-- 右：选中标准的认定规则版本 -->
       <div :class="[deviceDetection() ? 'w-full' : 'flex-1', 'min-w-0']">
-        <PureTableBar
-          :title="
-            selectedStandard
-              ? `认定规则 · ${selectedStandard.name}`
-              : '认定规则'
-          "
-          :columns="policyColumns"
-          @refresh="fetchPolicies"
-        >
+        <PureTableBar :columns="policyColumns" @refresh="fetchPolicies">
+          <template #title>
+            <h1 class="srvf-page-title truncate">
+              {{
+                selectedStandard
+                  ? `认定规则 · ${selectedStandard.name}`
+                  : "认定规则"
+              }}
+            </h1>
+          </template>
           <template #buttons>
             <el-button
               v-if="canCreatePolicy"
@@ -324,6 +334,7 @@ const {
               <pure-table
                 row-key="id"
                 adaptive
+                class="srvf-adaptive-table"
                 show-overflow-tooltip
                 :adaptiveConfig="{ offsetBottom: 108 }"
                 align-whole="center"

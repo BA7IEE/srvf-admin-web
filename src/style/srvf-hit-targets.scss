@@ -1,0 +1,59 @@
+/*
+ * 点击热区：WCAG 2.2 AA（2.5.8）要求可点击目标至少 24×24 CSS 像素。
+ *
+ * 2026-12-07 巡检：1440 宽下 28.1% 的可点击元素小于 24px（表格文字按钮 20px 高、
+ * 行复选框 14×14、工具栏图标 16px 宽、面包屑链接 16px 高）。
+ * 下面的规则只放大热区，不改按钮 / 复选框 / 图标本身的视觉尺寸；表格行高会从约 41px
+ * 增到约 44px。
+ */
+
+/* 表格外的文字按钮（筛选栏「查询 / 重置」、工作台卡片上的「去配置」等） */
+.el-button.is-link,
+.el-button.is-text {
+  min-height: 24px;
+}
+
+/*
+ * 表格里的文字按钮（编辑 / 删除 / 查看详情 / 更多…）默认 20–24px 高；只有图标的 20×20。
+ * 写在上面一条之后并多带一个类名，否则同为 (0,2,0) 的 .el-button.is-link 会按顺序盖掉它。
+ */
+.el-table .el-button,
+.el-table .el-button.is-link,
+.el-table .el-button.is-text {
+  min-width: 28px;
+  min-height: 28px;
+}
+
+/*
+ * 表格行 / 表头的复选框：14×14 的方框不动，用内边距把 label 撑到 24×24；
+ * 负外边距抵消掉，列宽和方框位置都不变（Element Plus 给 .el-checkbox 留了 30px 右外边距）。
+ */
+.el-table .el-checkbox {
+  padding: 5px;
+  margin: -5px 25px -5px -5px;
+}
+
+/* 面包屑链接（role="link" 的 span）只有 16px 高；它是行内元素，要先转成 inline-flex 高度才生效 */
+.el-breadcrumb__inner {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+/* el-link（如附件列表的「预览」）23px 高 */
+.el-link {
+  min-height: 24px;
+}
+
+/*
+ * 表格工具栏的图标（刷新 / 密度 / 列设置 / 全屏）：svg 文件自带 width/height=32，
+ * 类名只压了宽度，所以实际是 16×32 的盒子。用内边距把热区撑到 24×24 并收成 16×16，
+ * 负外边距让工具栏的排版尺寸保持不变。只选直接子级，工具栏里按钮内的图标不受影响。
+ */
+.h-15.justify-between > .flex-ac > svg {
+  box-sizing: content-box;
+  width: 16px;
+  height: 16px;
+  padding: 4px;
+  margin: -4px;
+}

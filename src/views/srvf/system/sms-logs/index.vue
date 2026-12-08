@@ -33,6 +33,7 @@ onMounted(() => {
   <SrvfListPage
     :can-read="canRead"
     title="短信日志"
+    empty-text="暂无短信记录，可核对手机号后重试"
     intro="短信发送记录：核对某手机号是否收到短信、排查发送失败原因。"
     :columns="columns"
     :loading="loading"
@@ -49,6 +50,7 @@ onMounted(() => {
         v-model="phone"
         class="w-52!"
         placeholder="按手机号精确查"
+        aria-label="按手机号精确查"
         clearable
         :prefix-icon="useRenderIcon(Search)"
         @keyup.enter="onFilterChange"

@@ -142,7 +142,7 @@ defineExpose({ getRef });
     ref="ruleFormRef"
     :model="newFormInline"
     :rules="rules"
-    label-width="120px"
+    label-width="96px"
   >
     <el-alert
       class="mb-4"

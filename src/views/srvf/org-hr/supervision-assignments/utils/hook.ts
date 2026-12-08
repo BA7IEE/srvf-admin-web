@@ -229,7 +229,7 @@ export function useSupervisionAssignments() {
     }
     addDialog({
       title: "新建分管",
-      width: "52%",
+      width: "800px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

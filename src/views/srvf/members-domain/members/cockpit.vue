@@ -266,7 +266,7 @@ async function handleGrantAccount() {
 function openBindAccountDialog() {
   addDialog({
     title: "绑定既有账号",
-    width: "32%",
+    width: "600px",
     draggable: true,
     fullscreen: deviceDetection(),
     closeOnClickModal: false,
@@ -785,9 +785,7 @@ onMounted(() => {
       @back="returnFromCockpit"
     >
       <template #title>
-        <span class="cockpit-header__name">{{
-          formatVisibleMember(detail)
-        }}</span>
+        <h1 class="cockpit-header__name">{{ formatVisibleMember(detail) }}</h1>
         <el-tag :type="detail.status === 'ACTIVE' ? 'success' : 'info'">
           {{ detail.status === "ACTIVE" ? "在队" : "离队" }}
         </el-tag>
@@ -978,6 +976,7 @@ onMounted(() => {
                 <pure-table
                   row-key="id"
                   adaptive
+                  class="srvf-adaptive-table"
                   :adaptiveConfig="{ offsetBottom: 108 }"
                   align-whole="center"
                   table-layout="auto"
@@ -1069,6 +1068,7 @@ onMounted(() => {
                 <pure-table
                   row-key="id"
                   adaptive
+                  class="srvf-adaptive-table"
                   :adaptiveConfig="{ offsetBottom: 108 }"
                   align-whole="center"
                   table-layout="auto"
@@ -1126,6 +1126,7 @@ onMounted(() => {
                 <pure-table
                   row-key="supervisionAssignmentId"
                   adaptive
+                  class="srvf-adaptive-table"
                   :adaptiveConfig="{ offsetBottom: 108 }"
                   align-whole="center"
                   table-layout="auto"
@@ -1259,6 +1260,7 @@ onMounted(() => {
                 <pure-table
                   row-key="id"
                   adaptive
+                  class="srvf-adaptive-table"
                   :adaptiveConfig="{ offsetBottom: 108 }"
                   align-whole="center"
                   table-layout="auto"
@@ -1518,6 +1520,7 @@ onMounted(() => {
                 <pure-table
                   row-key="id"
                   adaptive
+                  class="srvf-adaptive-table"
                   :adaptiveConfig="{ offsetBottom: 108 }"
                   align-whole="center"
                   table-layout="auto"
@@ -1595,6 +1598,7 @@ onMounted(() => {
                 <pure-table
                   row-key="id"
                   adaptive
+                  class="srvf-adaptive-table"
                   :adaptiveConfig="{ offsetBottom: 108 }"
                   align-whole="center"
                   table-layout="auto"

@@ -74,7 +74,7 @@ defineExpose({ getRef });
         v-model="model.extendedUntil"
         type="date"
         value-format="YYYY-MM-DD"
-        placeholder="部门考核可延长综合评估有效期(可空)"
+        placeholder="部门考核可延长综合评估有效期（可空）"
         class="w-full!"
       />
     </el-form-item>

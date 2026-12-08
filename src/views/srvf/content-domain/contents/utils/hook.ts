@@ -298,7 +298,7 @@ export function useContents() {
 
     const dialogOptions = {
       title: `${title}内容`,
-      width: "60%",
+      width: "800px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

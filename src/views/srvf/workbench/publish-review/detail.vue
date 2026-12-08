@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { verifyMetricDocuments } from "./metrics";
+import { verifyRegistrationForms } from "./registration-form";
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import {
   onBeforeRouteLeave,
@@ -48,7 +49,8 @@ const route = useRoute(),
   router = useRouter(),
   userStore = useUserStoreHook();
 const id = computed(() => String(route.params.reviewId ?? ""));
-const review = ref<PublishReview | null>(null),
+// Keep fetched snapshot objects intact for the registration-form verification proof.
+const review = shallowRef<PublishReview | null>(null),
   userId = ref("");
 const permissions = ref<string[]>([]);
 const loading = ref(false),
@@ -183,7 +185,11 @@ async function read(round: number) {
   ensure(round);
   if (result.code !== 0) throw Error("未取得有效审核内容。");
   const value = reviewRecord(result.data, id.value);
-  value.frozenMetricSets = await verifyMetricDocuments(value.frozenMetricSets);
+  const [metricSets] = await Promise.all([
+    verifyMetricDocuments(value.frozenMetricSets),
+    verifyRegistrationForms(value.snapshot)
+  ]);
+  value.frozenMetricSets = metricSets;
   ensure(round);
   return value;
 }
@@ -641,7 +647,7 @@ onBeforeUnmount(() => {
     <el-dialog
       :model-value="!!dialog"
       :title="dialog === 'approve' ? approveTitle : '退回修改'"
-      width="min(560px, 94vw)"
+      width="600px"
       :close-on-click-modal="false"
       :close-on-press-escape="!busy"
       :show-close="!busy"

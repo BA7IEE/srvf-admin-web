@@ -4,6 +4,10 @@ import type {
 } from "@/api/srvf-activity-publish-review";
 import { simpleChangeChildren } from "../../activities-domain/activities/simple/published-layout";
 import { beijingInput } from "../../activities-domain/activities/simple/state";
+import {
+  structuralChangeFacts,
+  unchangedPolicySelection
+} from "./structural-change";
 import { canonical } from "./metrics";
 import { objectValue, type FrozenFact } from "./snapshot";
 
@@ -71,7 +75,6 @@ export function changeFacts(review: PublishReview): FrozenFact[] | null {
   const keys = activityKeys.filter(key => before[key] !== after[key]);
   const reported = review.changeDiff.activityFields;
   if (
-    !keys.length ||
     !Array.isArray(reported) ||
     canonical([...keys].sort()) !== canonical([...reported].sort())
   )
@@ -114,6 +117,20 @@ export function changeFacts(review: PublishReview): FrozenFact[] | null {
     );
   }
   for (const k of keys) compare(labels[k], k, before[k], after[k]);
+  if (
+    Object.keys(expected).every(
+      k =>
+        k === "sessions" ||
+        k === "resolvedConfig" ||
+        (["timePolicyPointers", "contributionPolicyPointers"].includes(k) &&
+          unchangedPolicySelection(expected[k], s[k])) ||
+        canonical(expected[k]) === canonical(s[k])
+    )
+  ) {
+    const structure = structuralChangeFacts(s.base, s);
+    if (structure) return [...facts, ...structure];
+  }
+  if (!keys.length) return null;
   if (keys.some(k => k !== "title" && k !== "description")) {
     const session = onlyRecord(expected.sessions),
       position = onlyRecord(session?.positions);

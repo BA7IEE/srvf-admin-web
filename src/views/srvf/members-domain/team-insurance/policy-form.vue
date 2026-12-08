@@ -40,7 +40,7 @@ defineExpose({ getRef });
 </script>
 
 <template>
-  <el-form ref="formRef" :model="model" :rules="rules" label-width="84px">
+  <el-form ref="formRef" :model="model" :rules="rules" label-width="96px">
     <el-form-item label="保险公司" prop="insurerName">
       <el-input v-model="model.insurerName" maxlength="100" />
     </el-form-item>

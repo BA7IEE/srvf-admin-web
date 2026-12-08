@@ -1,0 +1,23 @@
+/*
+ * 自适应表格（pure-table 的 adaptive）由 @pureadmin/table 用行内 height 撑满剩余视口：
+ *   height = 视口高度 − 表格顶部位置 − offsetBottom
+ * 视口矮、或表格上方内容多时，这个高度会不足几行，极端时只剩表头、数据行看不见。
+ * min-height 会压过行内 height，保证至少能看到表头 + 5 行（40 + 5 × 41 ≈ 260px）。
+ *
+ * 用法：<pure-table adaptive class="srvf-adaptive-table" …>
+ * 需要随内容展开的表格（空态、窄屏），在组件里用 min-height: 0 覆盖。
+ */
+.el-table.srvf-adaptive-table {
+  min-height: 260px;
+}
+
+/*
+ * 页面标题：列表页通过 PureTableBar 的 title 插槽渲染成 <h1 class="srvf-page-title">，
+ * 外观沿用工具栏默认的 <p class="font-bold">（字号、行高随工具栏）。
+ */
+.srvf-page-title {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 700;
+  line-height: inherit;
+}

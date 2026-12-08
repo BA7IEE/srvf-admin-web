@@ -48,6 +48,11 @@ onMounted(() => {
   <SrvfListPage
     :can-read="canRead"
     title="职务规则（组织类别 × 职务）"
+    :empty-text="
+      canCreate
+        ? '暂无职务规则；可清空筛选条件，或点「新建规则」添加'
+        : '暂无职务规则；可清空筛选条件后重试'
+    "
     intro="约束每类组织可设哪些职务、人数上下限，任命时系统会按此校验。"
     :columns="columns"
     :loading="loading"
@@ -64,6 +69,7 @@ onMounted(() => {
         v-model="nodeTypeFilter"
         class="w-40! mr-2!"
         placeholder="全部组织类别"
+        aria-label="全部组织类别"
         clearable
         @change="onFilterChange"
       >
@@ -78,6 +84,7 @@ onMounted(() => {
         v-model="positionFilter"
         class="w-36! mr-2!"
         placeholder="全部职务"
+        aria-label="全部职务"
         clearable
         filterable
         @change="onFilterChange"
@@ -93,6 +100,7 @@ onMounted(() => {
         v-model="statusFilter"
         class="w-32! mr-2!"
         placeholder="全部状态"
+        aria-label="全部状态"
         @change="onFilterChange"
       >
         <el-option

@@ -184,7 +184,7 @@ export function usePositionRules() {
     };
     addDialog({
       title: `${title}职务规则`,
-      width: "46%",
+      width: "800px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

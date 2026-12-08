@@ -1,5 +1,9 @@
 /** Read-only coverage of ea4a3579 proposal fields. Unknown/complex facts never disappear into approval. */
 import { metricFacts } from "./metrics";
+import {
+  registrationFormFacts,
+  supportsFrozenFormVersion
+} from "./registration-form";
 import type { PolicyFacts } from "./policy-binding";
 export type FrozenFact = {
   label: string;
@@ -35,7 +39,7 @@ const activity: Shape = {
   defaultLocationRequired: "默认要求定位|b?",
   archiveWaitingDays: "归档等待（天）|n"
 };
-const position: Shape = {
+const position = {
   positionId: "岗位标识|s?",
   clientRef: "岗位临时引用|s?",
   code: "岗位代码|s",
@@ -54,7 +58,7 @@ const position: Shape = {
   sortOrder: "排序|n",
   cancelled: "已取消|b"
 };
-const session: Shape = {
+const session = {
   sessionId: "场次标识|s?",
   clientRef: "场次临时引用|s?",
   code: "场次代码|s",
@@ -87,7 +91,19 @@ const resolved = (value: string): Shape => ({
   value: `最终值|${value}`,
   source: "取值来源|s"
 });
-const resolvedSession: Shape = {
+const resolvedPosition = {
+  positionId: "岗位标识|s?",
+  code: "岗位代码|s",
+  cancelled: "已取消|b",
+  locationRequired: "要求定位|b",
+  radiusMeters: "定位半径（米）|n?",
+  locationPolicySourceCode: "定位规则来源|s",
+  resolution: {
+    locationRequired: resolved("b"),
+    radiusMeters: resolved("n?")
+  }
+};
+const resolvedSession = {
   sessionId: "场次标识|s?",
   code: "场次代码|s",
   statusCode: "场次状态|s",
@@ -110,20 +126,7 @@ const resolvedSession: Shape = {
     lateGraceMinutes: resolved("n"),
     earlyLeaveThresholdMinutes: resolved("n")
   },
-  positions: [
-    {
-      positionId: "岗位标识|s?",
-      code: "岗位代码|s",
-      cancelled: "已取消|b",
-      locationRequired: "要求定位|b",
-      radiusMeters: "定位半径（米）|n?",
-      locationPolicySourceCode: "定位规则来源|s",
-      resolution: {
-        locationRequired: resolved("b"),
-        radiusMeters: resolved("n?")
-      }
-    }
-  ]
+  positions: [resolvedPosition]
 };
 const place: Shape = {
   id: "地点标识|s",
@@ -158,10 +161,10 @@ const target: Record<string, Shape> = {
   resolvedConfig: resolution,
   activity,
   sessions: [session],
-  registrationForm: "报名表单|none",
+  registrationForm: "报名表单|registrationForm",
   qualificationRuleSets: { ruleSets: "资格规则|empty" },
   categoryCode: "活动类别|s?",
-  plannedSemanticAssignments: "语义分类|empty",
+  plannedSemanticAssignments: "活动分类标签|facets",
   selectedTemplateVersionId: "原选择模板版本标识|s?",
   activityPlaces: [place],
   contentVisibilitySummary: {
@@ -222,6 +225,31 @@ export const frozenValueLabels: Record<string, string> = {
   parking: "停车点",
   other: "其他"
 };
+// Matches the API's frozen activity type migration catalog.
+const facetLabels = new Map(
+  Object.entries({
+    "action:rescue": "行动 · 救援",
+    "action:relief": "行动 · 救灾",
+    "action:supplies": "行动 · 物资",
+    "action:transportation": "行动 · 运输",
+    "capability:aviation": "能力 · 航空",
+    "cooperation:external": "协作 · 对外协作",
+    "cooperation:external_joint": "协作 · 外部联合",
+    "cooperation:internal_joint": "协作 · 内部联合",
+    "target:disaster_affected_people": "对象 · 受灾群众",
+    "target:public": "对象 · 公众",
+    "format:event_support": "形式 · 赛事保障",
+    "format:team_support": "形式 · 队伍保障",
+    "format:lecture": "形式 · 讲座",
+    "format:training": "形式 · 培训",
+    "format:competition": "形式 · 竞赛",
+    "format:meeting": "形式 · 会议",
+    "format:drill": "形式 · 演练",
+    "format:interview": "形式 · 访谈",
+    "format:team_building": "形式 · 团队建设"
+  })
+);
+
 const reviewTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai",
   dateStyle: "medium",
@@ -275,6 +303,38 @@ function render(
   if (typeof shape === "string") {
     const type = shape.split("|")[1];
     if (value === undefined) return invalid("缺少冻结字段");
+    if (type === "registrationForm") {
+      if (value === null) return { label, value: "未设置" };
+      const children = registrationFormFacts(value);
+      return children
+        ? { label, children }
+        : invalid("报名表单格式未知、不完整或校验值未通过核对，不能通过");
+    }
+    if (type === "facets") {
+      if (!Array.isArray(value)) return invalid("活动分类标签格式错误");
+      const children: FrozenFact[] = [];
+      let previous = "";
+      for (const row of value) {
+        if (
+          !objectValue(row) ||
+          Object.keys(row).length !== 2 ||
+          !Object.hasOwn(row, "dimensionCode") ||
+          !Object.hasOwn(row, "optionCode") ||
+          typeof row.dimensionCode !== "string" ||
+          typeof row.optionCode !== "string" ||
+          row.dimensionCode.includes(":") ||
+          row.optionCode.includes(":")
+        )
+          return invalid("活动分类标签含未知字段或缺少分类信息");
+        const key = row.dimensionCode + ":" + row.optionCode;
+        const name = facetLabels.get(key);
+        if (!name || (previous && previous.localeCompare(key) >= 0))
+          return invalid("活动分类标签未知、重复或顺序异常");
+        children.push({ label: name, value: key });
+        previous = key;
+      }
+      return children.length ? { label, children } : { label, value: "无" };
+    }
     if (type === "metric") {
       if (value === null) return { label, value: "未设置" };
       const children =
@@ -355,6 +415,29 @@ function render(
       children.push(invalid(`未支持字段 ${name}，未完整展开`));
   return { label, children };
 }
+// Reuse the full projection labels and formatting for the comparison.
+export function structureFields(
+  kind: "session" | "position",
+  fields: Record<string, unknown>,
+  rules: Record<string, unknown>
+): FrozenFact[] {
+  const selected = (
+    row: Record<string, unknown>,
+    shape: Record<string, Shape>
+  ) =>
+    Object.entries(shape).flatMap(([name, field]) =>
+      Object.hasOwn(row, name) ? [render(row[name], field, name, name, [])] : []
+    );
+  const values = selected(fields, kind === "session" ? session : position);
+  const resolved = selected(
+    rules,
+    kind === "session" ? resolvedSession : resolvedPosition
+  );
+  if (resolved.length)
+    values.push({ label: "冻结的解析规则及来源", children: resolved });
+  return values.length ? values : [{ label: "本层字段", value: "未变更" }];
+}
+
 export function frozenProjection(
   snapshot: Record<string, unknown>,
   policies?: PolicyFacts,
@@ -362,7 +445,7 @@ export function frozenProjection(
 ) {
   const issues: string[] = [];
   const version = snapshot.schemaVersion;
-  if (![7, 8, 9].includes(Number(version)) || typeof version !== "number") {
+  if (!supportsFrozenFormVersion(version)) {
     issues.push("本页仅支持 V7–V9 冻结内容的完整核对。");
     return {
       issues,

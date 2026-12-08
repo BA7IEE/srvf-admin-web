@@ -55,7 +55,7 @@ export type ImportRowStatus =
 export const IMPORT_ROW_STATUS_LABEL: Record<ImportRowStatus, string> = {
   ok: "可创建",
   blocked: "受阻",
-  "already-exists": "已存在(跳过)",
+  "already-exists": "已存在（跳过）",
   "needs-manual": "待人工确认"
 };
 

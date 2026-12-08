@@ -302,6 +302,11 @@ watch(
   color: var(--srvf-navy);
 }
 
+/* 深色底上盾蓝只有 2.03:1，换成浅蓝（与设置中心一致） */
+.dark .member-name {
+  color: var(--srvf-navy-tint);
+}
+
 .member-name:hover,
 .member-name:focus-visible {
   text-decoration: underline;

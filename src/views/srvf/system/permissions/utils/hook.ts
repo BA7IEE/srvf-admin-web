@@ -117,7 +117,7 @@ export function usePermissions() {
     const isEdit = title === "编辑";
     addDialog({
       title: `${title}权限点`,
-      width: "48%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       closeOnClickModal: false,

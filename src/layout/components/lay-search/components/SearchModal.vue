@@ -287,7 +287,7 @@ onKeyStroke("ArrowDown", handleDown);
     v-model="show"
     top="5vh"
     class="pure-search-dialog"
-    :show-close="false"
+    title="找功能"
     :width="device === 'mobile' ? '80vw' : '40vw'"
     :before-close="handleClose"
     :style="{

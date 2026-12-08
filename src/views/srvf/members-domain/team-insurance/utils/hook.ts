@@ -158,7 +158,7 @@ export function useTeamInsurancePolicies() {
     const isEdit = title === "编辑";
     addDialog({
       title: `${title}队保单`,
-      width: "46%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,
@@ -343,7 +343,7 @@ export function useTeamInsurancePolicies() {
     if (!coverageVisible.value || coveragePolicy.value !== policy) return;
     addDialog({
       title: "覆盖名单 · 单加队员",
-      width: "40%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       closeOnClickModal: false,

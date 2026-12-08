@@ -156,7 +156,7 @@ export function useWechatTemplates() {
     };
     addDialog({
       title: `配置「${row.typeLabel}」的微信模板`,
-      width: "46%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       closeOnClickModal: false,

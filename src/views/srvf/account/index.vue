@@ -137,7 +137,7 @@ function onSubmit() {
         </el-form-item>
       </el-form>
       <div class="pwd-hint">
-        改密后会撤销全部「记住登录」凭证,当前会话不受影响。
+        改密后会撤销全部「记住登录」凭证，当前会话不受影响。
       </div>
     </el-card>
   </div>

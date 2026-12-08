@@ -361,7 +361,7 @@ onMounted(async () => {
       ref="formRef"
       :model="form"
       :rules="rules"
-      label-width="110px"
+      label-width="96px"
     >
       <el-form-item label="目标用户" prop="userId">
         <el-select

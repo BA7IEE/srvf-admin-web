@@ -19,11 +19,15 @@ onMounted(() => {
 <template>
   <div class="main">
     <template v-if="canRead">
-      <PureTableBar title="微信通知模板" :columns="columns" @refresh="onSearch">
+      <PureTableBar :columns="columns" @refresh="onSearch">
+        <template #title>
+          <h1 class="srvf-page-title truncate">微信通知模板</h1>
+        </template>
         <template v-slot="{ size, dynamicColumns }">
           <pure-table
             row-key="notificationTypeCode"
             adaptive
+            class="srvf-adaptive-table"
             :adaptiveConfig="{ offsetBottom: 108 }"
             align-whole="left"
             table-layout="fixed"

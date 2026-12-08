@@ -1,3 +1,7 @@
+import {
+  structuralChangeFacts,
+  unchangedPolicySelection
+} from "./structural-change";
 import type {
   PublishReview,
   ReferencedPolicyVersion
@@ -235,18 +239,23 @@ export function bindReferencedPolicies(
     base: { time: [], contribution: [] },
     target: { time: [], contribution: [] }
   };
+  const structural =
+    review.requestType === "change" &&
+    object(review.snapshot.base) &&
+    !!structuralChangeFacts(review.snapshot.base, review.snapshot);
   for (const side of ["base", "target"] as const) {
     const target = side === "base" ? review.snapshot.base : review.snapshot;
     if (!object(target) || !Array.isArray(target.sessions)) fail();
     const sessions = target.sessions;
     if (
-      sessions.length !== 1 ||
-      !object(sessions[0]) ||
-      !Array.isArray(sessions[0].positions) ||
-      sessions[0].positions.length !== 1 ||
-      !object(sessions[0].positions[0]) ||
-      sessions[0].statusCode !== "scheduled" ||
-      sessions[0].positions[0].cancelled !== false ||
+      (!structural &&
+        (sessions.length !== 1 ||
+          !object(sessions[0]) ||
+          !Array.isArray(sessions[0].positions) ||
+          sessions[0].positions.length !== 1 ||
+          !object(sessions[0].positions[0]) ||
+          sessions[0].statusCode !== "scheduled" ||
+          sessions[0].positions[0].cancelled !== false)) ||
       !object(target.activity) ||
       target.activity.allocationModeCode !== "first_come"
     )
@@ -486,15 +495,39 @@ export function bindReferencedPolicies(
         canonical([...refs.keys()].sort())
       )
         fail();
+      const refKind = (
+        id: string | null,
+        candidates: unknown,
+        idField: string
+      ) => {
+        if (id === null) return null;
+        if (!Array.isArray(candidates)) fail();
+        const found = candidates.find(
+          x => object(x) && (x[idField] ?? x.clientRef) === id
+        );
+        if (!object(found)) fail();
+        if (found[idField] === id) return "id";
+        if (structural && found[idField] === null && found.clientRef === id)
+          return "clientRef";
+        fail();
+      };
       const refFacts: FrozenFact[] = [];
       for (const [key, s] of refs) {
         const r = row(env.referenceKinds[key], [
           "sessionRefKind",
           "positionRefKind"
         ]);
+        const session = sessions.find(
+          x => object(x) && (x.sessionId ?? x.clientRef) === s.sessionId
+        );
         if (
-          r.sessionRefKind !== (s.sessionId === null ? null : "id") ||
-          r.positionRefKind !== (s.positionId === null ? null : "id")
+          r.sessionRefKind !== refKind(s.sessionId, sessions, "sessionId") ||
+          r.positionRefKind !==
+            refKind(
+              s.positionId,
+              object(session) ? session.positions : null,
+              "positionId"
+            )
         )
           fail();
         refFacts.push({ label: label(s), value: "已对应冻结内容中的固定标识" });
@@ -509,15 +542,20 @@ export function bindReferencedPolicies(
     }
   }
   if (versions.some(v => !v.uses.length)) fail();
-  if (review.requestType !== "initial" || review.snapshot.schemaVersion !== 9)
-    issues.push("本轮政策通过仅支持正常 V5 模板的 V9 初发申请。");
+  if (
+    (review.requestType !== "initial" && !structural) ||
+    review.snapshot.schemaVersion !== 9
+  )
+    issues.push("政策审批仅支持已核对的 V9 初发或场次岗位变更。");
   if (
     object(review.snapshot.base) &&
-    ["timePolicyPointers", "contributionPolicyPointers"].some(
-      k =>
-        canonical(review.snapshot.base && (review.snapshot.base as Row)[k]) !==
-        canonical(review.snapshot[k])
-    )
+    ["timePolicyPointers", "contributionPolicyPointers"].some(k => {
+      const before = (review.snapshot.base as Row)[k];
+      const after = review.snapshot[k];
+      return structural
+        ? !unchangedPolicySelection(before, after)
+        : canonical(before) !== canonical(after);
+    })
   )
     issues.push("冻结基线与目标政策不同，本轮不支持通过。");
   const coverage = freeze({

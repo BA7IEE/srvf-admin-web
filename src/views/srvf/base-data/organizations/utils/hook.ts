@@ -264,7 +264,7 @@ export function useOrganizations() {
 
     addDialog({
       title,
-      width: "40%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,
@@ -378,7 +378,7 @@ export function useOrganizations() {
     await ensureTreeOptions();
     addDialog({
       title: `移动组织节点 — ${row.name}`,
-      width: "38%",
+      width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
       closeOnClickModal: false,

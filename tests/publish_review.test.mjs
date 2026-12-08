@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { registerHooks } from 'node:module';
-// Production uses the repository's extensionless TS imports; resolve this one dependency for native Node tests.
+// Production uses the repository's extensionless TS imports; resolve relative TypeScript dependencies for native Node tests.
 registerHooks({resolve(specifier, context, nextResolve) {
-  return nextResolve(context.parentURL?.includes('/publish-review/') && ['./snapshot','./policy-rules','./policy-binding'].includes(specifier) ? specifier+'.ts' : specifier, context);
+  return nextResolve(context.parentURL?.includes('/publish-review/') && specifier.startsWith('.') && !specifier.endsWith('.ts') ? specifier+'.ts' : specifier, context);
 }});
 const state = await import('../src/views/srvf/workbench/publish-review/state.ts');
 
@@ -35,6 +35,21 @@ test('initial V7 full frozen facts can be reviewed without claiming simple prove
   assert(state.canDecide(record(), 'reviewer-a', permissions, 'approve'));
   assert(!state.canDecide(record(), record().submittedByUserId, permissions, 'approve'));
   assert(!state.canDecide(record(), record().submittedByUserId, permissions, 'return'));
+});
+test('reviews the frozen classification on both sides, rejects unknown or malformed assignments', () => {
+  const row = { dimensionCode: 'format', optionCode: 'event_support' };
+  const r = record();
+  for (const side of [r.snapshot, r.snapshot.base]) side.plannedSemanticAssignments = [row];
+  const p = state.projectReview(r);
+  assert.deepEqual(p.issues, []);
+  assert(JSON.stringify(p.sections).includes('赛事保障'));
+  for (const bad of [[{ ...row, hidden: true }], [{ ...row, optionCode: 'future' }], [{ ...row, dimensionCode: 'action' }], [row, row], [null], {}]) {
+    for (const side of ['target','base']) {
+      const invalid = structuredClone(r);
+      (side === 'base' ? invalid.snapshot.base : invalid.snapshot).plannedSemanticAssignments = bad;
+      assert(!state.canDecide(invalid, 'reviewer-a', permissions, 'approve'));
+    }
+  }
 });
 test('V8 and V9 are not mistaken for a professional/simple provenance flag', () => {
   for (const version of [8,9]) {
@@ -148,5 +163,78 @@ test('distinct server failures remain distinct and never imply cancellation', ()
     const m=new Memory(), journal=store(m);journal.write(pending());
     assert.equal(state.decisionFailure({response:{status:409,data:{code,message:'合成失败'}}}).code,code);
     assert.deepEqual(journal.read(),pending());
+  }
+});
+
+function structuralReview(mixed = false) {
+  const r = record();
+  r.requestType = 'change';
+  const {snapshot: s} = r;
+  const baseSession = s.base.sessions[0];
+  const baseRules = s.base.resolvedConfig.sessions[0];
+  const [session] = s.sessions;
+  const [rules] = s.resolvedConfig.sessions;
+  session.name = '合成新名称';
+  session.positions[0].cancelled = rules.positions[0].cancelled = true;
+  session.positions.push({...baseSession.positions[0], positionId:null, clientRef:'new-job', code:'new-job', name:'新增合成岗位'});
+  rules.positions.push({...baseRules.positions[0], positionId:null, code:'new-job'});
+  const addSession = (id, code, name, statusCode, existing = false) => {
+    const target = existing ? s.base : s;
+    target.sessions.push({...structuredClone(baseSession), sessionId:id, clientRef:id ? null : code, code, name, statusCode, positions:[]});
+    target.resolvedConfig.sessions.push({...structuredClone(baseRules), sessionId:id, code, statusCode, positions:[]});
+  };
+  addSession('old-session', 'old', '取消合成场次', 'scheduled', true);
+  addSession('old-session', 'old', '取消合成场次', 'cancelled');
+  addSession(null, 'new', '新增合成场次', 'scheduled');
+  if (mixed) {
+    s.activity.title = '混合申请标题';
+    r.changeDiff.activityFields = ['title'];
+  }
+  return r;
+}
+
+test('structural-only and mixed proposals show frozen session and position differences and permit independent approval', () => {
+  for (const mixed of [false,true]) {
+    const r = structuralReview(mixed);
+    const {sections,issues} = state.projectReview(r);
+    assert.deepEqual(issues, []);
+    const summary = JSON.stringify(sections[0]);
+    for (const text of ['本次活动','合成新名称','取消岗位','新增岗位','新增合成岗位','新增合成场次','取消合成场次','原值','提议值'])
+      assert(summary.includes(text), text);
+    assert.equal(summary.includes('混合申请标题'),mixed);
+    assert(state.canDecide(r,'reviewer-a',permissions,'approve'));
+    assert(!state.canDecide(r,r.submittedByUserId,permissions,'approve'));
+    assert(!state.canDecide(r,'reviewer-a',[permissions[0]],'approve'));
+  }
+});
+
+test('withdrawn or returned structural proposal is terminal; return still requires an independent reviewer and a reason', () => {
+  const r = structuralReview();
+  assert(state.canDecide(r,'reviewer-a',permissions,'return'));
+  assert.throws(() => state.decisionBody('return','structural-return-1',''));
+  assert(!state.canDecide(r,r.submittedByUserId,permissions,'return'));
+  for (const status of ['returned','withdrawn']) {
+    const closed = {...r,status};
+    assert.notEqual(state.reviewToken(r),state.reviewToken(closed));
+    for (const action of ['approve','return'])
+      assert(!state.canDecide(closed,'reviewer-a',permissions,action));
+  }
+  assert.notEqual(state.reviewToken(r),state.reviewToken({...r,requestVersion:r.requestVersion+1}));
+});
+
+test('structural approval fails closed on unrendered fields, lost identities and unrelated changes', () => {
+  for (const mutate of [
+    s=>s.sessions[0].positions[1].unseen=true,
+    s=>s.base.sessions[0].unseen=true,
+    s=>s.sessions.pop() && s.sessions.pop(),
+    s=>s.resolvedConfig.sessions[0].code='wrong-binding',
+    s=>s.sessions[0].positions[0].positionId='different',
+    s=>s.activity.registrationNotes='unsupported',
+    s=>s.schemaVersion=99
+  ]) {
+    const r = structuralReview(true);
+    mutate(r.snapshot);
+    assert(!state.canDecide(r,'reviewer-a',permissions,'approve'));
+    assert(state.canDecide(r,'reviewer-a',permissions,'return'));
   }
 });

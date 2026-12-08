@@ -42,7 +42,7 @@ export function openPublishDialog(
 ) {
   addDialog({
     title: "发布活动",
-    width: "38%",
+    width: "600px",
     draggable: true,
     fullscreen: deviceDetection(),
     closeOnClickModal: false,
