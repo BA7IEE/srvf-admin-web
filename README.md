@@ -1,5 +1,7 @@
 # srvf-admin-web
 
+> 接入活动考勤、权限或企微时见[当前接入说明](docs/srvf-integration.md)。
+
 > 深圳公益救援队(SRVF)业务后台前端——派生自私有 `u-admin-web-starter`(Pure Admin Max-Ts 底座),已全面接入真实 `srvf-nest-api` 后端(3-call 登录 · 30+ 业务页真接 · srvf-kit 原语层)。
 
 ## 接手入口(人与 AI 同源)
@@ -39,4 +41,4 @@ node .claude/hooks/harness.test.mjs   # 动 .claude/hooks/** 后必跑
 ## 派生与授权
 
 - starter:`BA7IEE/u-admin-web-starter`(GitHub Private),base commit `fd24cd4`;派生史冻结于 `docs/archive/srvf-frontend-derivation.md`。
-- 上游母版 [pure-admin-thin-max-ts](https://github.com/xiaoxian521/pure-admin-thin-max-ts):**付费授权**,仅购买者可用,不可售卖或公开源代码(购买者所在公司及其离职员工同样受限)——此即本仓「永不公开」铁律的根因。
+- 上游母版 [pure-admin-thin-max-ts](https://github.com/xiaoxian521/pure-admin-thin-max-ts):**付费授权**,仅购买者可用,不可售卖或公开源代码(购买者所在公司及其离职员工同样受限)。本业务仓的公开状态不改变上游素材授权。

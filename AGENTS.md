@@ -32,7 +32,7 @@
 - **配置**:禁源码硬编码 `VITE_*` fallback(guard 拦);`public/platform-config.json` 只可改值,增删顶层字段 human-only(guard 动态判)。
 - **框架**:禁启用 `asyncRoutes`、禁补 `getMenuList`、禁恢复租户菜单;mock 非契约(演示 URL/字段/角色名全不作数)。
 - **红线 1~4**:禁前端反推/发明后端字段、schema、RBAC 码、状态机;缺接口 → 后端 gap-ledger 登记后 STOP。
-- **私有**:本仓永不公开(上游 Max-Ts license);业务改动不回流 starter。
+- **仓库与上游**:本业务仓由维护者公开；上游授权限制仍适用，业务改动不回流 starter。
 - **轴模型**:页面按**任务**设计不按资源——沿轴下钻(`activityId`/`memberId` 走路由进详情页)≠「选择父级下拉看子资源」拍平反模式(doctor [3] 会 WARN)。
 - **掩码回写**:无 `*.read.sensitive` 码时敏感字段返**掩码串或 null**(档案证件号/手机、紧急联系人等);编辑表单提交前必须剔除无权字段(值含 `*` 或 null),靠后端「不发 = 保留」;原样回写 = 掩码覆盖真值。
 - **options 上限**:`*/options` 类选择器端点 limit 后端硬上限 **100**(docs-json 未标注);`permissionCodes` 等批量入参同样 ≤100/次分片。
@@ -50,7 +50,7 @@
 - **auth 申报制**:5 个 auth 文件(`src/api/user.ts` / `src/utils/auth.ts` / `src/utils/http/index.ts` / `src/store/modules/user.ts` / `src/views/login/index.vue`)可随业务 PR 改,但每次必须显式申报——改了哪个 / 改了什么 / 影响面(登录态 · token 生命周期 · 路由守卫);未申报的改动不允许。
 - **platform-config**:只改值;增删顶层字段 human-only(guard 机械执行)。
 - **依赖 human-only**:全部依赖变更(含核心库升级、UI 库/构建器替换)由人执行,AI 只能提案。
-- **私有仓**:永不公开、永不反向流 starter(同步只 starter → 本仓 cherry-pick)。
+- **上游同步**:不反向流 starter(同步只 starter → 本仓 cherry-pick)。
 - **演示角色名**:`admin` / `common` / `*:*:*` / `permission:btn:*` 类演示码永不作正式 RBAC 码;真码逐端点查 live 契约(有的端点仅登录态无码)。
 
 ## 3. 红区与机器闸(`.claude/settings.json` + hooks 的文档版)

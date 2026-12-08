@@ -1,5 +1,7 @@
 # SRVF Admin 后端追赶蓝图：v0.65 → v0.66 + main HEAD（2026-08-14）
 
+> 文中的接口总数和零删除结论限于当时比较的两个版本。现行接入见[当前接入说明](srvf-integration.md)。
+
 > **性质**：小步追赶 + 一个新带闸区登记。承接 [`srvf-backend-catchup-v064-blueprint.md`](./srvf-backend-catchup-v064-blueprint.md)（v0.40→v0.64 大战役，已收官）。
 > **方法**：后端 `docs/handoff/openapi.json` 快照逐 tag 机器对差（v0.65.0 / v0.66.0 / main HEAD 三版 operation 集 + DTO 属性/required/enum 逐字段）+ 前端 `src/**` URL 字面量与 `hasPerms` 码全量求交 + 后端 CHANGELOG 与 95 条提交逐条精读 + 九路取证后对每条「落后」结论做**对抗核验**（默认判反驳成立，除非能亲自复现）。
 > **基线**：前端 main `6ec75ec`（#161 招新报名详情接证书申报审核面）≈ 后端 **v0.65.0** 适配水位。后端现为 **v0.66.0 已发版**（2026-08-02）+ **78 个未发版提交**（到 2026-08-13 `0ed2031f`）；v0.65.0 以来共 95 个提交。
