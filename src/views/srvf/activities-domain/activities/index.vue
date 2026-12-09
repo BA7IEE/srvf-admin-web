@@ -7,6 +7,7 @@ import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import type { ActivityItem } from "@/api/srvf-activity";
 import EditPen from "~icons/ep/edit-pen";
 import { SrvfFilterBar, SrvfListPage } from "@/srvf-kit";
+import { hasPerms } from "@/utils/auth";
 import SimpleEntry from "./simple/entry.vue";
 
 defineOptions({
@@ -170,6 +171,12 @@ onMounted(() => {
         :closable="false"
       />
       <SimpleEntry :quick-create="quickCreate" />
+      <el-button
+        v-if="!restricted && hasPerms('activity.create.record')"
+        class="mb-2"
+        @click="openDialog('新建')"
+        >普通创建</el-button
+      >
       <RouterLink
         v-if="pendingCompletion"
         :to="{ path: route.path, query: { statusCode: 'published' } }"
@@ -201,15 +208,24 @@ onMounted(() => {
       </el-tag>
     </template>
     <template #detailEntry="{ row, size }">
-      <el-button
-        link
-        type="primary"
-        class="activity-name srvf-list-link"
-        :size="size"
-        @click="openCockpit(row)"
-      >
-        {{ row.title }}
-      </el-button>
+      <div class="flex items-center gap-2">
+        <img
+          v-if="row.coverImageUrl"
+          :src="row.coverImageUrl"
+          alt=""
+          class="h-9 w-12 shrink-0 rounded object-cover"
+          loading="lazy"
+        />
+        <el-button
+          link
+          type="primary"
+          class="activity-name srvf-list-link"
+          :size="size"
+          @click="openCockpit(row)"
+        >
+          {{ row.title }}
+        </el-button>
+      </div>
     </template>
     <template #operation="{ row, size }">
       <el-button

@@ -11,6 +11,14 @@ import { SrvfDetailShell } from "@/srvf-kit";
 import { hasPerms } from "@/utils/auth";
 import { getAdminMe } from "@/api/user";
 import { bizErrorMessage } from "@/api/srvf-error";
+import ActivityInstanceSettings from "./components/ActivityInstanceSettings.vue";
+import ActivityMarkdownEditor from "./components/ActivityMarkdownEditor.vue";
+import ActivityRegistrationQuestions from "./components/ActivityRegistrationQuestions.vue";
+import ActivityMarkdownView from "./components/ActivityMarkdownView.vue";
+import ActivityCover from "./components/ActivityCover.vue";
+import MapLocationPicker from "./components/MapLocationPicker.vue";
+import type { LocationSelection } from "./components/participation-settings";
+import { getManagedChangeState } from "@/api/srvf-activity-publish-review";
 import PublishedChange from "./simple/published-change.vue";
 import ReviewSubmission from "./simple/review.vue";
 import ReturnedReview from "./simple/returned-review.vue";
@@ -63,6 +71,33 @@ const fields = reactive<DraftFields>({
   description: "",
   registrationNotes: ""
 });
+const coverImageUrl = ref<string | null>(null);
+const visibleContent = ref<unknown>(null);
+async function loadCover(activityId: string) {
+  coverImageUrl.value = null;
+  visibleContent.value = null;
+  try {
+    const { data } = await getManagedChangeState(activityId);
+    if (id.value === activityId && data.activity?.id === activityId) {
+      coverImageUrl.value = data.activity.coverImageUrl ?? null;
+      visibleContent.value = data.activity.content;
+    }
+  } catch {
+    // The draft read remains authoritative if detail is unavailable.
+  }
+}
+watch(id, loadCover, { immediate: true });
+
+function selectLocation(value: LocationSelection) {
+  fields.location = value.address;
+  fields.coordinate = {
+    longitude: value.longitude,
+    latitude: value.latitude,
+    coordinateSystemCode: value.coordinateSystem
+  };
+  fields.pointMoved = true;
+}
+
 const latest = ref<AdminSimpleDraftResponseDto | null>(null);
 const uncertainTarget = ref<AdminSaveSimpleActivityDto | null>(null);
 const conflict = ref(false);
@@ -313,6 +348,7 @@ async function submit() {
     draft.value = data;
     editing.value = false;
     notice.value = "草稿已保存，请核对下方场次和下一步。";
+    void loadCover(id.value);
   } catch (e) {
     if (round !== generation || accountInvalid.value) {
       error.value = "登录信息已改变，请以原账号重新读取草稿核对保存结果";
@@ -479,6 +515,35 @@ onBeforeUnmount(() => {
       >
         满足资格条件后，按服务端受理顺序分配本场次名额，满额可候补。此流程只有一个场次和一个默认岗位，分配方式由模板流程固定。
       </el-alert>
+      <el-card
+        v-if="!editing && (coverImageUrl || canSave)"
+        shadow="never"
+        class="mb-3"
+      >
+        <template #header>活动封面</template>
+        <ActivityCover
+          :activity-id="id"
+          :cover-url="coverImageUrl"
+          :editable="canSave && !reviewState.locked"
+          managed
+        />
+      </el-card>
+      <el-card v-if="!editing && visibleContent" shadow="never" class="mb-3">
+        <template #header>详情正文</template>
+        <ActivityMarkdownView :activity-id="id" :content="visibleContent" />
+      </el-card>
+      <el-card
+        v-if="!editing && canSave && !reviewState.locked"
+        shadow="never"
+        class="mb-3"
+      >
+        <template #header>报名表</template>
+        <ActivityRegistrationQuestions
+          :key="id"
+          :activity-id="id"
+          @saved="load"
+        />
+      </el-card>
       <el-card v-if="editing" shadow="never" class="mb-3">
         <h2 class="mb-4 text-lg font-semibold">配置本次场次</h2>
         <el-form
@@ -510,7 +575,7 @@ onBeforeUnmount(() => {
             /></el-form-item>
           </div>
           <p class="mb-3 text-sm">
-            同一场次须在北京时间同一天结束；签到、签退和准备时间将按原模板规则同步调整。
+            签到、签退和准备时间将按原模板规则同步调整。
           </p>
           <el-form-item label="本次人数上限" prop="capacity">
             <el-checkbox
@@ -544,18 +609,29 @@ onBeforeUnmount(() => {
               clearable
               class="w-full!"
           /></el-form-item>
-          <el-form-item label="主地点" prop="location"
-            ><el-input
+          <el-form-item label="主地点" prop="location">
+            <el-input
               v-model="fields.location"
               maxlength="200"
               :disabled="!canEditTextPlace(draft)"
-          /></el-form-item>
-          <p v-if="!canEditTextPlace(draft)" class="mb-3 text-sm">
-            主地点含坐标或地图来源，本页保留原地点，请通过原地点配置流程修改。
-          </p>
-          <p class="mb-3 text-sm">
-            所有地点用途、可见范围和已有坐标会一并保留。本页文字地点修改不会启用定位签到。
-          </p>
+            />
+            <MapLocationPicker
+              v-if="canEditTextPlace(draft)"
+              :address="fields.location"
+              :longitude="fields.coordinate?.longitude"
+              :latitude="fields.coordinate?.latitude"
+              :coordinate-system="fields.coordinate?.coordinateSystemCode"
+              @select="selectLocation"
+            />
+          </el-form-item>
+          <ActivityInstanceSettings
+            v-model:gender="fields.genderRequirementCode"
+            v-model:insurance="fields.requiresInsurance"
+            v-model:registration-mode="fields.registrationModeCode"
+            v-model:visibility="fields.visibilityCode"
+            v-model:location-required="fields.defaultLocationRequired"
+            v-model:radius="fields.defaultCheckInRadiusMeters"
+          />
           <el-form-item label="活动说明"
             ><el-input
               v-model="fields.description"
@@ -572,6 +648,15 @@ onBeforeUnmount(() => {
               maxlength="2000"
               show-word-limit
           /></el-form-item>
+          <el-form-item label="详情正文（Markdown）">
+            <ActivityMarkdownEditor
+              :activity-id="id"
+              :model-value="fields.content ?? ''"
+              managed
+              :disabled="saving || checking || !!uncertainTarget"
+              @update:model-value="fields.content = $event"
+            />
+          </el-form-item>
         </el-form>
         <div v-if="conflict || uncertainTarget" class="mb-3">
           <el-button :loading="checking" :disabled="saving" @click="reconcile"
@@ -658,18 +743,6 @@ onBeforeUnmount(() => {
               ? displayTime(draft.instance.registrationDeadline)
               : "不限"
           }}</el-descriptions-item>
-          <el-descriptions-item label="签到窗口"
-            >{{ displayTime(draft.session.checkInOpenAt) }} —
-            {{
-              displayTime(draft.session.checkInCloseAt)
-            }}</el-descriptions-item
-          >
-          <el-descriptions-item label="签退窗口"
-            >{{ displayTime(draft.session.checkOutOpenAt) }} —
-            {{
-              displayTime(draft.session.checkOutCloseAt)
-            }}</el-descriptions-item
-          >
           <el-descriptions-item
             v-if="draft.session.preparationStartAt"
             label="准备时间"

@@ -1,5 +1,6 @@
 import { http } from "@/utils/http";
 import type { ApiEnvelope } from "./user";
+import type { ActivityMarkdownContent } from "./srvf-activity";
 
 /** Fixed ea4a3579 source contract; tests/fixtures/publish-review-contract.txt provenance. */
 export type PublishReviewStatus =
@@ -37,7 +38,8 @@ export type PublishReview = {
 export type ReviewAction = "approve" | "return";
 export type ApproveReviewBody = {
   operationKey: string;
-  requiresInsuranceConfirmed: true;
+  /** 仅复用浏览器中已发过的旧版请求。 */
+  requiresInsuranceConfirmed?: true;
   reviewNote?: string;
 };
 export type ReturnReviewBody = { operationKey: string; reviewNote: string };
@@ -108,7 +110,10 @@ export type ActivityChangeFields = {
   capacity: number | null;
 };
 export type ActivityChangePatch = Partial<
-  Omit<ActivityChangeFields, "description"> & { description: string }
+  Omit<ActivityChangeFields, "description"> & {
+    description: string;
+    content: ActivityMarkdownContent;
+  }
 >;
 export type SessionChange = Partial<
   Pick<ActivityChangeFields, "startAt" | "endAt" | "capacity">
@@ -125,6 +130,8 @@ export type PositionChange = Partial<
 >;
 type ManagedChangeState = {
   activity: ActivityChangeFields & {
+    content?: unknown;
+    coverImageUrl?: string | null;
     id: string;
     statusCode: string;
   };

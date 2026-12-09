@@ -23,6 +23,12 @@ import { useActivityPositions } from "./positions/utils/hook";
 import { useActivityFeedbacks } from "./feedbacks/utils/hook";
 import { useActivityReconciliation } from "./reconciliation/utils/hook";
 import { useActivityCheckIns } from "./checkins/utils/hook";
+import ActivityCover from "./components/ActivityCover.vue";
+import ActivityMarkdownView from "./components/ActivityMarkdownView.vue";
+import ActivityRegistrationQuestions from "./components/ActivityRegistrationQuestions.vue";
+import PublishedBodyChange from "./components/PublishedBodyChange.vue";
+import { markdownBody } from "./simple/state";
+import { registrationModeOptions } from "./components/participation-settings";
 import ActivityReadState from "./activity-read-state.vue";
 
 import AddFill from "~icons/ri/add-circle-line";
@@ -168,7 +174,7 @@ async function fetchDetail() {
   }
 }
 
-/** 发布（draft → published；与活动列表共用 openPublishDialog：保险核对勾选 + 必填 body；成功后重拉详情） */
+/** 发布（draft → published；与活动列表共用 openPublishDialog：共享确认；成功后重拉详情） */
 function handlePublish() {
   if (!detail.value) return;
   openPublishDialog(
@@ -471,8 +477,15 @@ onMounted(async () => {
                 <dd>{{ allocationText(detail.allocationModeCode) }}</dd>
               </div>
               <div>
-                <dt>公开报名</dt>
-                <dd>{{ detail.isPublicRegistration ? "公开" : "非公开" }}</dd>
+                <dt>报名方式</dt>
+                <dd>
+                  {{
+                    registrationModeOptions.find(
+                      option => option.value === detail?.registrationModeCode
+                    )?.label ??
+                    (detail.isPublicRegistration ? "公开报名" : "仅管理员")
+                  }}
+                </dd>
               </div>
               <div>
                 <dt>需保险</dt>
@@ -491,6 +504,55 @@ onMounted(async () => {
                 {{ countedLabel("查看打卡", ciPagination.total) }}
               </el-button>
             </div>
+          </el-card>
+          <el-card
+            v-if="
+              detail.coverImageUrl ||
+              (detail.statusCode === 'draft' &&
+                hasPerms('activity.update.record'))
+            "
+            shadow="never"
+            class="mb-2"
+          >
+            <template #header>活动封面</template>
+            <ActivityCover
+              :activity-id="activityId"
+              :cover-url="detail.coverImageUrl"
+              :editable="
+                detail.statusCode === 'draft' &&
+                hasPerms('activity.update.record')
+              "
+              @changed="fetchDetail"
+            />
+          </el-card>
+          <el-card
+            v-if="markdownBody(detail.content)"
+            shadow="never"
+            class="mb-2"
+          >
+            <template #header>详情正文</template>
+            <ActivityMarkdownView
+              :activity-id="activityId"
+              :content="detail.content"
+            />
+          </el-card>
+          <PublishedBodyChange
+            v-if="detail.statusCode === 'published'"
+            :activity-id="activityId"
+          />
+          <el-card
+            v-if="
+              detail.statusCode === 'draft' &&
+              hasPerms('activity.update.record')
+            "
+            shadow="never"
+            class="mb-2"
+          >
+            <template #header>报名表</template>
+            <ActivityRegistrationQuestions
+              :key="activityId"
+              :activity-id="activityId"
+            />
           </el-card>
           <PureTableBar
             title="活动岗位"

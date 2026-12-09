@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActivityMarkdownEditor from "../components/ActivityMarkdownEditor.vue";
 import {
   computed,
   onMounted,
@@ -8,6 +9,14 @@ import {
   watch
 } from "vue";
 import type { FormInstance, FormRules } from "element-plus";
+import ActivityInstanceSettings from "../components/ActivityInstanceSettings.vue";
+import MapLocationPicker from "../components/MapLocationPicker.vue";
+import type { LocationSelection } from "../components/participation-settings";
+import type { AdminSimplePlaceCoordinateDto } from "@/api/srvf-simple-activity";
+import type {
+  ActivityRegistrationMode,
+  ActivityVisibility
+} from "@/api/srvf-activity";
 import { hasPerms } from "@/utils/auth";
 import { getAdminMe } from "@/api/user";
 import { bizErrorMessage } from "@/api/srvf-error";
@@ -20,6 +29,7 @@ import {
   type AdminCreateSimpleActivityDto
 } from "@/api/srvf-simple-activity";
 import {
+  asMarkdownContent,
   beijingInput,
   beijingIso,
   recoveryStore,
@@ -58,10 +68,29 @@ const fields = reactive({
   startAt: "",
   endAt: "",
   location: "",
+  coordinate: undefined as AdminSimplePlaceCoordinateDto | undefined,
+  registrationDeadline: "",
+  description: "",
+  registrationNotes: "",
+  content: "",
+  genderRequirementCode: undefined as string | null | undefined,
+  requiresInsurance: undefined as boolean | undefined,
+  registrationModeCode: undefined as ActivityRegistrationMode | undefined,
+  visibilityCode: undefined as ActivityVisibility | undefined,
+  defaultLocationRequired: undefined as boolean | undefined,
+  defaultCheckInRadiusMeters: undefined as number | null | undefined,
   visibility: "" as
     | ""
     | AdminCreateSimpleActivityDto["defaultPlaceVisibilityCode"]
 });
+function selectLocation(value: LocationSelection) {
+  fields.location = value.address;
+  fields.coordinate = {
+    longitude: value.longitude,
+    latitude: value.latitude,
+    coordinateSystemCode: value.coordinateSystem
+  };
+}
 const canCreate = computed(() => hasPerms("activity.create.record"));
 const chosen = computed(() =>
   templates.value.find(t => t.id === fields.templateVersionId)
@@ -156,7 +185,11 @@ async function submit() {
       busy.value = false;
       return;
     }
-    const problem = timeProblem(fields.startAt, fields.endAt);
+    const problem = timeProblem(
+      fields.startAt,
+      fields.endAt,
+      fields.registrationDeadline
+    );
     if (problem) {
       error.value = problem;
       busy.value = false;
@@ -177,6 +210,26 @@ async function submit() {
       return;
     }
     if (!pending.value) {
+      const instance = {
+        ...(fields.registrationDeadline
+          ? {
+              registrationDeadline: beijingIso(fields.registrationDeadline)
+            }
+          : {}),
+        ...(fields.description ? { description: fields.description } : {}),
+        ...(fields.registrationNotes
+          ? { registrationNotes: fields.registrationNotes }
+          : {}),
+        ...(fields.content
+          ? { content: asMarkdownContent(fields.content) }
+          : {}),
+        genderRequirementCode: fields.genderRequirementCode,
+        requiresInsurance: fields.requiresInsurance,
+        registrationModeCode: fields.registrationModeCode,
+        visibilityCode: fields.visibilityCode,
+        defaultLocationRequired: fields.defaultLocationRequired,
+        defaultCheckInRadiusMeters: fields.defaultCheckInRadiusMeters
+      };
       const record: PendingCreate = {
         body: {
           title: fields.title.trim(),
@@ -190,7 +243,30 @@ async function submit() {
           endAt: beijingIso(fields.endAt),
           location: fields.location.trim(),
           defaultPlaceVisibilityCode:
-            fields.visibility as AdminCreateSimpleActivityDto["defaultPlaceVisibilityCode"]
+            fields.visibility as AdminCreateSimpleActivityDto["defaultPlaceVisibilityCode"],
+          ...(Object.values(instance).some(value => value !== undefined)
+            ? { instance }
+            : {}),
+          ...(fields.coordinate
+            ? {
+                places: [
+                  {
+                    roleCode: "primary",
+                    visibilityCode:
+                      fields.visibility as AdminCreateSimpleActivityDto["defaultPlaceVisibilityCode"],
+                    inline: {
+                      name: fields.location.trim(),
+                      addressText: fields.location.trim(),
+                      coordinate: fields.coordinate,
+                      checkInEligible: fields.defaultLocationRequired === true,
+                      ...(typeof fields.defaultCheckInRadiusMeters === "number"
+                        ? { radiusMeters: fields.defaultCheckInRadiusMeters }
+                        : {})
+                    }
+                  }
+                ]
+              }
+            : {})
         }
       };
       // Persist before dispatch. If storage fails, no creation request is made.
@@ -410,16 +486,21 @@ defineExpose({ busy });
             class="w-full!"
         /></el-form-item>
       </div>
-      <p class="mb-3 text-sm">
-        开始和结束须在北京时间同一天。签到、签退窗口由模板规则随场次时间生成。
-      </p>
       <el-form-item label="活动地点" prop="location"
         ><el-input
           v-model="fields.location"
           maxlength="200"
           show-word-limit
           placeholder="填写便于参与者找到的地点"
-      /></el-form-item>
+        />
+        <MapLocationPicker
+          :address="fields.location"
+          :longitude="fields.coordinate?.longitude"
+          :latitude="fields.coordinate?.latitude"
+          :coordinate-system="fields.coordinate?.coordinateSystemCode"
+          @select="selectLocation"
+        />
+      </el-form-item>
       <el-form-item label="地点对谁可见" prop="visibility"
         ><el-select
           v-model="fields.visibility"
@@ -431,7 +512,44 @@ defineExpose({ busy });
             :value="option.value"
             :label="option.label" /></el-select
       ></el-form-item>
-      <p class="mb-3 text-sm">此处填写文字地点，不会自动设置定位签到。</p>
+      <ActivityInstanceSettings
+        v-model:gender="fields.genderRequirementCode"
+        v-model:insurance="fields.requiresInsurance"
+        v-model:registration-mode="fields.registrationModeCode"
+        v-model:visibility="fields.visibilityCode"
+        v-model:location-required="fields.defaultLocationRequired"
+        v-model:radius="fields.defaultCheckInRadiusMeters"
+        inheritable
+      />
+      <el-form-item label="报名截止（北京时间，可空）">
+        <el-date-picker
+          v-model="fields.registrationDeadline"
+          type="datetime"
+          value-format="YYYY-MM-DDTHH:mm:ss.SSS"
+          format="YYYY-MM-DD HH:mm"
+          clearable
+          class="w-full!"
+        />
+      </el-form-item>
+      <el-form-item label="活动说明">
+        <el-input
+          v-model="fields.description"
+          type="textarea"
+          :rows="2"
+          maxlength="2000"
+        />
+      </el-form-item>
+      <el-form-item label="参与准备">
+        <el-input
+          v-model="fields.registrationNotes"
+          type="textarea"
+          :rows="2"
+          maxlength="2000"
+        />
+      </el-form-item>
+      <el-form-item label="详情正文（Markdown）">
+        <ActivityMarkdownEditor v-model="fields.content" :disabled="busy" />
+      </el-form-item>
     </el-form>
     <div v-if="organizationError" class="mb-3" role="alert">
       {{ organizationError }}

@@ -108,8 +108,8 @@ export function reviewIssues(
   const deadline = draft.instance.registrationDeadline;
   if (deadline) {
     const at = Date.parse(deadline);
-    if (!Number.isFinite(at) || at > end)
-      issues.push("报名截止时间无效或晚于活动结束，请修改并保存。");
+    if (!Number.isFinite(at) || at > start)
+      issues.push("报名截止时间无效或晚于活动开始，请修改并保存。");
     else if (at < now) issues.push("报名截止时间已过，请修改并保存草稿。");
   }
   return issues;

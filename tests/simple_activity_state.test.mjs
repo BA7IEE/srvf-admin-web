@@ -21,7 +21,10 @@ const draft = {
 test("Beijing timestamps round-trip independently of machine timezone, retaining milliseconds", () => {
   assert.equal(beijingInput(draft.startAt), "2026-12-01T09:00:00.123");
   assert.equal(beijingIso(beijingInput(draft.startAt)), draft.startAt);
-  assert.match(timeProblem("2026-12-01T23:00:00", "2026-12-02T01:00:00"), /同一天/);
+  assert.equal(timeProblem("2026-12-01T23:00:00", "2026-12-02T01:00:00"), "");
+  assert.equal(timeProblem("2026-12-01T23:00:00", "2026-12-05T01:00:00", "2026-12-01T23:00:00"), "");
+  assert.match(timeProblem("2026-12-01T23:00:00", "2026-12-02T01:00:00", "2026-12-01T23:01:00"), /截止/);
+
   assert.match(timeProblem("2026-12-01T10:00:00", "2026-12-01T09:00:00"), /晚于/);
   assert.match(timeProblem("2026-12-01T09:00:00", "2026-12-01T10:00:00", "2026-12-01T11:00:00"), /截止/);
 });
@@ -38,14 +41,22 @@ test("complete save preserves nullable instance fields, secondary places and coo
   assert(!("allocationModeCode" in body));
 });
 
-test("mapped primary locations cannot silently retain stale coordinates after a text edit", () => {
+test("a written display address preserves coordinates while moving the pin updates both", () => {
   const mapped = structuredClone(draft);
   mapped.places[0].inline.coordinate = { longitude: 112, latitude: 23, coordinateSystemCode: "gcj02" };
-  assert.equal(canEditTextPlace(mapped), false);
-  const fields = fieldsFromDraft(mapped); fields.location = "另一城市";
+  assert.equal(canEditTextPlace(mapped), true);
+  const fields = fieldsFromDraft(mapped);
+  fields.location = "另一城市";
   const body = saveBody(mapped, fields);
-  assert.equal(body.location, mapped.location);
-  assert.deepEqual(body.places, mapped.places);
+  assert.equal(body.location, "另一城市");
+  assert.deepEqual(body.places[0].inline.coordinate, mapped.places[0].inline.coordinate);
+  fields.location = "地图定位地址";
+  fields.pointMoved = true;
+  fields.coordinate = { longitude: 113, latitude: 24, coordinateSystemCode: "wgs84" };
+  const moved = saveBody(mapped, fields);
+  assert.equal(moved.places[0].inline.addressText, "地图定位地址");
+  assert.deepEqual(moved.places[0].inline.coordinate, fields.coordinate);
+  assert.equal(mapped.places[0].inline.addressText, "主地点");
 });
 
 test("uncertain save compares the entire target including hidden place facts", () => {

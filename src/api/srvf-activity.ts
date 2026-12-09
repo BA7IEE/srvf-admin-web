@@ -1,6 +1,14 @@
 import { http } from "@/utils/http";
 import { bizErrorMessage } from "@/api/srvf-error";
 
+export type ActivityMarkdownContent = { format: "markdown"; body: string };
+export type ActivityRegistrationMode =
+  | "open_apply"
+  | "invitation_only"
+  | "admin_only"
+  | "paused";
+export type ActivityVisibility = "internal" | "invitation";
+
 type Envelope<T> = { code: number; message: string; data: T };
 type PageResult<T> = {
   items: T[];
@@ -120,6 +128,10 @@ export type ActivityDetail = ActivityItem & {
   galleryImageUrls: string[] | null;
   /** 正文内容（Json；前端约定结构，后端不解析） */
   content: Record<string, unknown> | null;
+  registrationModeCode: ActivityRegistrationMode | null;
+  visibilityCode: ActivityVisibility | null;
+  defaultLocationRequired: boolean | null;
+  defaultCheckInRadiusMeters: number | null;
 };
 export type ActivityDetailResult = Envelope<ActivityDetail>;
 
@@ -133,14 +145,9 @@ export const getActivity = (id: string) =>
 
 /* ----------------------------- 活动 写操作 ----------------------------- */
 
-/**
- * 创建活动入参（后端 `CreateActivityDto`；字段以 `/api/docs-json` 为准）。
- * 仅含本轮范围内的「必填 + 简单可选」字段；复杂字段
- * （registrationSchema / content / galleryImageUrls / coverImageUrl / 经纬度）
- * 本轮**不做**，不放进表单也不提交。后端创建后 initial statusCode=draft。
- */
+/** 创建活动后进入草稿状态。 */
 export type CreateActivityBody = {
-  /** 活动标题（必填；≤ 200） */
+  /** 活动标题（必填；≤ 100） */
   title: string;
   /** 活动类型字典 code（必填；≤ 64；typeCode=activity_type） */
   activityTypeCode: string;
@@ -155,24 +162,28 @@ export type CreateActivityBody = {
   /** 短说明（可选；≤ 500） */
   description?: string;
   /** 名额上限（可选；不传 = 不限名额；≥ 1） */
-  capacity?: number;
+  capacity?: number | null;
   /** 性别限制字典 code（可选；≤ 64；typeCode=gender_requirement） */
-  genderRequirementCode?: string;
+  genderRequirementCode?: string | null;
   /** 报名截止时间（可选；ISO 8601） */
-  registrationDeadline?: string;
+  registrationDeadline?: string | null;
   /** 报名补充说明（可选；≤ 500） */
   registrationNotes?: string;
   /** 是否公开报名（可选；后端默认 true） */
   isPublicRegistration?: boolean;
   /** 是否要求保险（可选；后端默认 false） */
   requiresInsurance?: boolean;
+  allocationModeCode: "first_come" | "qualification_rank" | "lottery";
+  registrationModeCode?: ActivityRegistrationMode;
+  visibilityCode?: ActivityVisibility;
+  defaultLocationRequired?: boolean;
+  defaultCheckInRadiusMeters?: number | null;
+  locationLongitude?: number;
+  locationLatitude?: number;
+  content?: ActivityMarkdownContent;
 };
 
-/**
- * 更新活动入参（后端 `UpdateActivityDto`；全部可选 PATCH 语义）。
- * 与创建同一字段子集，复杂字段本轮同样不做；后端：cancelled 状态拒改、
- * 禁改 statusCode / publishedBy/At / cancelledBy/At/Reason（前端不提交这些）。
- */
+/** 只提交有变更的活动字段。 */
 export type UpdateActivityBody = Partial<CreateActivityBody>;
 
 /** 取消活动入参（后端 `CancelActivityDto`；cancelReason 可选 ≤ 500）。 */
@@ -197,6 +208,25 @@ export const updateActivity = (id: string, body: UpdateActivityBody) =>
     { data: body }
   );
 
+/** 配置已存在草稿的活动自有附件作为封面；传 null 清空。 */
+export const setActivityCover = (id: string, attachmentId: string | null) =>
+  http.request<Envelope<ActivityDetail>>(
+    "put",
+    `/api/admin/v1/activities/${encodeURIComponent(id)}/cover`,
+    { data: { attachmentId } }
+  );
+
+/** 设或清本人负责活动的封面，沿用活动负责人的 App 权限。 */
+export const setManagedActivityCover = (
+  id: string,
+  attachmentId: string | null
+) =>
+  http.request<Envelope<{ activity: Pick<ActivityDetail, "coverImageUrl"> }>>(
+    "put",
+    `/api/app/v1/my/managed-activities/${encodeURIComponent(id)}/cover`,
+    { data: { attachmentId } }
+  );
+
 /**
  * 软删活动 `DELETE /api/admin/v1/activities/{id}`（rbac: `activity.delete.record`）。
  * 后端写 deletedAt；删除 ≠ 取消，cancelled 仍允许软删。
@@ -207,28 +237,11 @@ export const deleteActivity = (id: string) =>
     `/api/admin/v1/activities/${id}`
   );
 
-/**
- * 发布活动入参（后端 `PublishActivityDto`）。
- * 后端 v0.50 起 **body 必填**，且 `requiresInsuranceConfirmed` 只接受 `true`——
- * 缺失 / false 一律 400。语义是「操作者已当面核对过本活动的保险要求」，
- * 因此调用侧必须由人在弹窗里显式勾选后才传，**不得写死默认值绕过核对**。
- */
-export type PublishActivityBody = {
-  /** 确认已核对本活动保险要求；只能为 true */
-  requiresInsuranceConfirmed: true;
-};
-
-/**
- * 发布活动 `PATCH /api/admin/v1/activities/{id}/publish`（rbac: `activity.publish.record`）。
- * body 必填 `{requiresInsuranceConfirmed:true}`（v0.50 起；不传 = 400）。
- * draft → published；非 draft → 后端 20030「活动当前状态不允许此操作」。
- * 发布时后端复检 `endAt > now` 与报名截止未过。
- */
-export const publishActivity = (id: string, body: PublishActivityBody) =>
+/** 发布活动 `PATCH /api/admin/v1/activities/{id}/publish`。 */
+export const publishActivity = (id: string) =>
   http.request<ActivityMutationResult>(
     "patch",
-    `/api/admin/v1/activities/${id}/publish`,
-    { data: body }
+    `/api/admin/v1/activities/${id}/publish`
   );
 
 /**

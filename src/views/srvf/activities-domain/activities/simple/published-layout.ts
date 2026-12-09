@@ -9,18 +9,18 @@ type Session = Pick<
   AdminSimpleDraftResponseDto["session"],
   | "startAt"
   | "endAt"
+  | "preparationStartAt"
   | "checkInOpenAt"
   | "checkInCloseAt"
   | "checkOutOpenAt"
   | "checkOutCloseAt"
-  | "preparationStartAt"
 >;
 type Position = Pick<
   AdminSimpleDraftResponseDto["position"],
   "startAt" | "endAt"
 >;
 
-// Simple keeps the template's offsets from the start (check-in) and end (check-out).
+// Keep the preparation offset. Punches follow the new activity dates.
 export function simpleChangeChildren(
   patch: ActivityChangePatch,
   session: Session,
@@ -35,22 +35,27 @@ export function simpleChangeChildren(
   }
   if (patch.startAt !== undefined) {
     nextSession.startAt = patch.startAt;
-    for (const key of [
-      "checkInOpenAt",
-      "checkInCloseAt",
-      "preparationStartAt"
-    ] as const) {
-      const value = session[key];
-      if (value !== null)
-        nextSession[key] = shifted(value, session.startAt, patch.startAt);
-    }
+    if (session.preparationStartAt !== null)
+      nextSession.preparationStartAt = shifted(
+        session.preparationStartAt,
+        session.startAt,
+        patch.startAt
+      );
     if (position.startAt !== null) nextPosition.startAt = patch.startAt;
   }
   if (patch.endAt !== undefined) {
     nextSession.endAt = patch.endAt;
-    for (const key of ["checkOutOpenAt", "checkOutCloseAt"] as const)
-      nextSession[key] = shifted(session[key], session.endAt, patch.endAt);
     if (position.endAt !== null) nextPosition.endAt = patch.endAt;
+  }
+  if (patch.startAt !== undefined || patch.endAt !== undefined) {
+    const start = patch.startAt ?? session.startAt;
+    const end = patch.endAt ?? session.endAt;
+    Object.assign(nextSession, {
+      checkInOpenAt: start,
+      checkInCloseAt: end,
+      checkOutOpenAt: start,
+      checkOutCloseAt: end
+    });
   }
   if (patch.location !== undefined) nextSession.locationText = patch.location;
   if (patch.capacity !== undefined)

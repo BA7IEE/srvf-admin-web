@@ -1,18 +1,34 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
+import ActivityMarkdownEditor from "./components/ActivityMarkdownEditor.vue";
+import MapLocationPicker from "./components/MapLocationPicker.vue";
+import {
+  activityVisibilityOptions,
+  registrationModeOptions,
+  type LocationSelection
+} from "./components/participation-settings";
+import type {
+  ActivityRegistrationMode,
+  ActivityVisibility
+} from "@/api/srvf-activity";
 import ReCol from "@/components/ReCol";
 import type { FormRules } from "element-plus";
 
 /** 下拉选项（字典 / 组织共用；为空数组 = 数据源不可用，选择器禁用） */
 export type ActivityOption = { label: string; value: string };
 
-/**
- * 活动弹窗表单模型（字段对齐后端 Create/Update DTO，见 @/api/srvf-activity）。
- * 仅含本轮范围内的「必填 + 简单可选」字段；复杂字段
- * （registrationSchema / content / 图集 / 封面 / 经纬度）本轮不做。
- */
 export type ActivityFormModel = {
   isEdit: boolean;
+  activityId?: string;
+  allocationModeCode: "first_come" | "qualification_rank" | "lottery";
+  registrationModeCode: ActivityRegistrationMode;
+  visibilityCode: ActivityVisibility;
+  defaultLocationRequired: boolean;
+  defaultCheckInRadiusMeters?: number | null;
+  locationLongitude?: number;
+  locationLatitude?: number;
+  locationMoved?: boolean;
+  content: string;
   /** 编辑态的活动状态 code：completed / cancelled 时后端只收五个展示字段 */
   statusCode: string;
   title: string;
@@ -33,7 +49,6 @@ export type ActivityFormModel = {
   /** 报名截止时间（ISO 8601；可空） */
   registrationDeadline: string;
   registrationNotes: string;
-  isPublicRegistration: boolean;
   requiresInsurance: boolean;
 };
 
@@ -50,6 +65,11 @@ const props = withDefaults(
   {
     formInline: () => ({
       isEdit: false,
+      allocationModeCode: "first_come",
+      registrationModeCode: "open_apply",
+      visibilityCode: "internal",
+      defaultLocationRequired: false,
+      content: "",
       statusCode: "",
       title: "",
       activityTypeCode: "",
@@ -62,7 +82,6 @@ const props = withDefaults(
       genderRequirementCode: "",
       registrationDeadline: "",
       registrationNotes: "",
-      isPublicRegistration: true,
       requiresInsurance: false
     }),
     activityTypeOptions: () => [],
@@ -73,6 +92,13 @@ const props = withDefaults(
 
 const ruleFormRef = ref();
 const newFormInline = ref(props.formInline);
+function selectLocation(value: LocationSelection) {
+  newFormInline.value.location = value.address;
+  newFormInline.value.locationLongitude = value.longitude;
+  newFormInline.value.locationLatitude = value.latitude;
+  newFormInline.value.locationMoved = true;
+}
+
 const unknownGenderCode = computed(() => {
   const code = newFormInline.value.genderRequirementCode;
   return code &&
@@ -91,20 +117,36 @@ const terminalLocked = computed(
   () =>
     newFormInline.value.isEdit &&
     (newFormInline.value.statusCode === "completed" ||
-      newFormInline.value.statusCode === "cancelled")
+      newFormInline.value.statusCode === "cancelled" ||
+      newFormInline.value.statusCode === "terminated")
 );
 
-/** 报名截止不得晚于活动结束（后端拒的规则，前端先说人话） */
 const deadlineWarning = computed(() => {
   const m = newFormInline.value;
-  if (!m.registrationDeadline || !m.endAt) return "";
-  return m.registrationDeadline > m.endAt
-    ? "报名截止时间晚于活动结束时间，后端会拒绝"
+  if (!m.registrationDeadline || !m.startAt) return "";
+  return m.registrationDeadline > m.startAt
+    ? "报名截止时间不能晚于活动开始"
     : "";
 });
 
 const rules: FormRules = {
-  title: [{ required: true, message: "请输入活动标题", trigger: "blur" }],
+  title: [
+    {
+      required: true,
+      whitespace: true,
+      message: "请输入活动标题",
+      trigger: "blur"
+    }
+  ],
+  registrationDeadline: [
+    {
+      validator: (_rule, _value, callback) =>
+        callback(
+          deadlineWarning.value ? new Error(deadlineWarning.value) : undefined
+        ),
+      trigger: "change"
+    }
+  ],
   activityTypeCode: [
     { required: true, message: "请选择 / 输入活动类型", trigger: "change" }
   ],
@@ -196,8 +238,8 @@ defineExpose({ getRef });
             v-model="newFormInline.title"
             :disabled="terminalLocked"
             clearable
-            maxlength="200"
-            placeholder="活动标题（必填；≤ 200）"
+            maxlength="100"
+            placeholder="活动标题（最多 100 字）"
           />
         </el-form-item>
       </re-col>
@@ -291,6 +333,14 @@ defineExpose({ getRef });
             maxlength="200"
             placeholder="活动地点（必填；≤ 200）"
           />
+          <MapLocationPicker
+            v-if="!terminalLocked"
+            :address="newFormInline.location"
+            :longitude="newFormInline.locationLongitude"
+            :latitude="newFormInline.locationLatitude"
+            coordinate-system="wgs84"
+            @select="selectLocation"
+          />
         </el-form-item>
       </re-col>
 
@@ -362,7 +412,7 @@ defineExpose({ getRef });
       </re-col>
 
       <re-col :value="12">
-        <el-form-item label="报名截止">
+        <el-form-item label="报名截止" prop="registrationDeadline">
           <el-date-picker
             v-model="newFormInline.registrationDeadline"
             :disabled="terminalLocked"
@@ -378,22 +428,19 @@ defineExpose({ getRef });
       </re-col>
 
       <re-col :value="12">
-        <el-form-item label="公开报名">
-          <el-switch
-            v-model="newFormInline.isPublicRegistration"
+        <el-form-item label="报名方式">
+          <el-select
+            v-model="newFormInline.registrationModeCode"
             :disabled="terminalLocked"
-            :aria-label="newFormInline.isEdit ? '公开报名' : undefined"
-            :inline-prompt="!newFormInline.isEdit"
-            :active-text="newFormInline.isEdit ? '' : '公开'"
-            :inactive-text="newFormInline.isEdit ? '' : '非公开'"
-          />
-          <span v-if="newFormInline.isEdit" class="ml-2">
-            {{
-              newFormInline.isPublicRegistration
-                ? "允许公开报名"
-                : "不开放公开报名"
-            }}
-          </span>
+            class="w-full!"
+          >
+            <el-option
+              v-for="option in registrationModeOptions"
+              :key="option.value"
+              :value="option.value"
+              :label="option.label"
+            />
+          </el-select>
         </el-form-item>
       </re-col>
 
@@ -410,6 +457,43 @@ defineExpose({ getRef });
           <span v-if="newFormInline.isEdit" class="ml-2">
             {{ newFormInline.requiresInsurance ? "要求保险" : "不要求保险" }}
           </span>
+        </el-form-item>
+      </re-col>
+
+      <re-col :value="12">
+        <el-form-item label="活动对谁可见">
+          <el-select
+            v-model="newFormInline.visibilityCode"
+            :disabled="terminalLocked"
+            class="w-full!"
+          >
+            <el-option
+              v-for="option in activityVisibilityOptions"
+              :key="option.value"
+              :value="option.value"
+              :label="option.label"
+            />
+          </el-select>
+        </el-form-item>
+      </re-col>
+      <re-col :value="12">
+        <el-form-item label="要求定位签到">
+          <el-switch
+            v-model="newFormInline.defaultLocationRequired"
+            :disabled="terminalLocked"
+            aria-label="要求定位签到"
+          />
+        </el-form-item>
+      </re-col>
+      <re-col v-if="newFormInline.defaultLocationRequired" :value="12">
+        <el-form-item label="允许距离（米）">
+          <el-input-number
+            v-model="newFormInline.defaultCheckInRadiusMeters"
+            :disabled="terminalLocked"
+            :min="50"
+            :max="10000"
+            :precision="0"
+          />
         </el-form-item>
       </re-col>
 
@@ -440,6 +524,16 @@ defineExpose({ getRef });
             maxlength="500"
             show-word-limit
             placeholder="报名补充说明（可空；≤ 500）"
+          />
+        </el-form-item>
+      </re-col>
+      <re-col
+        v-if="!newFormInline.isEdit || newFormInline.statusCode === 'draft'"
+      >
+        <el-form-item label="详情正文">
+          <ActivityMarkdownEditor
+            v-model="newFormInline.content"
+            :activity-id="newFormInline.activityId"
           />
         </el-form-item>
       </re-col>

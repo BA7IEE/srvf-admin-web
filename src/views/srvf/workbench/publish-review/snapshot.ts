@@ -30,7 +30,7 @@ const activity: Shape = {
   registrationSchema: "旧报名定义|none",
   coverImageUrl: "历史封面|none",
   galleryImageUrls: "历史相册|none",
-  content: "活动内容定义|none",
+  content: "详情正文|markdown",
   locationLongitude: "经度|s?",
   locationLatitude: "纬度|s?",
   registrationModeCode: "报名方式|s?",
@@ -303,6 +303,18 @@ function render(
   if (typeof shape === "string") {
     const type = shape.split("|")[1];
     if (value === undefined) return invalid("缺少冻结字段");
+    if (type === "markdown") {
+      if (value === null) return { label, value: "未填写" };
+      if (
+        !objectValue(value) ||
+        Object.keys(value).length !== 2 ||
+        value.format !== "markdown" ||
+        typeof value.body !== "string" ||
+        value.body.length > 50_000
+      )
+        return invalid("详情正文格式无效，无法核对");
+      return { label, value: value.body || "未填写" };
+    }
     if (type === "registrationForm") {
       if (value === null) return { label, value: "未设置" };
       const children = registrationFormFacts(value);

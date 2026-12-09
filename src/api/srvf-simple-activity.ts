@@ -1,3 +1,8 @@
+import type {
+  ActivityMarkdownContent,
+  ActivityRegistrationMode,
+  ActivityVisibility
+} from "./srvf-activity";
 import { http } from "@/utils/http";
 import type { ApiEnvelope } from "@/api/user";
 
@@ -135,7 +140,7 @@ export type AdminCreateSimpleActivityDto = {
   /** 缺省文字地点的明确可见性 */
   defaultPlaceVisibilityCode: "public" | "accepted" | "staff" | "command";
   /** 可选封闭实例参数；缺省保留模板默认和旧 Quick hash */
-  instance?: AdminSimpleActivityInstanceDto;
+  instance?: Partial<AdminSimpleActivityInstanceDto>;
   /** 活动及唯一场次使用同一份类型化地点，省略复制文字地点 */
   places?: Array<AdminSimpleActivityPlaceDto>;
 };
@@ -179,6 +184,13 @@ export type AdminSimpleActivityInstanceDto = {
   description: string | null;
   /** 本次参与准备；null 清空 */
   registrationNotes: string | null;
+  content?: ActivityMarkdownContent | null;
+  genderRequirementCode?: string | null;
+  requiresInsurance?: boolean;
+  registrationModeCode?: ActivityRegistrationMode;
+  visibilityCode?: ActivityVisibility;
+  defaultLocationRequired?: boolean;
+  defaultCheckInRadiusMeters?: number | null;
 };
 
 export type AdminSimpleActivityPlaceDto = {

@@ -16,9 +16,7 @@ import {
 /**
  * 活动生命周期动作的共享确认流程（P0-S1 / S2）。
  *
- * 发布与完结在**活动列表行**和**作战室头部**两处都要用，确认文案与契约要求
- * （publish 必须带人工勾选过的 `requiresInsuranceConfirmed`）必须一模一样，
- * 所以收在这里由两边共用，而不是各写一份、各自漂移。
+ * 活动列表和详情共用发布与完结确认。
  */
 
 /** 发布/完结动作所需的最小活动信息（列表项与详情都满足这个形状） */
@@ -30,9 +28,6 @@ export type ActivityLifecycleTarget = {
 
 /**
  * 打开「发布活动」确认弹窗（P0-S1）。
- *
- * 契约：`PATCH .../publish` body 必填 `{requiresInsuranceConfirmed:true}`。
- * 未勾选时**不发请求**——保险核对是后端要求的人工动作，前端不代劳。
  *
  * @param onDone 发布成功后的回调（一般是重拉列表 / 重拉详情）
  */
@@ -50,20 +45,13 @@ export function openPublishDialog(
     props: {
       formInline: {
         title: target.title,
-        requiresInsurance: target.requiresInsurance,
-        confirmed: false
+        requiresInsurance: target.requiresInsurance
       } as PublishConfirmModel
     },
     contentRenderer: () => h(PublishConfirm),
-    beforeSure: async (done, { options, closeLoading }) => {
-      const curData = options.props.formInline as PublishConfirmModel;
-      if (!curData.confirmed) {
-        message("请先勾选「我已核对本活动的保险要求」", { type: "warning" });
-        closeLoading();
-        return;
-      }
+    beforeSure: async (done, { closeLoading }) => {
       try {
-        await publishActivity(target.id, { requiresInsuranceConfirmed: true });
+        await publishActivity(target.id);
         message("发布成功", { type: "success" });
         done();
         onDone();

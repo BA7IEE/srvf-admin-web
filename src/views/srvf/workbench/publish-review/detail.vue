@@ -365,13 +365,13 @@ async function submit() {
     )
       throw Error("当前状态、权限或本人提交限制不允许这项决定。本次尚未发送。");
     const original: PendingDecision = {
-      version: 1,
+      version: 2,
       reviewId: shown.id,
       activityId: shown.activityId,
       requestType: shown.requestType,
       requestVersion: shown.requestVersion,
       action,
-      body: decisionBody(action, crypto.randomUUID(), note.value)
+      body: decisionBody(action, `${action}-${crypto.randomUUID()}`, note.value)
     };
     try {
       journal().write(original);
@@ -658,8 +658,8 @@ onBeforeUnmount(() => {
         {{
           dialog === "approve"
             ? review?.requestType === "change"
-              ? "通过后将按冻结申请更新活动，请核对原值、新值及保险要求。"
-              : "此操作会通过这份冻结申请，并在同一事务发布活动。请核对活动安排及保险要求。"
+              ? "通过后将按冻结申请更新活动，请核对原值和新值。"
+              : "此操作会通过这份冻结申请，并在同一事务发布活动。请核对活动安排。"
             : "请写清组织者需要修改的内容；组织者修改后需重新提审。"
         }}
       </p>
@@ -676,7 +676,7 @@ onBeforeUnmount(() => {
       />
       <el-checkbox v-model="confirmed" :disabled="busy || !!pending">{{
         dialog === "approve"
-          ? "我已核对冻结内容及保险要求"
+          ? "我已核对本次审核内容"
           : "我确认按上述原因退回这份申请"
       }}</el-checkbox>
       <p v-if="error" role="alert">{{ error }}</p>
