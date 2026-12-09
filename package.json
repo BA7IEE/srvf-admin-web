@@ -5,6 +5,7 @@
   "description": "SRVF admin web frontend based on u-admin-web-starter",
   "type": "module",
   "scripts": {
+    "contract:check": "node scripts/contract-digest/check.mjs admin",
     "dev": "node scripts/stage-vditor-assets.mjs && NODE_OPTIONS=--max-old-space-size=4096 vite",
     "serve": "pnpm dev",
     "build": "node scripts/stage-vditor-assets.mjs && rimraf dist && NODE_OPTIONS=--max-old-space-size=8192 vite build",
@@ -153,8 +154,6 @@
       "typeit",
       "vue-demi"
     ],
-    "ignoredBuiltDependencies": [
-      "@tailwindcss/oxide"
-    ]
+    "ignoredBuiltDependencies": ["@tailwindcss/oxide"]
   }
 }
