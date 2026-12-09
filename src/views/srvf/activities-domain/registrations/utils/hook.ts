@@ -160,7 +160,7 @@ export function useRegistrations(externalActivityId: string) {
           {
             label: "操作",
             fixed: "right" as const,
-            width: 220,
+            width: 290,
             slot: "operation"
           }
         ]
