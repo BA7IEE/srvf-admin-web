@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RegistrationAttachmentsButton from "@/views/srvf/activities-domain/registrations/attachments-button.vue";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { ref, computed, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -675,6 +676,11 @@ onMounted(async () => {
                     </el-tag>
                   </template>
                   <template #operation="{ row }">
+                    <RegistrationAttachmentsButton
+                      v-if="regCanApprove"
+                      :activity-id="row.activityId"
+                      :registration-id="row.id"
+                    />
                     <el-button
                       v-if="regCanApprove && row.statusCode === 'pending'"
                       class="reset-margin"

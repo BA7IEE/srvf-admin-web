@@ -126,7 +126,7 @@ export function useApprovalRegistrations() {
       label: "操作",
       fixed: "right",
       align: "right",
-      width: 140,
+      width: 218,
       slot: "operation"
     }
   ];

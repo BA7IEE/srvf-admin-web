@@ -350,3 +350,49 @@ export function bulkFailureText(
       return failure.message || `失败（${failure.code}）`;
   }
 }
+
+export type RegistrationAttachment = {
+  id: string;
+  label: string;
+  originalName: string;
+  sizeBytes: number;
+};
+
+function registrationAttachmentPath(
+  activityId: string,
+  registrationId: string
+) {
+  return (
+    "/api/admin/v1/activities/" +
+    encodeURIComponent(activityId) +
+    "/registrations/" +
+    encodeURIComponent(registrationId) +
+    "/attachments"
+  );
+}
+
+export const listRegistrationAttachments = (
+  activityId: string,
+  registrationId: string,
+  signal: AbortSignal
+) =>
+  http.request<Envelope<RegistrationAttachment[]>>(
+    "get",
+    registrationAttachmentPath(activityId, registrationId),
+    { signal }
+  );
+
+export const downloadRegistrationAttachment = (
+  activityId: string,
+  registrationId: string,
+  answerId: string,
+  signal: AbortSignal
+) =>
+  http.request<Blob>(
+    "get",
+    registrationAttachmentPath(activityId, registrationId) +
+      "/" +
+      encodeURIComponent(answerId) +
+      "/download",
+    { responseType: "blob", signal }
+  );
