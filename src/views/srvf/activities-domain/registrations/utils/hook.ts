@@ -11,7 +11,10 @@ import RegistrationForm, {
   type RegistrationFormModel,
   type MemberOption
 } from "../form.vue";
-import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
+import {
+  formatVisibleMember,
+  registrationMemberName
+} from "@/srvf-kit/utils/member-label";
 import { getMembers } from "@/api/srvf-member";
 import {
   getActivityRegistrations,
@@ -107,10 +110,9 @@ export function useRegistrations(externalActivityId: string) {
       : []),
     {
       label: "队员",
-      prop: "memberDisplayName",
+      prop: "memberRealName",
       minWidth: 140,
-      formatter: ({ memberDisplayName, memberNo, memberId }) =>
-        memberDisplayName ?? memberNo ?? memberId
+      formatter: registrationMemberName
     },
     {
       label: "队员编号",
@@ -176,7 +178,14 @@ export function useRegistrations(externalActivityId: string) {
     return label && label !== code ? { ...fallback, text: label } : fallback;
   }
 
-  async function onSearch() {
+  let latestRead = 0;
+  function onSearch() {
+    return refreshRegistrations();
+  }
+
+  async function refreshRegistrations(reportError = true) {
+    const read = ++latestRead;
+    const requestedActivityId = activityId.value;
     selectedRows.value = [];
     if (!canRead || !activityId.value) {
       dataList.value = [];
@@ -184,22 +193,30 @@ export function useRegistrations(externalActivityId: string) {
     }
     loading.value = true;
     try {
-      const { code, data } = await getActivityRegistrations(activityId.value, {
-        page: pagination.currentPage,
-        pageSize: pagination.pageSize
-      });
-      if (code === 0) {
+      const { code, data } = await getActivityRegistrations(
+        requestedActivityId,
+        {
+          page: pagination.currentPage,
+          pageSize: pagination.pageSize
+        }
+      );
+      if (
+        code === 0 &&
+        read === latestRead &&
+        requestedActivityId === activityId.value
+      ) {
         dataList.value = data.items;
         pagination.total = data.total;
         pagination.pageSize = data.pageSize;
         pagination.currentPage = data.page;
+        return data.items;
       }
     } catch (error: any) {
-      message(bizErrorMessage(error, "加载报名记录失败"), {
-        type: "error"
-      });
+      if (reportError && read === latestRead) {
+        message(bizErrorMessage(error, "加载报名记录失败"), { type: "error" });
+      }
     } finally {
-      loading.value = false;
+      if (read === latestRead) loading.value = false;
     }
   }
 
@@ -306,7 +323,9 @@ export function useRegistrations(externalActivityId: string) {
     }
 
     const nameById = new Map(
-      selectedRows.value.map(row => [row.id, rowSubject(row)] as const)
+      selectedRows.value.map(
+        row => [row.id, registrationMemberName(row)] as const
+      )
     );
     bulkSubmitting.value = true;
     let reviewNote = "";
@@ -367,7 +386,7 @@ export function useRegistrations(externalActivityId: string) {
   function handleReopen(row: RegistrationItem) {
     ElMessageBox.confirm(
       h("div", { class: "leading-6" }, [
-        h("p", `确定把「${rowSubject(row)}」的报名退回待审核吗？`),
+        h("p", `确定把「${registrationMemberName(row)}」的报名退回待审核吗？`),
         h("ul", { class: "mt-2 pl-4 list-disc text-xs" }, [
           h("li", "这条报名回到「待审核」，可以重新通过或驳回"),
           h("li", "原来的审核人、审核时间与驳回理由会被清空"),
@@ -398,15 +417,10 @@ export function useRegistrations(externalActivityId: string) {
       .catch(() => {});
   }
 
-  /** 行主语：显示名 → 编号 → id（与队员列同口径） */
-  function rowSubject(row: RegistrationItem) {
-    return row.memberDisplayName ?? row.memberNo ?? row.memberId;
-  }
-
   /** 审核通过（pending → pass；reviewNote 可空；后端拒绝/名额满时弹其 message） */
   function handleApprove(row: RegistrationItem) {
     ElMessageBox.prompt(
-      `确定通过「${rowSubject(row)}」的报名吗？可填写审核备注（可空）。`,
+      `确定通过「${registrationMemberName(row)}」的报名吗？可填写审核备注（可空）。`,
       "审核通过",
       {
         confirmButtonText: "确定通过",
@@ -444,7 +458,7 @@ export function useRegistrations(externalActivityId: string) {
   /** 审核拒绝（pending → reject；reviewNote 必填 → 弹必填输入框；后端拒绝弹其 message） */
   function handleReject(row: RegistrationItem) {
     ElMessageBox.prompt(
-      `确定拒绝「${rowSubject(row)}」的报名吗？请填写拒绝理由（必填）。`,
+      `确定拒绝「${registrationMemberName(row)}」的报名吗？请填写拒绝理由（必填）。`,
       "审核拒绝",
       {
         confirmButtonText: "确定拒绝",
@@ -481,7 +495,7 @@ export function useRegistrations(externalActivityId: string) {
   /** 代取消（pending|pass → cancelled；cancelReason 可空；后端拒绝弹其 message） */
   function handleCancel(row: RegistrationItem) {
     ElMessageBox.prompt(
-      `确定取消「${rowSubject(row)}」的报名吗？可填写取消原因（可空）。`,
+      `确定取消「${registrationMemberName(row)}」的报名吗？可填写取消原因（可空）。`,
       "代取消报名",
       {
         confirmButtonText: "确定取消",
@@ -544,6 +558,8 @@ export function useRegistrations(externalActivityId: string) {
       return;
     }
     await Promise.allSettled([ensureMemberOptions(), ensurePositionOptions()]);
+    const requestedActivityId = activityId.value;
+    let submitting = false;
     addDialog({
       title: "代报名",
       width: "600px",
@@ -562,36 +578,63 @@ export function useRegistrations(externalActivityId: string) {
       },
       contentRenderer: () => h(RegistrationForm, { ref: formRef }),
       beforeSure: (done, { options, closeLoading }) => {
+        if (submitting) return;
+        submitting = true;
         const formComp = formRef.value;
         const curData = options.props.formInline as RegistrationFormModel;
         formComp.getRef().validate(async (valid: boolean) => {
           if (!valid) {
+            submitting = false;
             closeLoading();
             return;
           }
+          let created: Awaited<ReturnType<typeof createRegistration>>;
           try {
-            const created = await createRegistration(activityId.value, {
+            created = await createRegistration(requestedActivityId, {
               memberId: curData.memberId,
               ...(curData.activityPositionId
                 ? { activityPositionId: curData.activityPositionId }
                 : {})
             });
-            // 满员时后端会把这条直接落成候补,要如实告诉操作者,别一律说「报名成功」
-            const pos = created?.data?.waitlistPosition;
-            message(
-              pos != null
-                ? `已加入候补（第 ${pos} 位）：名额已满，取消或扩容后会自动递补`
-                : "代报名成功",
-              { type: "success", duration: pos != null ? 6000 : 3000 }
-            );
-            done();
-            onSearch();
-          } catch (error: any) {
+          } catch (error: unknown) {
             message(registrationReviewErrorMessage(error, "代报名失败"), {
               type: "error"
             });
+            submitting = false;
             closeLoading();
+            return;
           }
+
+          if (created.code !== 0) {
+            message(created.message || "代报名失败", { type: "error" });
+            submitting = false;
+            closeLoading();
+            return;
+          }
+
+          done();
+          if (created.data.statusCode !== "waitlisted") {
+            message("代报名成功", { type: "success", duration: 3000 });
+            void onSearch();
+            return;
+          }
+
+          const rows = await refreshRegistrations(false);
+          const pos =
+            activityId.value === requestedActivityId &&
+            created.data.activityId === requestedActivityId
+              ? rows?.find(
+                  row =>
+                    row.activityId === requestedActivityId &&
+                    row.id === created.data.id &&
+                    row.statusCode === created.data.statusCode
+                )?.waitlistPosition
+              : undefined;
+          const rank = pos == null ? "" : `（第 ${pos} 位）`;
+          message(`已加入候补${rank}：名额已满，取消或扩容后会自动递补`, {
+            type: "success",
+            duration: 6000
+          });
         });
       }
     });

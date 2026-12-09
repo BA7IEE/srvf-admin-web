@@ -21,3 +21,16 @@ export function formatVisibleMember(
   const number = member.memberNo?.trim();
   return [name, number].filter(Boolean).join(" · ");
 }
+
+/** 报名队员主列优先显示实名，编号独立列不使用此格式化。 */
+export function registrationMemberName({
+  memberRealName,
+  memberNo,
+  memberId
+}: {
+  memberRealName?: string | null;
+  memberNo?: string | null;
+  memberId: string;
+}): string {
+  return memberRealName?.trim() || memberNo?.trim() || memberId;
+}
