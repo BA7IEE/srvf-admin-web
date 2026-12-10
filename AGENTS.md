@@ -27,7 +27,7 @@
 
 ## 1. 铁律速查(主题 → 一句话;多数已机械化,见 §3)
 
-- **依赖、绕闸和配置**:依赖变更和平台配置字段变更由维护者执行。`guard.mjs` 约束依赖命令、跳过提交钩子、抑制注释、源码 `VITE_*` 硬编码兜底和平台配置字段变更。误报交维护者裁定。
+- **依赖、绕闸和配置**:依赖变更及平台配置顶层字段增删由维护者执行。已有配置字段允许按范围改值。`guard.mjs` 约束依赖命令、跳过提交钩子、抑制注释、源码 `VITE_*` 硬编码兜底和平台配置字段变更。误报交维护者裁定。
 - **框架**:禁启用 `asyncRoutes`、禁补 `getMenuList`、禁恢复租户菜单;mock 非契约(演示 URL/字段/角色名全不作数)。
 - **红线 1~4**:禁前端反推/发明后端字段、schema、RBAC 码、状态机;缺接口 → 后端 gap-ledger 登记后 STOP。
 - **仓库与上游**:本业务仓由维护者公开；上游授权限制仍适用，业务改动不回流 starter。
@@ -66,7 +66,7 @@
 
 - **开工**:按 `02-ai-rules.md` §13.4 **分级 preflight**——新页/契约/敏感面走全量八步,常规小改红线自查+收尾验证,零码任务声明即可,无人值守一律全量(Claude 可用 `/srvf-preflight`);全量档声明允许/禁触文件清单;无人值守 goal 在授权域内自决连续推进,goal 外新发现记录上报不顺手修。
 - **并行**:一任务 = 一 worktree 分支 = 一 PR,写集不相交;不动别人的 worktree。fresh worktree 先 `pnpm install --frozen-lockfile`(裸命令)。
-- **验证**:按 [`ci.yml`](.github/workflows/ci.yml) 执行契约、业务测试、lint、类型检查和构建。`pnpm lint` 会自动改文件，随后用 `git diff --exit-code` 核对。合并前读回必需检查。成员名单的 `render-smoke` 在相应标签下运行合成数据用例。UI 改动还需在自己的 worktree 验证；开发登录用后端 handoff §8 的开发账号。禁止读取相邻仓库的 `.env`。
+- **验证**:按 [`ci.yml`](.github/workflows/ci.yml) 执行契约、业务测试、lint、类型检查和构建。`pnpm lint` 会自动改文件，随后用 `git diff --exit-code` 核对。合并前用 `gh pr checks` 核实适用作业全绿。成员名单的 `render-smoke` 在相应标签下运行合成数据用例。UI 改动还需在自己的 worktree 验证；开发登录用后端 handoff §8 的开发账号。禁止读取相邻仓库的 `.env`。
 - **提交/合并**:husky = lint-staged + commitlint(头纯中文)+ readtax;PR 走 squash;验证净的单 PR 可直接合,**多 PR brief 的显式 stop-gate 优先于「不问就合」**。
 - **harness 改动**:动 `.claude/hooks/**` 后必跑 `node .claude/hooks/harness.test.mjs`;`guard.mjs` / `verify.mjs` 语义变更 = 维护者拍板级,不得顺手改。
 
