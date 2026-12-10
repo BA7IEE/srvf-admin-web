@@ -7,6 +7,7 @@ All network destinations except the local dev server are blocked. Every /api/
 request is intercepted; this test does not contact a real backend.
 """
 import json
+import os
 import sys
 from urllib.parse import parse_qs, urlsplit
 
@@ -63,7 +64,9 @@ def main():
     fixture = MembershipFixture()
     errors = []
     with sync_playwright() as p:
-        browser = p.chromium.launch(channel="chrome", headless=True)
+        browser = p.chromium.launch(
+            channel=os.environ.get("RP_CHROMIUM_CHANNEL", "chrome"), headless=True
+        )
         context = browser.new_context(viewport={"width": 1440, "height": 900}, service_workers="block")
         context.route("**/*", fixture.route)
         page = context.new_page()

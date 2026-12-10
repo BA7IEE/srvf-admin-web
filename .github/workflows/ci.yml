@@ -31,6 +31,8 @@ jobs:
       - run: node .claude/hooks/readtax.mjs
       - run: pnpm contract:check
       - run: pnpm install --frozen-lockfile
+      - name: Run business logic and contract fixture tests
+        run: node --experimental-strip-types --test tests/*.mjs
       - run: pnpm lint
       - run: git diff --exit-code
       - run: pnpm typecheck
