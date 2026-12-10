@@ -43,6 +43,11 @@ function fixture(
     },
     { sessionId: "B", locationText: "B 地址", longitude: 114.2, latitude: 23.2 }
   ].map((row) => ({ ...row, statusCode: "scheduled" }));
+  const activity = {
+    id: "activity",
+    statusCode: status,
+    allocationModeCode: allowSingleSession ? "lottery" : "first_come"
+  };
   const requests = [];
   let mount;
   const modules = {
@@ -58,7 +63,7 @@ function fixture(
       getManagedChangeState: async () => ({
         code: 0,
         data: {
-          activity: { id: "activity", statusCode: status },
+          activity,
           initiator: { id: "member" },
           myResponsibility: {
             responsibilityType: owner ? "owner" : "collaborator"
@@ -107,7 +112,7 @@ function fixture(
     { activityId: "activity", status, allowSingleSession },
     { expose() {} }
   );
-  return { editor, rows, requests, mount };
+  return { editor, activity, rows, requests, mount };
 }
 
 test("draft: selecting B and editing text patches only B without coordinates", async () => {
@@ -188,6 +193,22 @@ test("an organizer draft can opt into editing its only session without enabling 
   await published.editor.load(1);
   assert.equal(published.editor.open.value, false);
   assert.ok(published.requests.every(([method]) => method === "list"));
+});
+
+test("a switch to first-come prevents a stale organizer tab from editing its only session", async () => {
+  const { editor, activity, rows, requests, mount } = fixture("draft", {
+    allowSingleSession: true
+  });
+  rows.pop();
+  await mount();
+  await editor.load(1);
+  editor.choose("A");
+  editor.address.value = "旧页面更改地址";
+  activity.allocationModeCode = "first_come";
+  await editor.save();
+  assert.equal(editor.open.value, false);
+  assert.equal(editor.eligible.value, false);
+  assert.ok(requests.every(([method]) => method === "list"));
 });
 
 test("pending reviews and read-only members cannot open the session list", async () => {
