@@ -17,6 +17,7 @@ import type { MapLocation } from "./amap-picker";
 const props = defineProps<{
   activityId: string;
   status: "draft" | "published";
+  allowSingleSession?: boolean;
 }>();
 const eligible = ref(false);
 const open = ref(false);
@@ -55,7 +56,7 @@ const canSave = computed(
     Object.keys(patch.value).length > 0
 );
 
-async function canEdit() {
+async function minimumEditableSessions() {
   const state = await getManagedChangeState(props.activityId);
   const detail = state.data;
   if (
@@ -64,38 +65,47 @@ async function canEdit() {
     detail.activity.statusCode !== props.status ||
     detail.publishReview.status === "pending"
   )
-    return false;
+    return null;
   if (props.status === "published")
-    return detail.myResponsibility?.responsibilityType === "owner";
+    return detail.myResponsibility?.responsibilityType === "owner" ? 2 : null;
   const me = await getAdminMe();
-  return (
-    me.code === 0 &&
-    !!me.data.memberId &&
-    detail.initiator?.id === me.data.memberId
-  );
+  if (
+    me.code !== 0 ||
+    !me.data.memberId ||
+    detail.initiator?.id !== me.data.memberId
+  )
+    return null;
+
+  const allocation = detail.activity.allocationModeCode;
+  return props.allowSingleSession &&
+    (allocation === "lottery" || allocation === "qualification_rank")
+    ? 1
+    : 2;
 }
 
 onMounted(async () => {
   try {
-    if (!(await canEdit()) || !active) return;
+    const minimum = await minimumEditableSessions();
+    if (minimum === null || !active) return;
     const { code, data } = await getManagedSessionLocations(
       props.activityId,
       1
     );
-    if (active) eligible.value = code === 0 && data.total > 1;
+    if (active) eligible.value = code === 0 && data.total >= minimum;
   } catch {
     // Admin read access alone does not grant access to the organizer routes.
   }
 });
 
 async function readPage(target: number) {
-  if (!(await canEdit())) {
+  const minimum = await minimumEditableSessions();
+  if (minimum === null) {
     eligible.value = open.value = false;
     throw new Error("活动状态或编辑权限有变化，请刷新核对。");
   }
   const response = await getManagedSessionLocations(props.activityId, target);
   if (response.code !== 0) throw new Error("未能读取场次，请重试。");
-  if (response.data.total < 2) {
+  if (response.data.total < minimum) {
     eligible.value = open.value = false;
     throw new Error("场次已有变化，请刷新后在草稿中核对地点。");
   }
