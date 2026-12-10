@@ -1,4 +1,4 @@
-# AGENTS.md — SRVF 前端 AI 协作铁律(Harness 2.0-FE)
+# AGENTS.md — SRVF 管理后台协作规则
 
 > 所有 AI 编码助手(Claude Code / Codex / Cursor / 其他 Agent)在本仓的**唯一恒读规则入口**。
 > Harness 2.0-FE 起(维护者 2026-07-17 拍板):细则留在 `docs/`(触碰才读,§6 索引);v1 双文档全文冻结于 [`docs/archive/harness-v1/`](docs/archive/harness-v1/)。
@@ -27,9 +27,7 @@
 
 ## 1. 铁律速查(主题 → 一句话;多数已机械化,见 §3)
 
-- **依赖**:human-only——禁 `pnpm add/remove/update/clean:cache`、禁改 `package.json` 依赖区(guard 拦;需求写进 PR 描述由人执行)。
-- **绕闸**:禁 `--no-verify` / `HUSKY=0` / `git commit -n`(guard 拦);禁新增 `@ts-ignore` / `@ts-nocheck` / `@ts-expect-error` / `eslint-disable`(guard 拦,修真错;真误报输出评估交人裁)。
-- **配置**:禁源码硬编码 `VITE_*` fallback(guard 拦);`public/platform-config.json` 只可改值,增删顶层字段 human-only(guard 动态判)。
+- **依赖、绕闸和配置**:依赖变更和平台配置字段变更由维护者执行。`guard.mjs` 约束依赖命令、跳过提交钩子、抑制注释、源码 `VITE_*` 硬编码兜底和平台配置字段变更。误报交维护者裁定。
 - **框架**:禁启用 `asyncRoutes`、禁补 `getMenuList`、禁恢复租户菜单;mock 非契约(演示 URL/字段/角色名全不作数)。
 - **红线 1~4**:禁前端反推/发明后端字段、schema、RBAC 码、状态机;缺接口 → 后端 gap-ledger 登记后 STOP。
 - **仓库与上游**:本业务仓由维护者公开；上游授权限制仍适用，业务改动不回流 starter。
@@ -48,20 +46,14 @@
 
 - **3-call 登录**:真实登录 = `POST /api/auth/v1/login` → `GET /api/admin/v1/me` + `GET /api/system/v1/rbac/me/permissions`(PR #6 上线 2026-06-22);禁回 mock 登录流。
 - **auth 申报制**:5 个 auth 文件(`src/api/user.ts` / `src/utils/auth.ts` / `src/utils/http/index.ts` / `src/store/modules/user.ts` / `src/views/login/index.vue`)可随业务 PR 改,但每次必须显式申报——改了哪个 / 改了什么 / 影响面(登录态 · token 生命周期 · 路由守卫);未申报的改动不允许。
-- **platform-config**:只改值;增删顶层字段 human-only(guard 机械执行)。
-- **依赖 human-only**:全部依赖变更(含核心库升级、UI 库/构建器替换)由人执行,AI 只能提案。
 - **上游同步**:不反向流 starter(同步只 starter → 本仓 cherry-pick)。
 - **演示角色名**:`admin` / `common` / `*:*:*` / `permission:btn:*` 类演示码永不作正式 RBAC 码;真码逐端点查 live 契约(有的端点仅登录态无码)。
 
-## 3. 红区与机器闸(`.claude/settings.json` + hooks 的文档版)
+## 3. 红区与机器闸
 
-**权限三档**(deny > ask > allow,先匹配先赢;头注列有 never-allow 清单):
+以 [`02-ai-rules.md` §13.1](docs/pure-admin/02-ai-rules.md) 的文件矩阵和 [`.claude/settings.json`](.claude/settings.json) 的实际规则为准。静态规则按 deny、ask、allow 的顺序匹配。框架红区由维护者变更，ask 项须维护者逐次授权，无人值守时默认无权。矩阵里未由机器强制的纪律区仍照原规则执行，包括 layout、style、mock 和基础路由。
 
-- 🔴 **deny(框架内核;人改版本化 settings 才能动)**:既有 store 五件(permission/multiTags/app/settings/epTheme)、`router/index.ts` + `asyncRoutes.ts`、`components/Re*/**`、`plugins/**`、`main.ts` / `App.vue` / `config/index.ts`、`vite.config.ts` / `tsconfig.json` / `build/**`、eslint/stylelint/prettier/commitlint/postcss 配置、`.lintstagedrc`、`.env*`、`pnpm-lock.yaml`(含 Read)、`dist`(Read);Bash 面:force push 全变体。
-- 🟡 **ask(真敏感;人在场逐次批,无人值守等同拒绝)**:`src/utils/http/**`、`src/utils/auth.ts`、`src/views/login/**`、`src/router/utils.ts`、`.husky/**`、`.claude/**`(harness 自保护)、`docs/pure-admin/13-ai-harness.md`;Bash 面:`git branch -D|--delete`。`package.json` 由 guard 动态守:仅 scripts 区变 allow / 依赖区变 deny / 其余 ask(13A.10)。
-- 🟢 **allow(日常开发面,零弹窗)**:git 常规读写(push 非 force、`git branch` 仅只读形态)、`gh pr`(merge 仅 `--squash`)、`pnpm dev/build/preview/typecheck/lint*/install --frozen-lockfile`、harness 自检脚本。业务面(`views/srvf/**` / 业务路由 `modules/srvf-*.ts` / `api/srvf-*.ts` / `store` 业务件)为 ✅ 自由区,layout / style / mock / 基础路由 module 为 🟡 纪律区——均仍受 guard 内容规则与本文件纪律约束。
-
-**hooks**(全部 fail-open,静态 deny 是硬底线):`guard.mjs`(PreToolUse:§1「依赖/绕闸/配置」行)· `verify.mjs`(Stop:会话改过 `src/**` 代码则 `pnpm typecheck` 不绿不让收工)· `readtax.mjs`(husky pre-commit:恒读双文档字符预算)。手动巡检:`node .claude/hooks/harness.test.mjs`(改 hooks 后必跑,全绿 = 未削弱)、`node .claude/hooks/harness-doctor.mjs`(§13.1↔settings 漂移巡检)。
+[`.claude/hooks/`](.claude/hooks/) 保留拦截、收尾类型检查和文档预算的实现及自测。[`ci.yml`](.github/workflows/ci.yml) 运行 hooks 自测、文档预算和矩阵漂移巡检。hooks 可能失败放行，静态拒绝和临时授权仍按原流程。
 
 ## 4. 与后端协作
 
@@ -74,7 +66,7 @@
 
 - **开工**:按 `02-ai-rules.md` §13.4 **分级 preflight**——新页/契约/敏感面走全量八步,常规小改红线自查+收尾验证,零码任务声明即可,无人值守一律全量(Claude 可用 `/srvf-preflight`);全量档声明允许/禁触文件清单;无人值守 goal 在授权域内自决连续推进,goal 外新发现记录上报不顺手修。
 - **并行**:一任务 = 一 worktree 分支 = 一 PR,写集不相交;不动别人的 worktree。fresh worktree 先 `pnpm install --frozen-lockfile`(裸命令)。
-- **验证**:`pnpm lint && pnpm typecheck` 零错零警;build 由 PR 的 CI 把关(`.github/workflows/ci.yml`),合并前 `gh pr checks` 全绿;UI 改动起本 worktree 的 dev(→:8849)真验,登录用后端 docs §8 dev 默认账号(不读姊妹仓 `.env`)。
+- **验证**:按 [`ci.yml`](.github/workflows/ci.yml) 执行契约、业务测试、lint、类型检查和构建。`pnpm lint` 会自动改文件，随后用 `git diff --exit-code` 核对。合并前读回必需检查。成员名单的 `render-smoke` 在相应标签下运行合成数据用例。UI 改动还需在自己的 worktree 验证；开发登录用后端 handoff §8 的开发账号。禁止读取相邻仓库的 `.env`。
 - **提交/合并**:husky = lint-staged + commitlint(头纯中文)+ readtax;PR 走 squash;验证净的单 PR 可直接合,**多 PR brief 的显式 stop-gate 优先于「不问就合」**。
 - **harness 改动**:动 `.claude/hooks/**` 后必跑 `node .claude/hooks/harness.test.mjs`;`guard.mjs` / `verify.mjs` 语义变更 = 维护者拍板级,不得顺手改。
 

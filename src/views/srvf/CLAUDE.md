@@ -1,10 +1,6 @@
 # src/views/srvf — local rules (loaded on demand)
 
-SRVF business pages. Real login (3-call) has been live since 2026-06-22 — pages here **call real
-backend endpoints** (`/api/admin/v1/*` · `/api/system/v1/*` via `@/utils/http`, dev proxy
-`/api → :3000`) and gate by **real RBAC codes**. Authoritative rules: root `AGENTS.md` §1/§4 +
-live `/api/docs-json` + backend `../srvf-nest-api/docs/handoff/admin-web.md` +
-`docs/pure-admin/07-max-ts-modules.md`.
+本目录是 SRVF 业务页。登录、接口字段和权限以根 `AGENTS.md` §2、§4 的契约和后端 handoff 为准。组件约定见 `docs/pure-admin/07-max-ts-modules.md`。
 
 ## 两种被许可的页面范式（不要为每张表发明第三种）
 
@@ -27,7 +23,7 @@ SRVF 业务页只允许这两种形状。**范式 A 是默认**；当一个实�
 - **承载**：实体头部信息 + 头部级动作（如发布/取消，复用既有 API + `hasPerms` 码门）+ 多 `el-tabs` 跨子资源（报名 / 考勤…），各 tab 复用对应 list hook。
 - 已落地实例：活动作战室 `activities/cockpit.vue`（头部 `getActivity` + 报名/考勤两 tab 复用 `useRegistrations`/`useAttendances`）。
 
-**两种范式都仍守红线**：不开 `asyncRoutes` / 不补 `getMenuList`、详情路由加到静态 `srvf.ts`、复用 `Re*` 不改其本体、字段/枚举/状态/RBAC 码一律查 `/api/docs-json` 不臆造（红线 1~4）。
+两种范式均沿用静态路由和 `Re*` 组件。框架文件权限按根 `AGENTS.md` §3 执行。
 
 ## Do
 
@@ -45,4 +41,3 @@ SRVF 业务页只允许这两种形状。**范式 A 是默认**；当一个实�
 - ⛔ Invent backend fields / enums / schema / RBAC / activity states (red lines 1–4). Consume the contract; if you'd have to "decide" a backend concern, STOP — that is the backend's job.
 - ⛔ **把嵌套子资源拍平成"顶级菜单 + 手选父级下拉"**(报名页选活动 / 考勤页选活动 / 证书页选队员)。这把后端已建好的父子关系在 UI 层扔掉 = 上下文丢失。看到自己在写"请先选择一个 X 才能看 Y",STOP——Y 该长在 X 的详情页 tab 里(见上方 Do 的"按任务设计页面" + 后端仓 `docs/handoff/admin-web.md` §1)。
 - ⛔ Copy backend contracts / mock / RBAC from the full-version reference repo (AGENTS.md §6 · 14-index 行) — UI patterns only.
-- ⛔ Touch the router core (`router/index.ts` / `asyncRoutes.ts` are ❌ deny; `router/utils.ts` is ⚠️ ask) or re-enable `asyncRoutes` / add `getMenuList`.
