@@ -22,8 +22,8 @@ class Memory {
   removeItem(k) { this.values.delete(k); }
 }
 const permissions = ['activity-review.read.request', 'activity.publish.record', 'activity-review.return.request'];
-const pending = () => ({version:1, reviewId:record().id, activityId:record().activityId, requestType:'initial', requestVersion:2,
-  action:'return', body:{operationKey:'review-intent-0001', reviewNote:'  请修正活动时间  '}});
+const pending = () => ({version:2, reviewId:record().id, activityId:record().activityId, requestType:'initial', requestVersion:2,
+  action:'return', body:{operationKey:'return-review-intent-0001', reviewNote:'  请修正活动时间  '}});
 const store = (m = new Memory(), user='reviewer-a', id=record().id) => state.decisionJournal(m, 'https://synthetic.invalid', user, id);
 const receipt = () => ({...record(), status:'returned', reviewedByUserId:'actual-reviewer', reviewedAt:'2099-01-02T00:00:00Z', reviewNote:'请修正活动时间'});
 
@@ -32,9 +32,52 @@ test('initial V7 full frozen facts can be reviewed without claiming simple prove
   assert.deepEqual(projection.issues, []);
   const text = JSON.stringify(projection.sections);
   for (const value of ['冻结的合成培训','合成社区中心','带水','first_come']) assert(text.includes(value));
+  assert.doesNotMatch(text, /签到开放|签到截止|签退开放|签退截止/);
   assert(state.canDecide(record(), 'reviewer-a', permissions, 'approve'));
   assert(!state.canDecide(record(), record().submittedByUserId, permissions, 'approve'));
   assert(!state.canDecide(record(), record().submittedByUserId, permissions, 'return'));
+});
+test('frozen activity Markdown is reviewable and remains distinct from participation notes', () => {
+  const r = record();
+  r.snapshot.activity.content = { format: 'markdown', body: '# 正文标题' };
+  const projection = state.projectReview(r);
+  assert.deepEqual(projection.issues, []);
+  const text = JSON.stringify(projection.sections);
+  assert(text.includes('# 正文标题'));
+  assert(text.includes('带水'));
+  assert(state.canDecide(r, 'reviewer-a', permissions, 'approve'));
+});
+test('an already published activity can change Markdown through review with both versions visible', () => {
+  const r = record();
+  r.requestType = 'change';
+  r.changeDiff.activityFields = ['content'];
+  const before = '# 原正文\n\n原参与安排';
+  const after = '# 新正文\n\n新参与安排';
+  r.snapshot.base.activity.content = { format: 'markdown', body: before };
+  r.snapshot.activity.content = { format: 'markdown', body: after };
+
+  const projection = state.projectReview(r);
+  assert.deepEqual(projection.issues, []);
+  assert.deepEqual(projection.sections[0].children, [
+    { label: '原详情正文', value: before },
+    { label: '申请的新详情正文', value: after }
+  ]);
+  assert(state.canDecide(r, 'reviewer-a', permissions, 'approve'));
+  assert(!state.canDecide(r, r.submittedByUserId, permissions, 'approve'));
+
+  const missingDiff = structuredClone(r);
+  missingDiff.changeDiff.activityFields = [];
+  assert(!state.canDecide(missingDiff, 'reviewer-a', permissions, 'approve'));
+});
+test('unchanged Markdown objects do not obscure another valid change', () => {
+  const r = record();
+  r.requestType = 'change';
+  r.changeDiff.activityFields = ['title'];
+  r.snapshot.activity.title = '申请的新活动标题';
+  r.snapshot.base.activity.content = { format: 'markdown', body: '# 正文' };
+  r.snapshot.activity.content = { body: '# 正文', format: 'markdown' };
+  assert.deepEqual(state.projectReview(r).issues, []);
+  assert(state.canDecide(r, 'reviewer-a', permissions, 'approve'));
 });
 test('reviews the frozen classification on both sides, rejects unknown or malformed assignments', () => {
   const row = { dimensionCode: 'format', optionCode: 'event_support' };
@@ -73,6 +116,7 @@ test('unknown, missing and nested professional facts disable approval instead of
     r=>r.snapshot.unseenPolicy={value:1},
     r=>r.snapshot.base.activity.hiddenDefault=true,
     r=>r.snapshot.sessions[0].positions[0].qualificationRuleSetId='rule-hidden',
+    r=>delete r.snapshot.sessions[0].checkInOpenAt,
     r=>r.snapshot.activity.content={privatePolicy:true},
     r=>r.snapshot.timePolicyPointers={selection:'unexpanded-policy'},
     r=>r.snapshot.qualificationRuleSets.ruleSets.push({rules:[]}),
@@ -105,7 +149,7 @@ test('read, approve and return permissions are independent; role names grant not
   assert(!state.canDecide({...record(),status:'approved'},'reviewer-a',permissions,'return'));
 });
 test('decision DTOs contain only real contract fields and preserve original whitespace', () => {
-  assert.deepEqual(state.decisionBody('approve','intent-approve-1',''), {operationKey:'intent-approve-1',requiresInsuranceConfirmed:true});
+  assert.deepEqual(state.decisionBody('approve','intent-approve-1',''), {operationKey:'intent-approve-1'});
   const body=state.decisionBody('return','intent-return-1','  请修正  ');
   assert.deepEqual(body,{operationKey:'intent-return-1',reviewNote:'  请修正  '});
   assert(Object.isFrozen(body));
@@ -144,6 +188,13 @@ test('journal rejects corrupted records, extra fields, or substituted action bod
   for(const mutate of [p=>p.body.expectedDraftHash='a'.repeat(64),p=>p.body.reviewNote=' ',p=>p.action='approve',p=>p.reviewId='other-review',p=>p.activityId='',p=>p.requestVersion=0]) {
     const p=pending(); mutate(p);assert.throws(()=>store().write(p));
   }
+});
+test('pending legacy approvals are recovered without rewriting the previous request', () => {
+  const original = { ...pending(), version: 1, action: 'approve',
+    body: { operationKey: 'old-approval-0001', requiresInsuranceConfirmed: true } };
+  const journal = store();
+  journal.write(original);
+  assert.deepEqual(journal.read(), original);
 });
 test('archive failure retains the original request for conservative recovery', () => {
   const m=new Memory(), journal=store(m), original=pending();journal.write(original);
@@ -201,6 +252,7 @@ test('structural-only and mixed proposals show frozen session and position diffe
     const summary = JSON.stringify(sections[0]);
     for (const text of ['本次活动','合成新名称','取消岗位','新增岗位','新增合成岗位','新增合成场次','取消合成场次','原值','提议值'])
       assert(summary.includes(text), text);
+    assert.doesNotMatch(summary, /签到开放|签到截止|签退开放|签退截止/);
     assert.equal(summary.includes('混合申请标题'),mixed);
     assert(state.canDecide(r,'reviewer-a',permissions,'approve'));
     assert(!state.canDecide(r,r.submittedByUserId,permissions,'approve'));

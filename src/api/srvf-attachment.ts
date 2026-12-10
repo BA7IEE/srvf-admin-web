@@ -109,6 +109,13 @@ export const getAttachments = (params?: AttachmentListQuery) =>
     { params }
   );
 
+/** 读取有权访问的单个附件，返回短期访问链接。 */
+export const getAttachmentById = (id: string) =>
+  http.request<Envelope<Attachment>>(
+    "get",
+    `/api/admin/v1/attachments/${encodeURIComponent(id)}`
+  );
+
 /** 按 ownerType+ownerId 列出某业务对象全部附件（业务模块常用入口，两参必填）。`[rbac: attachment.view.*]` */
 export const getAttachmentsByOwner = (params: AttachmentByOwnerQuery) =>
   http.request<Envelope<PageResult<Attachment>>>(
@@ -170,6 +177,31 @@ export async function uploadAttachment(
   });
   if (!res.ok) throw new Error(`直传存储失败(${res.status})`);
   const confirmed = await confirmUpload({ uploadToken: data.uploadToken });
+  if (confirmed.code !== 0) throw new Error("确认上传失败");
+  return confirmed.data;
+}
+
+/** 负责人草稿图片，按本人活动授权取签名上传地址和确认回执。 */
+export async function uploadManagedActivityImage(id: string, file: File) {
+  const base = `/api/app/v1/my/managed-activities/${encodeURIComponent(id)}`;
+  const intent = await http.request<Envelope<UploadUrlResponse>>(
+    "post",
+    `${base}/image-upload-url`,
+    { data: { originalName: file.name, mime: file.type, sizeBytes: file.size } }
+  );
+  if (intent.code !== 0) throw new Error("获取上传地址失败");
+  const { uploadUrl, uploadMethod, uploadHeaders, uploadToken } = intent.data;
+  const uploaded = await fetch(uploadUrl, {
+    method: uploadMethod,
+    headers: uploadHeaders,
+    body: file
+  });
+  if (!uploaded.ok) throw new Error(`直传存储失败(${uploaded.status})`);
+  const confirmed = await http.request<Envelope<{ id: string }>>(
+    "post",
+    `${base}/image-confirm-upload`,
+    { data: { uploadToken } }
+  );
   if (confirmed.code !== 0) throw new Error("确认上传失败");
   return confirmed.data;
 }

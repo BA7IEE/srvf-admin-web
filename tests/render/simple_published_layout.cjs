@@ -62,6 +62,17 @@ async function positive({
     capacity: 12
   };
   assert.deepEqual(result.r.request().postDataJSON().activityPatch, expected);
+  const editedSession = result.r.request().postDataJSON().sessions.update[0];
+  const savedPunchFields = [
+    "checkInOpenAt",
+    "checkInCloseAt",
+    "checkOutOpenAt",
+    "checkOutCloseAt"
+  ];
+  for (const key of savedPunchFields) {
+    assert(!Object.hasOwn(editedSession, key));
+    assert.equal(s.sessions[0][key], s.base.sessions[0][key]);
+  }
   assert.equal(result.data.status, "pending");
   assert.equal((await open(id)).startAt, base.startAt);
   assert.deepEqual(s.activityPlaces, s.base.activityPlaces);
@@ -118,9 +129,10 @@ async function positive({
         });
         assert.equal(await fact.locator("dd").innerText(), value);
       }
-      await section
-        .getByText("申请的新场次签到开放", { exact: true })
-        .waitFor();
+      assert.equal(
+        await section.getByText(/签到开放|签到截止|签退开放|签退截止/).count(),
+        0
+      );
     }
   });
   const saved = await open(id);
@@ -130,6 +142,8 @@ async function positive({
     assert.equal(layer.capacity, 12);
   assert.equal(saved.session.startAt, saved.startAt);
   assert.equal(saved.session.endAt, saved.endAt);
+  for (const key of savedPunchFields)
+    assert.equal(saved.session[key], base.session[key]);
   assert.deepEqual(saved.places, base.places);
   assert.equal(await location.inputValue(), expected.location);
   await p

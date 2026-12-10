@@ -16,6 +16,8 @@ import ActivityForm, {
 } from "../form.vue";
 import {
   getActivities,
+  getActivity,
+  type ActivityDetail,
   createActivity,
   updateActivity,
   deleteActivity,
@@ -25,6 +27,7 @@ import {
   type CreateActivityBody,
   type UpdateActivityBody
 } from "@/api/srvf-activity";
+import { asMarkdownContent, markdownBody } from "../simple/state";
 import { getDictTypes, getDictItems } from "@/api/srvf-dict";
 import { getOrganizations } from "@/api/srvf-organization";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
@@ -372,17 +375,30 @@ export function useActivities() {
     }
   }
 
-  /** 由表单模型组装提交体：必填恒发；可选字段仅在有值时发（避免编辑时把空值写回覆盖后端）。 */
   function buildBody(m: ActivityFormModel): CreateActivityBody {
     return {
-      title: m.title,
+      title: m.title.trim(),
       activityTypeCode: m.activityTypeCode,
+      allocationModeCode: m.allocationModeCode,
       organizationId: m.organizationId,
       startAt: m.startAt,
       endAt: m.endAt,
-      location: m.location,
-      isPublicRegistration: m.isPublicRegistration,
+      location: m.location.trim(),
+      registrationModeCode: m.registrationModeCode,
+      visibilityCode: m.visibilityCode,
+      isPublicRegistration: m.registrationModeCode === "open_apply",
       requiresInsurance: m.requiresInsurance,
+      defaultLocationRequired: m.defaultLocationRequired,
+      ...(m.defaultLocationRequired &&
+      typeof m.defaultCheckInRadiusMeters === "number"
+        ? { defaultCheckInRadiusMeters: m.defaultCheckInRadiusMeters }
+        : {}),
+      ...(m.locationMoved
+        ? {
+            locationLongitude: m.locationLongitude,
+            locationLatitude: m.locationLatitude
+          }
+        : {}),
       ...(m.description ? { description: m.description } : {}),
       ...(typeof m.capacity === "number" ? { capacity: m.capacity } : {}),
       ...(m.genderRequirementCode
@@ -391,34 +407,113 @@ export function useActivities() {
       ...(m.registrationDeadline
         ? { registrationDeadline: m.registrationDeadline }
         : {}),
-      ...(m.registrationNotes ? { registrationNotes: m.registrationNotes } : {})
+      ...(m.registrationNotes
+        ? { registrationNotes: m.registrationNotes }
+        : {}),
+      ...(m.content ? { content: asMarkdownContent(m.content) } : {})
     };
   }
 
-  /**
-   * 终态（completed / cancelled / terminated）编辑提交体：**只发展示字段**。
-   *
-   * 后端源码里对终态有个五字段白名单（description / coverImageUrl / galleryImageUrls /
-   * content / registrationNotes），判据是「dto 里出现白名单之外的 key」就整单拒，
-   * 而不是「值变了才拒」——所以光把输入框禁掉不够，`buildBody` 恒发的 title / startAt
-   * 照样会把整次保存带塌。这里按白名单重新组装。
-   *
-   * ⚠️ 2026-08-01 本地实测：当前这版后端对 completed 与 cancelled **一律拒改**，
-   * 连只发白名单两项也返 20030，即那个白名单在这个 build 上够不到。
-   * 仍按白名单组装是因为它在两种行为下都正确：白名单可用时这样发才能成功，
-   * 不可用时也只是同样被拒——而不像整表提交那样连「为什么被拒」都说不清。
-   */
-  function buildTerminalUpdateBody(m: ActivityFormModel): UpdateActivityBody {
-    return {
-      ...(m.description ? { description: m.description } : {}),
-      ...(m.registrationNotes ? { registrationNotes: m.registrationNotes } : {})
-    };
+  function buildUpdate(
+    m: ActivityFormModel,
+    original: ActivityFormModel
+  ): UpdateActivityBody {
+    const update: UpdateActivityBody = {};
+    if (m.description !== original.description)
+      update.description = m.description;
+    if (m.registrationNotes !== original.registrationNotes)
+      update.registrationNotes = m.registrationNotes;
+    if (["completed", "cancelled", "terminated"].includes(m.statusCode))
+      return update;
+    const keys = [
+      "title",
+      "activityTypeCode",
+      "organizationId",
+      "startAt",
+      "endAt",
+      "location",
+      "registrationModeCode",
+      "visibilityCode",
+      "requiresInsurance",
+      "defaultLocationRequired"
+    ] as const;
+    for (const key of keys) {
+      if (m[key] !== original[key]) Object.assign(update, { [key]: m[key] });
+    }
+    if (m.registrationModeCode !== original.registrationModeCode)
+      update.isPublicRegistration = m.registrationModeCode === "open_apply";
+    if (m.capacity !== original.capacity) update.capacity = m.capacity ?? null;
+    if (m.genderRequirementCode !== original.genderRequirementCode)
+      update.genderRequirementCode = m.genderRequirementCode || null;
+    if (m.registrationDeadline !== original.registrationDeadline)
+      update.registrationDeadline = m.registrationDeadline || null;
+    if (m.defaultCheckInRadiusMeters !== original.defaultCheckInRadiusMeters)
+      update.defaultCheckInRadiusMeters = m.defaultCheckInRadiusMeters ?? null;
+    if (m.locationMoved) {
+      update.locationLongitude = m.locationLongitude;
+      update.locationLatitude = m.locationLatitude;
+    }
+    if (m.statusCode === "draft" && m.content !== original.content)
+      update.content = asMarkdownContent(m.content);
+    return update;
   }
 
-  /** 新建 / 编辑弹窗（编辑时按列表返回字段回填；registrationNotes 列表不返回故留空，不填则不提交） */
+  /** 编辑时读取完整活动详情，按实际变更提交。 */
   async function openDialog(title: "新建" | "编辑", row?: ActivityItem) {
     await ensureFormOptions();
     const isEdit = title === "编辑";
+    let detail: ActivityDetail | undefined;
+    if (isEdit && row) {
+      try {
+        const result = await getActivity(row.id);
+        if (result.code !== 0) throw new Error("未能读取活动详情");
+        detail = result.data;
+      } catch (error) {
+        message(activityBizErrorMessage(error, "无法读取活动详情"), {
+          type: "error"
+        });
+        return;
+      }
+    }
+    const original: ActivityFormModel = {
+      isEdit,
+      activityId: detail?.id,
+      statusCode: detail?.statusCode ?? "",
+      title: detail?.title ?? "",
+      activityTypeCode: detail?.activityTypeCode ?? "",
+      allocationModeCode: "first_come",
+      organizationId: detail?.organizationId ?? "",
+      startAt: detail?.startAt
+        ? dayjs(detail.startAt).format("YYYY-MM-DDTHH:mm:ss")
+        : "",
+      endAt: detail?.endAt
+        ? dayjs(detail.endAt).format("YYYY-MM-DDTHH:mm:ss")
+        : "",
+      location: detail?.location ?? "",
+      locationLongitude:
+        detail?.locationLongitude == null
+          ? undefined
+          : Number(detail.locationLongitude),
+      locationLatitude:
+        detail?.locationLatitude == null
+          ? undefined
+          : Number(detail.locationLatitude),
+      description: detail?.description ?? "",
+      capacity: detail?.capacity ?? undefined,
+      genderRequirementCode: detail?.genderRequirementCode ?? "",
+      registrationDeadline: detail?.registrationDeadline
+        ? dayjs(detail.registrationDeadline).format("YYYY-MM-DDTHH:mm:ss")
+        : "",
+      registrationNotes: detail?.registrationNotes ?? "",
+      registrationModeCode:
+        detail?.registrationModeCode ??
+        (detail?.isPublicRegistration === false ? "admin_only" : "open_apply"),
+      visibilityCode: detail?.visibilityCode ?? "internal",
+      requiresInsurance: detail?.requiresInsurance ?? false,
+      defaultLocationRequired: detail?.defaultLocationRequired ?? false,
+      defaultCheckInRadiusMeters: detail?.defaultCheckInRadiusMeters ?? null,
+      content: markdownBody(detail?.content)
+    };
     addDialog({
       title: `${title}活动`,
       width: "800px",
@@ -430,30 +525,7 @@ export function useActivities() {
       closeOnClickModal: false,
       sureBtnLoading: true,
       props: {
-        formInline: {
-          isEdit,
-          // 终态(completed/cancelled)只放行五个展示字段,表单据此锁住其余输入
-          statusCode: row?.statusCode ?? "",
-          title: row?.title ?? "",
-          activityTypeCode: row?.activityTypeCode ?? "",
-          organizationId: row?.organizationId ?? "",
-          startAt: row?.startAt
-            ? dayjs(row.startAt).format("YYYY-MM-DDTHH:mm:ss")
-            : "",
-          endAt: row?.endAt
-            ? dayjs(row.endAt).format("YYYY-MM-DDTHH:mm:ss")
-            : "",
-          location: row?.location ?? "",
-          description: row?.description ?? "",
-          capacity: row?.capacity ?? undefined,
-          genderRequirementCode: row?.genderRequirementCode ?? "",
-          registrationDeadline: row?.registrationDeadline
-            ? dayjs(row.registrationDeadline).format("YYYY-MM-DDTHH:mm:ss")
-            : "",
-          registrationNotes: "",
-          isPublicRegistration: row?.isPublicRegistration ?? true,
-          requiresInsurance: row?.requiresInsurance ?? false
-        } as ActivityFormModel,
+        formInline: { ...original },
         activityTypeOptions: activityTypeOptions.value,
         genderRequirementOptions: genderRequirementOptions.value,
         organizationOptions: organizationOptions.value
@@ -477,12 +549,9 @@ export function useActivities() {
                 row.statusCode === "cancelled" ||
                 row.statusCode === "terminated";
               try {
-                await updateActivity(
-                  row.id,
-                  isTerminal
-                    ? buildTerminalUpdateBody(curData)
-                    : buildBody(curData)
-                );
+                const body = buildUpdate(curData, original);
+                if (Object.keys(body).length)
+                  await updateActivity(row.id, body);
               } catch (err: any) {
                 // 终态被拒时给准确成因,别让人以为是自己填错了哪一项
                 if (isTerminal && Number(err?.response?.data?.code) === 20030) {
@@ -497,8 +566,12 @@ export function useActivities() {
               }
               message("修改成功", { type: "success" });
             } else {
-              await createActivity(buildBody(curData));
-              message("新建成功", { type: "success" });
+              const result = await createActivity(buildBody(curData));
+              if (result.code !== 0) throw new Error("创建活动失败");
+              message("草稿已创建，可继续设置封面和报名表", {
+                type: "success"
+              });
+              openCockpit(result.data);
             }
             done();
             onSearch();
@@ -534,7 +607,7 @@ export function useActivities() {
       .catch(() => {});
   }
 
-  /** 发布（draft → published；与作战室共用 openPublishDialog：保险核对勾选 + 必填 body） */
+  /** 发布（draft → published；与作战室共用 openPublishDialog：共享确认） */
   function handlePublish(row: ActivityItem) {
     openPublishDialog(
       {

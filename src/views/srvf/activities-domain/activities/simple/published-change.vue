@@ -11,7 +11,15 @@ import {
 } from "@/api/srvf-simple-activity";
 import { getAdminMe } from "@/api/user";
 import { bizErrorMessage } from "@/api/srvf-error";
-import { beijingInput, beijingIso, displayTime, timeProblem } from "./state";
+import {
+  asMarkdownContent,
+  beijingInput,
+  beijingIso,
+  displayTime,
+  markdownBody,
+  timeProblem
+} from "./state";
+import ActivityMarkdownEditor from "../components/ActivityMarkdownEditor.vue";
 import { simpleChangeChildren } from "./published-layout";
 const props = defineProps<{
   draft: AdminSimpleDraftResponseDto;
@@ -23,6 +31,7 @@ const allowed = ref(false),
   notice = ref("");
 const title = ref(""),
   description = ref(""),
+  content = ref(""),
   start = ref(""),
   end = ref(""),
   location = ref(""),
@@ -54,6 +63,8 @@ const patch = computed(() => {
     description.value.trim() !== (d.instance.description ?? "")
   )
     changed.description = description.value.trim();
+  if (content.value !== markdownBody(d.instance.content))
+    changed.content = asMarkdownContent(content.value);
   if (location.value !== d.location && location.value.trim() !== d.location)
     changed.location = location.value.trim();
   const startAt = beijingIso(start.value),
@@ -92,6 +103,7 @@ async function load() {
   notice.value = "";
   title.value = d.title;
   description.value = d.instance.description ?? "";
+  content.value = markdownBody(d.instance.content);
   location.value = d.location;
   start.value = beijingInput(d.startAt);
   end.value = beijingInput(d.endAt);
@@ -180,7 +192,7 @@ async function submit() {
       <el-input
         v-model="title"
         aria-label="申请的新标题"
-        maxlength="200"
+        maxlength="100"
         :disabled="busy"
       />
       <p>当前活动说明：{{ draft.instance.description || "未填写" }}</p>
@@ -191,9 +203,16 @@ async function submit() {
         maxlength="500"
         :disabled="busy"
       />
+      <p>详情正文</p>
+      <ActivityMarkdownEditor
+        v-model="content"
+        :activity-id="draft.activityId"
+        :disabled="busy"
+      />
+
       <p>
         活动和场次时间（北京时间）：{{ displayTime(draft.startAt) }} 至
-        {{ displayTime(draft.endAt) }}。签到、签退和岗位时间随场次调整。
+        {{ displayTime(draft.endAt) }}。
       </p>
       <label
         >申请的开始时间

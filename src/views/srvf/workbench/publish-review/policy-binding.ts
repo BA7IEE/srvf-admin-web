@@ -1,3 +1,4 @@
+import { changeFacts } from "./change-facts";
 import {
   structuralChangeFacts,
   unchangedPolicySelection
@@ -11,6 +12,11 @@ import { timePolicyFacts, contributionPolicyFacts } from "./policy-rules";
 
 type Kind = "time" | "contribution";
 type Row = Record<string, unknown>;
+const allocationModes = new Set<unknown>([
+  "first_come",
+  "qualification_rank",
+  "lottery"
+]);
 type Scope = {
   layerCode: string;
   sessionId: string | null;
@@ -243,23 +249,47 @@ export function bindReferencedPolicies(
     review.requestType === "change" &&
     object(review.snapshot.base) &&
     !!structuralChangeFacts(review.snapshot.base, review.snapshot);
+  const activityFields = review.changeDiff?.activityFields;
+  const textChange =
+    review.requestType === "change" &&
+    !structural &&
+    Array.isArray(activityFields) &&
+    activityFields.includes("content") &&
+    activityFields.every(
+      field => field === "content" || field === "description"
+    ) &&
+    changeFacts(review) !== null;
+  const before = review.snapshot.base;
+  const after = review.snapshot;
+  if (
+    review.requestType === "initial" &&
+    object(before) &&
+    object(before.activity) &&
+    object(after.activity) &&
+    before.activity.allocationModeCode !== after.activity.allocationModeCode
+  )
+    issues.push("初发申请的录取方式与冻结基线不一致。");
   for (const side of ["base", "target"] as const) {
     const target = side === "base" ? review.snapshot.base : review.snapshot;
     if (!object(target) || !Array.isArray(target.sessions)) fail();
     const sessions = target.sessions;
     if (
-      (!structural &&
-        (sessions.length !== 1 ||
-          !object(sessions[0]) ||
-          !Array.isArray(sessions[0].positions) ||
-          sessions[0].positions.length !== 1 ||
-          !object(sessions[0].positions[0]) ||
-          sessions[0].statusCode !== "scheduled" ||
-          sessions[0].positions[0].cancelled !== false)) ||
-      !object(target.activity) ||
-      target.activity.allocationModeCode !== "first_come"
+      !structural &&
+      !textChange &&
+      (sessions.length !== 1 ||
+        !object(sessions[0]) ||
+        !Array.isArray(sessions[0].positions) ||
+        sessions[0].positions.length !== 1 ||
+        !object(sessions[0].positions[0]) ||
+        sessions[0].statusCode !== "scheduled" ||
+        sessions[0].positions[0].cancelled !== false)
     )
-      issues.push("本轮政策审批仅支持单场次、单岗位、先到先得的初发安排。");
+      issues.push("政策审批的初发申请仅支持单场次、单岗位安排。");
+    if (
+      !object(target.activity) ||
+      !allocationModes.has(target.activity.allocationModeCode)
+    )
+      issues.push("申请中的录取方式无法核对。");
     const label = (s: Scope) => {
       if (s.layerCode === "template") return "模板默认";
       if (s.layerCode === "activity") return "活动";
@@ -543,10 +573,10 @@ export function bindReferencedPolicies(
   }
   if (versions.some(v => !v.uses.length)) fail();
   if (
-    (review.requestType !== "initial" && !structural) ||
+    (review.requestType !== "initial" && !structural && !textChange) ||
     review.snapshot.schemaVersion !== 9
   )
-    issues.push("政策审批仅支持已核对的 V9 初发或场次岗位变更。");
+    issues.push("政策审批仅支持已核对的 V9 初发、正文或场次岗位变更。");
   if (
     object(review.snapshot.base) &&
     ["timePolicyPointers", "contributionPolicyPointers"].some(k => {

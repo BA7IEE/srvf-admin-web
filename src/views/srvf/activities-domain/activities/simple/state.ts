@@ -2,8 +2,15 @@ import type {
   AdminCreateSimpleActivityDto,
   AdminSaveSimpleActivityDto,
   AdminSimpleActivityPlaceDto,
+  AdminSimplePlaceCoordinateDto,
   AdminSimpleDraftResponseDto
 } from "@/api/srvf-simple-activity";
+
+import type {
+  ActivityMarkdownContent,
+  ActivityRegistrationMode,
+  ActivityVisibility
+} from "@/api/srvf-activity";
 
 export const activityListPath = "/srvf/activities-domain/activities";
 export const simpleDraftPath = (id: string) =>
@@ -70,14 +77,12 @@ export function timeProblem(start: string, end: string, deadline = "") {
     b = Date.parse(`${end}+08:00`);
   if (!Number.isFinite(a) || !Number.isFinite(b)) return "请填写有效时间";
   if (b <= a) return "结束时间须晚于开始时间";
-  if (start.slice(0, 10) !== end.slice(0, 10))
-    return "常规单场次活动须在北京时间同一天开始和结束";
   if (
     deadline &&
     (!Number.isFinite(Date.parse(`${deadline}+08:00`)) ||
-      Date.parse(`${deadline}+08:00`) > b)
+      Date.parse(`${deadline}+08:00`) > a)
   )
-    return "报名截止时间不能晚于活动结束";
+    return "报名截止时间不能晚于活动开始";
   return "";
 }
 
@@ -90,7 +95,28 @@ export type DraftFields = {
   registrationDeadline: string;
   description: string;
   registrationNotes: string;
+  coordinate?: AdminSimplePlaceCoordinateDto;
+  pointMoved?: boolean;
+  content?: string;
+  genderRequirementCode?: string | null;
+  requiresInsurance?: boolean;
+  registrationModeCode?: ActivityRegistrationMode;
+  visibilityCode?: ActivityVisibility;
+  defaultLocationRequired?: boolean;
+  defaultCheckInRadiusMeters?: number | null;
 };
+
+export function asMarkdownContent(text: string): ActivityMarkdownContent {
+  return { format: "markdown", body: text };
+}
+
+export function markdownBody(content: unknown) {
+  if (!content || typeof content !== "object") return "";
+  const value = content as Partial<ActivityMarkdownContent>;
+  return value.format === "markdown" && typeof value.body === "string"
+    ? value.body
+    : "";
+}
 
 export function fieldsFromDraft(
   draft: AdminSimpleDraftResponseDto
@@ -103,18 +129,23 @@ export function fieldsFromDraft(
     capacity: draft.instance.capacity,
     registrationDeadline: beijingInput(draft.instance.registrationDeadline),
     description: draft.instance.description ?? "",
-    registrationNotes: draft.instance.registrationNotes ?? ""
+    registrationNotes: draft.instance.registrationNotes ?? "",
+    coordinate: draft.places.find(p => p.roleCode === "primary")?.inline
+      ?.coordinate,
+    pointMoved: false,
+    content: markdownBody(draft.instance.content),
+    genderRequirementCode: draft.instance.genderRequirementCode,
+    requiresInsurance: draft.instance.requiresInsurance,
+    registrationModeCode: draft.instance.registrationModeCode,
+    visibilityCode: draft.instance.visibilityCode,
+    defaultLocationRequired: draft.instance.defaultLocationRequired,
+    defaultCheckInRadiusMeters: draft.instance.defaultCheckInRadiusMeters
   };
 }
 
 export function canEditTextPlace(draft: AdminSimpleDraftResponseDto) {
   const primary = draft.places.find(p => p.roleCode === "primary")?.inline;
-  return (
-    !!primary &&
-    !primary.coordinate &&
-    !primary.providerCode &&
-    !primary.providerPlaceId
-  );
+  return !!primary;
 }
 
 /** Full snapshot: retain every place role, coordinates, policy facts and nulls. */
@@ -129,10 +160,32 @@ export function saveBody(
     ? fields.location.trim()
     : draft.location;
   const primary = places.find(p => p.roleCode === "primary")?.inline;
-  if (primary && location !== draft.location) {
-    if (primary.name === primary.addressText) primary.name = location;
+  const locationChanged = location !== draft.location;
+  if (primary && (locationChanged || fields.pointMoved)) {
+    if (primary.name === primary.addressText || fields.pointMoved)
+      primary.name = location;
     primary.addressText = location;
+    if (fields.pointMoved && fields.coordinate) {
+      primary.coordinate = fields.coordinate;
+      delete primary.providerCode;
+      delete primary.providerPlaceId;
+    }
   }
+  const settings: Partial<AdminSaveSimpleActivityDto["instance"]> = {};
+  const keys = [
+    "genderRequirementCode",
+    "requiresInsurance",
+    "registrationModeCode",
+    "visibilityCode",
+    "defaultLocationRequired",
+    "defaultCheckInRadiusMeters"
+  ] as const;
+  for (const key of keys) {
+    if (fields[key] !== draft.instance[key] && fields[key] !== undefined)
+      Object.assign(settings, { [key]: fields[key] });
+  }
+  if (fields.content !== markdownBody(draft.instance.content))
+    settings.content = asMarkdownContent(fields.content ?? "");
   return {
     title: fields.title.trim(),
     organizationId: draft.organizationId,
@@ -146,7 +199,8 @@ export function saveBody(
         ? beijingIso(fields.registrationDeadline)
         : null,
       description: fields.description || null,
-      registrationNotes: fields.registrationNotes || null
+      registrationNotes: fields.registrationNotes || null,
+      ...settings
     },
     places
   };
@@ -156,6 +210,7 @@ function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value && typeof value === "object")
     return `{${Object.entries(value)
+      .filter(([, value]) => value !== undefined)
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`)
       .join(",")}}`;
@@ -174,7 +229,12 @@ export function matchesTarget(
     startAt: draft.startAt,
     endAt: draft.endAt,
     location: draft.location,
-    instance: draft.instance,
+    instance: Object.fromEntries(
+      Object.keys(desired.instance).map(key => [
+        key,
+        draft.instance[key as keyof typeof draft.instance]
+      ])
+    ) as typeof desired.instance,
     places: draft.places
   };
   const normalize = (body: typeof actual) => ({

@@ -127,7 +127,8 @@ function compare(
                 cancellation
                   ? prior.fields
                   : changed(prior.fields, next.fields),
-                cancellation ? prior.rules : changed(prior.rules, next.rules)
+                cancellation ? prior.rules : changed(prior.rules, next.rules),
+                !cancellation
               )
             }
           : { label: "原值", value: "不存在" },
@@ -136,7 +137,8 @@ function compare(
           children: structureFields(
             kind,
             cancellation ? next.fields : delta,
-            cancellation ? next.rules : rules
+            cancellation ? next.rules : rules,
+            Boolean(prior && !cancellation)
           )
         },
         ...children

@@ -164,7 +164,7 @@ def main():
     SHOTS.mkdir(parents=True, exist_ok=True)
     f = Fixture()
     with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path="/usr/bin/chromium", headless=True)
+        browser = p.chromium.launch(executable_path=os.environ.get("RP_CHROMIUM", "/usr/bin/chromium"), headless=True)
         context = browser.new_context(viewport={"width": 1280, "height": 1000}, timezone_id="America/Los_Angeles")
         context.route("**/*", f.route)
         page = context.new_page()
@@ -176,7 +176,9 @@ def main():
         page.get_by_placeholder("密码").fill("Fixture123456")
         page.get_by_role("button", name="登录", exact=True).click()
         page.wait_for_url(lambda u: "/login" not in u)
-        page.goto(BASE + "/#" + LIST)
+        expect(page.get_by_role("heading", name="开始工作")).to_be_visible()
+        page.get_by_role("link", name="活动列表", exact=True).click()
+        page.wait_for_url("**" + LIST)
         entry = page.get_by_test_id("simple-entry")
         expect(entry.get_by_role("button", name="筹备单场次活动", exact=True)).to_be_enabled()
         f.org_mode = "empty"
@@ -187,10 +189,10 @@ def main():
         f.org_mode = "denied"
         expect(entry.get_by_role("button", name="筹备单场次活动", exact=True)).to_be_enabled()
         entry.get_by_role("button", name="筹备单场次活动", exact=True).click()
-        expect(page.get_by_text("当前身份不是有效正式成员", exact=False)).to_be_visible()
+        expect(page.get_by_text("当前账号不能发起活动", exact=False)).to_be_visible()
         f.org_mode = "ok"
         page.get_by_role("button", name="重试组织加载").click()
-        expect(page.get_by_text("当前身份不是有效正式成员", exact=False)).not_to_be_visible()
+        expect(page.get_by_text("当前账号不能发起活动", exact=False)).not_to_be_visible()
         f.template_mode = "error"
         choose(page, "承办组织", "测试队 / 测试组织")
         expect(page.get_by_text("模板服务暂不可用", exact=False)).to_be_visible()
@@ -215,10 +217,12 @@ def main():
         date_field(page, "结束时间", "2026-12-02 11:00")
         field(page, "活动地点").fill("社区活动中心")
         choose(page, "地点对谁可见", "录取后可见")
+        date_field(page, "报名截止", "2026-12-01 09:01")
         submit.click()
-        expect(page.get_by_text("常规单场次活动须在北京时间同一天开始和结束", exact=True)).to_be_visible()
+        expect(page.get_by_text("报名截止时间不能晚于活动开始", exact=True)).to_be_visible()
         assert not f.creates
-        date_field(page, "结束时间", "2026-12-01 11:00")
+        field(page, "报名截止").fill("")
+        field(page, "报名截止").press("Tab")
         shot(page, "01-create")
         f.create_mode = "lost"
         submit.evaluate("b => { b.click(); b.click(); }")
@@ -226,6 +230,7 @@ def main():
         expect(page.get_by_role("button", name="继续确认创建结果")).to_be_enabled()
         assert len(f.creates) == 1
         assert f.creates[0]["startAt"] == NOW
+        assert f.creates[0]["endAt"] == "2026-12-02T03:00:00.000Z"
         page.get_by_role("button", name="暂时关闭，稍后确认").click()
         page.reload()
         entry.get_by_role("button", name="继续上次创建", exact=True).click()
@@ -308,10 +313,12 @@ def main():
         print("PASS recovery: matching/mismatching lost PUT readback without retry; denied save retains input; pending review remains draft and readonly")
 
         page.get_by_role("button", name="返回活动与本机草稿入口").click()
+        recent = entry.get_by_role("button", name="最近打开的草稿", exact=True)
+        recent.click()
         expect(entry.get_by_role("button", name="读回时已有其他修改", exact=True)).to_be_visible()
         f.get_fail = True
-        entry.get_by_role("button", name="刷新本人草稿入口").click()
-        expect(entry.get_by_text("暂时无法读取", exact=True)).to_be_visible()
+        entry.get_by_role("button", name="刷新最近草稿").click()
+        expect(entry.get_by_role("button", name="读取草稿", exact=True)).to_be_visible()
         assert page.evaluate("Object.keys(localStorage).some(k => k.includes('activity-fixture-0001'))")
         f.get_fail = False
         entry.get_by_role("button", name="读取草稿", exact=True).click()
@@ -319,14 +326,16 @@ def main():
         # Switch actual /me identity; previous account's local IDs must not be read/displayed.
         f.user = "different-user"
         page.reload()
-        expect(entry.get_by_text("还没有本设备记录", exact=False)).to_be_visible()
+        recent.click()
+        expect(entry.get_by_text("此浏览器还没有打开过的草稿。", exact=True)).to_be_visible()
         expect(entry.get_by_role("button", name="读回时已有其他修改", exact=True)).to_have_count(0)
         f.user = "organizer-fixture"
         page.reload()
+        recent.click()
         expect(entry.get_by_role("button", name="读回时已有其他修改", exact=True)).to_be_visible()
         entry.get_by_role("button", name="移除本机引用").click()
         page.get_by_role("button", name="确定", exact=True).click()
-        expect(entry.get_by_text("还没有本设备记录", exact=False)).to_be_visible()
+        expect(entry.get_by_text("此浏览器还没有打开过的草稿。", exact=True)).to_be_visible()
         assert f.draft is not None
         # A cross-tab identity change while PUT is in flight must hide its late response.
         f.draft.update(editable=True, review=None)
