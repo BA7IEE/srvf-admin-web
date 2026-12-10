@@ -67,8 +67,11 @@ export const exportRegistrations = (
 
 /* ----------------------------- 报名审核错误码 → 人话 ----------------------------- */
 
+export const REGISTRATION_APPROVAL_HINT =
+  "抽签或资格排序活动的场次和岗位，以分配结果为准。";
+
 const allocationApprovalHint =
-  "后台不能直接通过（21038）。已有场次报名的，请办理资格排序或抽签分配，无需重新报名；旧报名缺少场次信息的，请走 App 报名主链。";
+  "这条报名暂时无法审核（21038）。请核对报名记录中的场次和岗位信息。";
 
 /**
  * 报名审核失败的专用文案。码源 = 后端 `biz-code.constant.ts` + handoff §2.1：
@@ -80,8 +83,7 @@ const allocationApprovalHint =
  *   `ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED` / `ACTIVITY_QUALIFICATION_NOT_MET` /
  *   `ACTIVITY_QUALIFICATION_CONFIGURATION_INVALID`）。三者**都是 409 且零写**——
  *   ⚠️ UI 不得自动重试，也不得把它们当成「参数填错了」引导用户改表单重来。
- *   21038 当前**没有后台替代入口**（后端也没给可判定字段让前端提前灰掉按钮，已登记
- *   v066 蓝图 Q3-1 等后端答复），所以文案只能是解释性的，不给可点路径。
+ *   21038 仍用于缺少当前流程所需报名信息的记录，不能据此推断报名已有分配候选。
  * - 26030 `INSURANCE_REQUIRED`：活动要求保险而队员无覆盖活动日期的有效保险。
  *   ⚠️ 后端明确不得手选历史证据，所以文案指向队员档案而**不是**在这里做凭证选择器。
  */
@@ -103,7 +105,7 @@ export function registrationReviewErrorMessage(
     return "该队员已停用（17030）：停用的队员不能报名，也不能通过审核";
   if (code === 21038 && approve) return allocationApprovalHint;
   if (code === 21038)
-    return "这个活动只能由队员自己在 App 里报名（21038）：它启用了新版报名主链（有场次 / 报名表 / 岗位资格规则），后台没有代报名和代审批的通路，请引导队员自行提交";
+    return "这个活动只能由队员自己在 App 里报名（21038）：它启用了新版报名主链（有场次 / 报名表 / 岗位资格规则），后台代报名不适用，请引导队员自行提交";
   if (code === 21040)
     return "这名队员不满足该活动的资格条件（21040）：这不是填错了，改参数重试没用；需要先把等级 / 证书 / 保险等事实补齐再来";
   if (code === 21041)
@@ -136,7 +138,7 @@ export function bulkFailureText(
       return "活动还是草稿，需先发布";
     case 21038:
       if (approve) return allocationApprovalHint;
-      return "该活动只能由队员在 App 自行报名，后台无代批通路";
+      return "这条报名需要走 App 报名主链";
     case 21040:
       return "不满足活动资格条件（重试无用）";
     case 21041:
