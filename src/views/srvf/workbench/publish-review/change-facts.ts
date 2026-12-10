@@ -3,7 +3,10 @@ import type {
   PublishReview
 } from "@/api/srvf-activity-publish-review";
 import { simpleChangeChildren } from "../../activities-domain/activities/simple/published-layout";
-import { beijingInput } from "../../activities-domain/activities/simple/state";
+import {
+  beijingInput,
+  markdownBody
+} from "../../activities-domain/activities/simple/state";
 import {
   structuralChangeFacts,
   unchangedPolicySelection
@@ -14,20 +17,18 @@ import { objectValue, type FrozenFact } from "./snapshot";
 const labels = {
   title: "活动标题",
   description: "活动说明",
+  content: "详情正文",
   startAt: "开始时间",
   endAt: "结束时间",
   location: "地点文字",
   capacity: "人数上限",
   locationText: "地点文字",
-  checkInOpenAt: "签到开放",
-  checkInCloseAt: "签到截止",
-  checkOutOpenAt: "签退开放",
-  checkOutCloseAt: "签退截止",
   preparationStartAt: "准备开始"
 };
 const activityKeys = [
   "title",
   "description",
+  "content",
   "startAt",
   "endAt",
   "location",
@@ -45,6 +46,7 @@ const onlyRecord = (items: unknown) =>
     ? (items[0] as Record<string, unknown>)
     : null;
 function shown(key: keyof typeof labels, v: unknown) {
+  if (key === "content") return markdownBody(v) || "未填写";
   if (key === "capacity" && v === null) return "不限人数";
   if (v === null) return "未设置";
   if (v === "") return "空文本";
@@ -72,7 +74,9 @@ export function changeFacts(review: PublishReview): FrozenFact[] | null {
     return null;
   const before = s.base.activity,
     after = s.activity;
-  const keys = activityKeys.filter(key => before[key] !== after[key]);
+  const keys = activityKeys.filter(
+    key => canonical(before[key]) !== canonical(after[key])
+  );
   const reported = review.changeDiff.activityFields;
   if (
     !Array.isArray(reported) ||
@@ -131,7 +135,12 @@ export function changeFacts(review: PublishReview): FrozenFact[] | null {
     if (structure) return [...facts, ...structure];
   }
   if (!keys.length) return null;
-  if (keys.some(k => k !== "title" && k !== "description")) {
+  if (
+    patch.startAt !== undefined ||
+    patch.endAt !== undefined ||
+    patch.location !== undefined ||
+    patch.capacity !== undefined
+  ) {
     const session = onlyRecord(expected.sessions),
       position = onlyRecord(session?.positions);
     const resolved = objectValue(expected.resolvedConfig)
@@ -149,22 +158,10 @@ export function changeFacts(review: PublishReview): FrozenFact[] | null {
       !objectValue(resolved.resolution)
     )
       return null;
-    const {
-      startAt,
-      endAt,
-      checkInOpenAt,
-      checkInCloseAt,
-      checkOutOpenAt,
-      checkOutCloseAt,
-      preparationStartAt
-    } = session;
+    const { startAt, endAt, preparationStartAt } = session;
     if (
       !instant(startAt) ||
       !instant(endAt) ||
-      !instant(checkInOpenAt) ||
-      !instant(checkInCloseAt) ||
-      !instant(checkOutOpenAt) ||
-      !instant(checkOutCloseAt) ||
       !(preparationStartAt === null || instant(preparationStartAt)) ||
       startAt !== before.startAt ||
       endAt !== before.endAt ||
@@ -180,11 +177,6 @@ export function changeFacts(review: PublishReview): FrozenFact[] | null {
       patch,
       {
         startAt,
-        endAt,
-        checkInOpenAt,
-        checkInCloseAt,
-        checkOutOpenAt,
-        checkOutCloseAt,
         preparationStartAt:
           typeof preparationStartAt === "string" ? preparationStartAt : null
       },
@@ -197,24 +189,6 @@ export function changeFacts(review: PublishReview): FrozenFact[] | null {
       const key = field as keyof typeof changes.session;
       if (session[key] !== value)
         compare("场次" + labels[key], key, session[key], value);
-      if (
-        [
-          "checkInOpenAt",
-          "checkInCloseAt",
-          "checkOutOpenAt",
-          "checkOutCloseAt"
-        ].includes(key)
-      ) {
-        const rule = resolved.resolution[key];
-        if (
-          !objectValue(rule) ||
-          resolved[key] !== session[key] ||
-          rule.value !== session[key]
-        )
-          return null;
-        resolved[key] = value;
-        rule.value = value;
-      }
       session[key] = value;
     }
     for (const [field, value] of Object.entries(changes.position)) {

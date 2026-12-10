@@ -493,14 +493,6 @@ onBeforeUnmount(() => {
               {{ displayTime(preview.session.startAt) }} 至
               {{ displayTime(preview.session.endAt) }}
             </el-descriptions-item>
-            <el-descriptions-item label="签到窗口"
-              >{{ displayTime(preview.session.checkInOpenAt) }} 至
-              {{ displayTime(preview.session.checkInCloseAt) }}
-            </el-descriptions-item>
-            <el-descriptions-item label="签退窗口"
-              >{{ displayTime(preview.session.checkOutOpenAt) }} 至
-              {{ displayTime(preview.session.checkOutCloseAt) }}
-            </el-descriptions-item>
             <el-descriptions-item label="准备时间">{{
               displayTime(preview.session.preparationStartAt)
             }}</el-descriptions-item>

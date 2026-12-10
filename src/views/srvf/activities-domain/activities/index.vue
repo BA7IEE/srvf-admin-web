@@ -201,15 +201,24 @@ onMounted(() => {
       </el-tag>
     </template>
     <template #detailEntry="{ row, size }">
-      <el-button
-        link
-        type="primary"
-        class="activity-name srvf-list-link"
-        :size="size"
-        @click="openCockpit(row)"
-      >
-        {{ row.title }}
-      </el-button>
+      <div class="flex items-center gap-2">
+        <img
+          v-if="row.coverImageUrl"
+          :src="row.coverImageUrl"
+          alt=""
+          class="h-9 w-12 shrink-0 rounded object-cover"
+          loading="lazy"
+        />
+        <el-button
+          link
+          type="primary"
+          class="activity-name srvf-list-link"
+          :size="size"
+          @click="openCockpit(row)"
+        >
+          {{ row.title }}
+        </el-button>
+      </div>
     </template>
     <template #operation="{ row, size }">
       <el-button

@@ -32,7 +32,7 @@ export type DecisionReceipt = Pick<
   | "reviewNote"
 >;
 export type PendingDecision = {
-  version: 1;
+  version: 1 | 2;
   reviewId: string;
   activityId: string;
   requestType: PublishReview["requestType"];
@@ -172,7 +172,6 @@ export function decisionBody(
     action === "approve"
       ? {
           operationKey,
-          requiresInsuranceConfirmed: true,
           ...(reviewNote ? { reviewNote } : {})
         }
       : { operationKey, reviewNote }
@@ -229,7 +228,7 @@ export function decisionJournal(
   function validate(value: unknown): PendingDecision {
     if (
       !objectValue(value) ||
-      value.version !== 1 ||
+      (value.version !== 1 && value.version !== 2) ||
       value.reviewId !== reviewId ||
       typeof value.activityId !== "string" ||
       !value.activityId ||
@@ -248,7 +247,17 @@ export function decisionJournal(
       String(body.operationKey ?? ""),
       typeof body.reviewNote === "string" ? body.reviewNote : ""
     );
-    if (canonical(expected) !== canonical(body))
+    // Earlier approvals required a distinct field. New decisions bind their
+    // operation key to the action instead, preserving exact retries of both shapes.
+    const legacyApproval = value.version === 1 && value.action === "approve";
+    const persisted = legacyApproval
+      ? { ...expected, requiresInsuranceConfirmed: true }
+      : expected;
+    if (
+      (value.version === 2 &&
+        !expected.operationKey.startsWith(`${value.action}-`)) ||
+      canonical(persisted) !== canonical(body)
+    )
       throw Error("本机处理记录不符合原请求，不能替换或自动升级。");
     if (value.receipt !== undefined) {
       const r = value.receipt;

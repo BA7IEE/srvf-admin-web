@@ -17,6 +17,10 @@ const props = withDefaults(
     modelValue?: string;
     uploadContentId?: string;
     ensureUploadContentId?: () => Promise<string>;
+    uploadImage?: (file: File) => Promise<string>;
+    resolveImages?: (body: string) => Promise<Record<string, string>>;
+    disabled?: boolean;
+    label?: string;
   }>(),
   { modelValue: "", uploadContentId: "" }
 );
@@ -30,6 +34,28 @@ const ready = ref(false);
 const useSource = ref(false);
 let startupTimer: ReturnType<typeof setTimeout>;
 let lastSyncedBody: string;
+let disposed = false;
+const previews = new Map<string, string>();
+const localUrls = new Set<string>();
+
+function editorBody(body: string) {
+  return body.replace(
+    /attachment:([a-z0-9]+)/gi,
+    (token: string, id: string) => previews.get(id) ?? token
+  );
+}
+
+function storedBody(body: string) {
+  for (const [id, url] of previews)
+    body = body.split(url).join(`attachment:${id}`);
+  return body;
+}
+
+function syncDisabled() {
+  if (!ready.value) return;
+  if (props.disabled) editor.value?.disabled();
+  else editor.value?.enable();
+}
 
 const missingDraftHint = "请先填写标题和内容类型，系统会自动保存草稿并插入图片";
 
@@ -38,7 +64,7 @@ function flushBody() {
   const body = editor.value.getValue();
   if (body === lastSyncedBody) return;
   lastSyncedBody = body;
-  emit("update:modelValue", body);
+  emit("update:modelValue", storedBody(body));
 }
 
 function syncBody(event: Event) {
@@ -47,7 +73,14 @@ function syncBody(event: Event) {
 
 defineExpose({ flushBody });
 
-onMounted(() => {
+onMounted(async () => {
+  if (props.resolveImages) {
+    const resolved = await props
+      .resolveImages(props.modelValue)
+      .catch(() => ({}));
+    for (const [id, url] of Object.entries(resolved)) previews.set(id, url);
+  }
+  if (disposed) return;
   startupTimer = setTimeout(() => {
     useSource.value = true;
   }, 5000);
@@ -58,7 +91,7 @@ onMounted(() => {
     cdn,
     lang: "zh_CN",
     icon: "ant",
-    value: initialValue,
+    value: editorBody(initialValue),
     minHeight: 360,
     mode: "ir",
     cache: { enable: false },
@@ -67,20 +100,45 @@ onMounted(() => {
       clearTimeout(startupTimer);
       if (useSource.value) return;
       if (initialValue !== props.modelValue) {
-        editor.value?.setValue(props.modelValue);
+        editor.value?.setValue(editorBody(props.modelValue));
       }
       if (editor.value) {
         // Reading an untouched rich editor must not normalize stored Markdown.
         lastSyncedBody = editor.value.getValue();
         ready.value = true;
+        syncDisabled();
+        if (props.label)
+          elRef.value
+            ?.querySelector(".vditor-ir [contenteditable]")
+            ?.setAttribute("aria-label", props.label);
       }
     },
     input: flushBody,
+    blur: flushBody,
     upload: {
       accept: "image/*",
       multiple: false,
       // 自定义上传:走内容附件 signed-URL 链路,成功后手动插入 markdown 图片
       handler: async (files: File[]) => {
+        if (props.disabled) return "编辑器当前不可修改";
+        if (props.uploadImage) {
+          try {
+            for (const file of files) {
+              const id = await props.uploadImage(file);
+              if (disposed) return null;
+              const url = URL.createObjectURL(file);
+              localUrls.add(url);
+              previews.set(id, url);
+              editor.value?.insertMD(`\n![](${url})\n`);
+            }
+            flushBody();
+            return null;
+          } catch (error) {
+            const msg = error instanceof Error ? error.message : "图片上传失败";
+            message(msg, { type: "warning" });
+            return msg;
+          }
+        }
         let contentId = props.uploadContentId;
         if (!contentId && props.ensureUploadContentId) {
           try {
@@ -131,15 +189,19 @@ watch(
       ready.value &&
       !useSource.value &&
       editor.value &&
-      v !== editor.value.getValue()
+      v !== storedBody(editor.value.getValue())
     ) {
-      editor.value.setValue(v ?? "");
+      editor.value.setValue(editorBody(v ?? ""));
       lastSyncedBody = editor.value.getValue();
     }
   }
 );
 
+watch(() => props.disabled, syncDisabled);
+
 onUnmounted(() => {
+  disposed = true;
+  for (const url of localUrls) URL.revokeObjectURL(url);
   clearTimeout(startupTimer);
   try {
     editor.value?.destroy?.();
@@ -157,12 +219,15 @@ onUnmounted(() => {
       class="md-editor"
       @input="syncBody"
       @compositionend="syncBody"
+      @focusout="flushBody"
     />
     <template v-if="useSource">
       <p>编辑器未就绪。可直接编辑 Markdown 正文，原格式会保留。</p>
       <el-input
         :model-value="modelValue"
-        aria-label="正文（Markdown）"
+        :aria-label="label || '正文（Markdown）'"
+        :disabled="disabled"
+        :maxlength="label ? 50000 : undefined"
         type="textarea"
         :rows="12"
         @update:model-value="emit('update:modelValue', $event)"
