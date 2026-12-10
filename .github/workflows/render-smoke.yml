@@ -1,8 +1,8 @@
 name: Admin render smoke
 
 on:
-  push:
-    branches: [ci/srv1-admin-step3-checks]
+  pull_request:
+    types: [opened, reopened, synchronize, labeled]
 
 permissions:
   contents: read
@@ -12,10 +12,9 @@ jobs:
     name: Membership list render
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        repetition: [1, 2]
+    if: >-
+      contains(github.event.pull_request.labels.*.name, 'render-smoke') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'render-smoke')
     steps:
       - uses: actions/checkout@v4
         with:
