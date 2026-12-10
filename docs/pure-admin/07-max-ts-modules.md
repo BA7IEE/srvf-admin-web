@@ -198,23 +198,11 @@
 
 ## 12. vue-pure-admin 完整版参考策略
 
-> 📑 **完整全量索引在 [`14-full-version-reference-index.md`](./14-full-version-reference-index.md)**：208 个演示页 + 26 个 `Re*` 组件 + 「能力 → 路径」速查 + 重依赖清单。本节（§12.2 / §12.4.6）只是 curated shortlist；做新页**先去 §14 按能力检索**，再回本节看抄用流程与红线。
+> 📑 **完整全量索引在 [`14-full-version-reference-index.md`](./14-full-version-reference-index.md)**：208 个演示页 + 26 个 `Re*` 组件 + 「能力 → 路径」速查 + 重依赖清单。本节（§12.2 / §12.4.6）只是 curated shortlist；需要查找交互示例时，可按能力检索。
 
-### 12.1 使用流程（铁律）
+### 12.1 页面参考
 
-```
-准备做一个新页面：
-  ① 先查 §14 完整索引（按能力/中文关键词定位路径），再在 vue-pure-admin/src/views/ 全文搜索相似关键词（例如 "user"、"role"、"calendar"、"upload"）。
-  ② 找到相似页面 →
-       a. 复制其交互结构、列定义、表单字段顺序；
-       b. 改 API 为 NestJS 真接口；
-       c. 改字段类型为后端 Prisma 模型；
-       d. 改权限标识为后端 BizCode / Permission；
-       e. 用 thin-max-ts 已有的 ReDialog / PureTableBar / Auth / Perms 替换示例里的组件。
-  ③ 没有完全相似的：找相似 CRUD 范式（user/role/menu/dept 任选）。
-  ④ 还不行：在本仓 `src/views/srvf/**` 现有范式（范式 A 三件套 / 范式 B 作战室 / `@/srvf-kit` 原语）中找最近的。
-  ⑤ 都不行：才允许新创建范式，并把新范式纳入本文件 §9。
-```
+页面沿用本仓已有的列表、详情和组件范式。工程细节由任务决定，业务接口、字段和权限以目标后端契约为准。缺少交互示例时，可从完整版查找只读参考。
 
 ### 12.2 完整版"最值得参考的清单"
 
@@ -254,7 +242,7 @@
 
 ## 12.4 Full Version Reference Strategy（完整版参考策略）
 
-> 本节是 `CLAUDE.md` §9 + `README.md` "完整版参考库"小节的**操作展开**。所有派生业务项目（`srvf-admin-web` / `u-studio-admin-web` / `token-admin-web` / `health-admin-web`）使用本地完整版前必须遵守。
+> 使用本地完整版时遵守以下参考边界。
 
 ### 12.4.1 完整版路径
 
@@ -264,22 +252,9 @@
 - 在本机以**只读参考库**身份长期存在；
 - 不是 git 工作区，不要往该目录写文件 / 提交 / 跑 install 命令。
 
-### 12.4.2 参考前必须做的只读扫描
+### 12.4.2 允许的参考范围
 
-每次想从完整版"借鉴"某个页面 / 组件前，先用只读命令侦查：
-
-```bash
-# 1. 关键字搜索（找候选页面）
-grep -rln "el-tree\|PureTable\|ReDialog" <refs-root>/vue-pure-admin/src/views | head
-
-# 2. 列出对应目录结构（看交互范式）
-find <refs-root>/vue-pure-admin/src/views/<候选模块>/ -type f
-
-# 3. 读单个文件（只看交互结构，不照搬接口）
-head -100 <refs-root>/vue-pure-admin/src/views/<候选模块>/index.vue
-```
-
-⛔ 禁止 `cp -R` 整段复制；必须**手敲重写**，因为字段 / API / 角色 / 权限都要换。
+可按组件或能力检索完整版，只借鉴交互。禁止整段复制示例代码和照搬示例的字段、API、角色或权限。
 
 ### 12.4.3 参考目标 vs 禁止目标
 

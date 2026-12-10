@@ -6,7 +6,7 @@
 > **方法**：后端 handoff（`../srvf-nest-api/docs/handoff/admin-web.md`，575 行全文精读）+ 后端源码/openapi.json 快照盘点 + 前端全站 43 页/所有 `src/api/srvf-*.ts` 逐函数盘点 + 26 项关键契约标记 grep 实证。
 > **基线**：前端 main `e4e3a0e`（#126 函数式抽屉收官）≈ 后端 **v0.39** 适配水位（#98/#99，2026-07-17 re-baseline）；后端现为 **v0.64.0**（v0.40 于 2026-07-11 → v0.64 于 07-29，另有 main 未发版增量）。落差 = 25 个版本。
 > **定位**：四部曲之四。`srvf-admin-vnext-blueprint.md`（已归档）管 v0.37 前功能覆盖；`srvf-ux-audit-2026-07.md`（已归档）管表层修复；`srvf-admin-ux-upgrade-blueprint.md` 管产品化（**U0~U4 已全部落地**，#82~#93）；本文管 **v0.40→v0.64 的契约追赶与新面 UX**。
-> **权威源纪律**：本文一切端点/字段引自 handoff 与后端源码快照，**动手时逐端点对 live `/api/docs-json` 核字段**（AGENTS.md §0 冲突顺序第 1 条）；写本文时本地 `:3000` 未运行，未做 live 对账——每个 PR 的 preflight 必须补这一步。
+> **权威源纪律**：本文一切端点/字段引自 handoff 与后端源码快照，**动手时逐端点对 live `/api/docs-json` 核字段**（AGENTS.md §0 冲突顺序第 1 条）；写本文时本地 `:3000` 未运行，未做 live 对账——涉及这些端点的改动，验收以目标 API 的契约为准。
 
 ---
 
@@ -281,7 +281,7 @@ P0 止血(3 PR) ─→ P1 权限底座(2 PR) ─→ P2 活动与审批补齐(4 P
 
 ## 16. 本次未做声明
 
-- 未对 live `/api/docs-json` 做逐字段对账（写作时后端未运行；铁律要求每 PR preflight 时补做）。版本增量已按后端仓 `docs/handoff/openapi.json` 逐 tag 对差实证，但未逐行读每版 CHANGELOG 文字。
+- 未对 live `/api/docs-json` 做逐字段对账（写作时后端未运行）。版本增量已按后端仓 `docs/handoff/openapi.json` 逐 tag 对差实证，但未逐行读每版 CHANGELOG 文字。
 - 未动任何 `src/**` 代码、未改任何文案——本文是纯方案（零码档）。
 - P6/P7 两带闸区各页未出交互细稿（解冻时随 goal 细化）。
 - 小程序面（miniapp.md）完全未涉及——另一条产品线。

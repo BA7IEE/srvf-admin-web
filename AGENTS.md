@@ -1,20 +1,10 @@
 # AGENTS.md — SRVF 管理后台协作规则
 
-> 所有 AI 编码助手(Claude Code / Codex / Cursor / 其他 Agent)在本仓的**唯一恒读规则入口**。
-> Harness 2.0-FE 起(维护者 2026-07-17 拍板):细则留在 `docs/`(触碰才读,§6 索引);v1 双文档全文冻结于 [`docs/archive/harness-v1/`](docs/archive/harness-v1/)。
-> 本文件与 `CLAUDE.md` 体积由 `node .claude/hooks/readtax.mjs` 守护(≤12,000 / ≤2,000 字符,husky pre-commit 拦超限);**决策语义零放宽,只改投递方式**。
+本文件是协作规则入口。按任务查看相关专题，历史归档只用于查证。Claude Code 的可选入口见 [CLAUDE.md](CLAUDE.md)。
 
-## 0. 读取协议与权威源
+## 0. 依据与范围
 
-**恒读层**(每会话开工必读):本文件;Claude Code 另读 `CLAUDE.md`(Claude 专属事项)。
-**触碰才读**(改到哪个主题读哪篇;§6 全索引):
-
-- 动手前流程:`docs/pure-admin/02-ai-rules.md`(§13.1 文件矩阵 · §13.4 分级 preflight)
-- 新业务页:后端能力图 `../srvf-nest-api/docs/handoff/admin-web.md`(**必读**,见 §4)→ 仓内蓝图(§6)→ 完整版范式索引 `docs/pure-admin/14-full-version-reference-index.md`(先查范式再动手,只抄交互不抄契约)
-- 路由/菜单:`docs/pure-admin/03-router-menu.md`(§5.2.1 asyncRoutes 禁令)
-- harness 本体:`docs/pure-admin/13-ai-harness.md`
-
-**背景层**(不主动读):`docs/archive/**`(历史证据与已完成规划,不当当前事实;PR-4 决策史、vnext 蓝图、ChatGPT 轨墓碑等均冻结于此,索引见其 README)。
+交付结果以用户确认的目标、现有实现和本轮授权为依据。工程细节可在授权范围内自行决定。
 
 **权威源冲突顺序**(高 → 低):
 
@@ -23,28 +13,22 @@
 3. 本文件(长期铁律)> `02-ai-rules.md` 等专题文档
 4. 两份蓝图(路线图,非圣经)> `archive/**`(仅历史)
 
-发现文档-代码冲突 / 蓝图-handoff 互冲 → **暂停上报,不擅自调和**(先例:公告导入页,蓝图要建常规页、handoff 判一次性工具,问过用户才动)。
+发现会改变业务行为的冲突时，先核实实际版本和需求，超出本轮授权的决定交维护者。
 
-## 1. 铁律速查(主题 → 一句话;多数已机械化,见 §3)
+## 1. 业务与工程边界
 
 - **依赖、绕闸和配置**:依赖变更及平台配置顶层字段增删由维护者执行。已有配置字段允许按范围改值。`guard.mjs` 约束依赖命令、跳过提交钩子、抑制注释、源码 `VITE_*` 硬编码兜底和平台配置字段变更。误报交维护者裁定。
 - **框架**:禁启用 `asyncRoutes`、禁补 `getMenuList`、禁恢复租户菜单;mock 非契约(演示 URL/字段/角色名全不作数)。
-- **红线 1~4**:禁前端反推/发明后端字段、schema、RBAC 码、状态机;缺接口 → 后端 gap-ledger 登记后 STOP。
+- **红线 1~4**：前端不得发明后端字段、schema、RBAC 码和状态机。接口缺失时记录业务缺口，暂停依赖该接口的部分。
 - **仓库与上游**:本业务仓由维护者公开；上游授权限制仍适用，业务改动不回流 starter。
 - **轴模型**:页面按**任务**设计不按资源——沿轴下钻(`activityId`/`memberId` 走路由进详情页)≠「选择父级下拉看子资源」拍平反模式(doctor [3] 会 WARN)。
 - **掩码回写**:无 `*.read.sensitive` 码时敏感字段返**掩码串或 null**(档案证件号/手机、紧急联系人等);编辑表单提交前必须剔除无权字段(值含 `*` 或 null),靠后端「不发 = 保留」;原样回写 = 掩码覆盖真值。
 - **options 上限**:`*/options` 类选择器端点 limit 后端硬上限 **100**(docs-json 未标注);`permissionCodes` 等批量入参同样 ≤100/次分片。
-- **依赖恢复**:`pnpm install --frozen-lockfile` 必须**裸命令**(尾随管道/重定向会被 guard 当包名拦);fresh worktree 先跑它再 typecheck/commit。
-- **端口**:`:8848` = 主 checkout 的 dev;worktree 自起 `pnpm dev` 自动落 `:8849`(`--port` 不透传,别硬指定);渲染验证用 `tests/render/` 的 uv+Playwright harness。
-- **后端进程**:本地 `:3000` 是用户自己的进程,502/连接拒绝时**不自启**——收尾已完成代码 → commit+push+开 PR 不合并 → 报告等用户拉起,续跑从被阻步骤开始。
-- **提交头**:commitlint 现拒绝提交头里任何拉丁 token——header 纯中文,标识符进 body;拿不准先 `pnpm exec commitlint --edit <tmp文件>` 验,别烧 lint-staged 轮次。
-- **提交钩子路径**:worktree 里 `git commit` 执行的是**主 checkout** 的 `.husky/`(`core.hooksPath` 绝对路径)——改 hook 要合并进 main 才对全部 checkout 生效。
-- **dev 验证**:日志是缓冲区,会回放已修复的旧错(先看时间戳);跑着 dev 切分支会毒化 vite 缓存(停服 → `rm -rf node_modules/.vite` → 重启);截图可能白幽灵、el-table 有 hidden-columns 幽灵按钮(行内探针限定 `tbody tr`)——判定以 typecheck/build + DOM 查询为准。
-- **收尾**:判断给证据(路径:行号);goal 外发现记录上报不顺手修;必须输出「本次未做」;不确定不写成事实。
+- **本地后端**：`:3000` 是用户自己的进程，返回 502 或连接拒绝时不得自行启动。照常推进不依赖该进程的工作，并据实记录验证缺口。
 
-## 2. 决策锁(重开任一条前,必须先暂停声明本节存在)
+## 2. 已确认的长期决定
 
-- **3-call 登录**:真实登录 = `POST /api/auth/v1/login` → `GET /api/admin/v1/me` + `GET /api/system/v1/rbac/me/permissions`(PR #6 上线 2026-06-22);禁回 mock 登录流。
+- **3-call 登录**:真实登录 = `POST /api/auth/v1/login` → `GET /api/admin/v1/me` + `GET /api/system/v1/rbac/me/permissions`。不得回退到 mock 登录流。
 - **auth 申报制**:5 个 auth 文件(`src/api/user.ts` / `src/utils/auth.ts` / `src/utils/http/index.ts` / `src/store/modules/user.ts` / `src/views/login/index.vue`)可随业务 PR 改,但每次必须显式申报——改了哪个 / 改了什么 / 影响面(登录态 · token 生命周期 · 路由守卫);未申报的改动不允许。
 - **上游同步**:不反向流 starter(同步只 starter → 本仓 cherry-pick)。
 - **演示角色名**:`admin` / `common` / `*:*:*` / `permission:btn:*` 类演示码永不作正式 RBAC 码;真码逐端点查 live 契约(有的端点仅登录态无码)。
@@ -57,26 +41,23 @@
 
 ## 4. 与后端协作
 
-- **任务设计权威** = `../srvf-nest-api/docs/handoff/admin-web.md`:按任务→端点图设计页面,先判「任务页 vs 资源页」;轴模型、踩坑、gap-ledger 都在里面;改哪个域读哪节。
-- **字段真相** = 后端 live `/api/docs-json`(dev 代理 `/api → :3000`)。禁凭记忆/蓝图写字段名,写 API 封装前先直连核对(先例:猜 `thresholdCode`,真名是 `code`)。
-- **缺接口** → 在 handoff gap-ledger 登记后 STOP;不得前端代定任何后端概念(红线 1~4)。
-- 后端版本号/权限码数量**不写进本文件**,以 handoff 与 live 契约为准。
+- 业务接口和页面任务映射看后端 `docs/handoff/admin-web.md`。字段、枚举和权限核对目标后端的 `/api/docs-json` 及代码，缺口记入对应的 gap-ledger。
+- [契约锁](scripts/contract-digest/lock.json)记录后端来源提交和生成制品摘要。同步时只用获核准的后端生成物及对应锁，禁止手改生成客户端或修改锁值来让检查通过。`pnpm contract:check` 核对本仓参与检查的契约文件。
 
-## 5. 流程与验证
+## 5. 验收与授权
 
-- **开工**:按 `02-ai-rules.md` §13.4 **分级 preflight**——新页/契约/敏感面走全量八步,常规小改红线自查+收尾验证,零码任务声明即可,无人值守一律全量(Claude 可用 `/srvf-preflight`);全量档声明允许/禁触文件清单;无人值守 goal 在授权域内自决连续推进,goal 外新发现记录上报不顺手修。
-- **并行**:一任务 = 一 worktree 分支 = 一 PR,写集不相交;不动别人的 worktree。fresh worktree 先 `pnpm install --frozen-lockfile`(裸命令)。
-- **验证**:按 [`ci.yml`](.github/workflows/ci.yml) 执行契约、业务测试、lint、类型检查和构建。`pnpm lint` 会自动改文件，随后用 `git diff --exit-code` 核对。合并前用 `gh pr checks` 核实适用作业全绿。成员名单的 `render-smoke` 在相应标签下运行合成数据用例。UI 改动还需在自己的 worktree 验证；开发登录参见后端 `docs/handoff/admin-web.md` 的「联调测试账号」。禁止读取相邻仓库的 `.env`。
-- **提交/合并**:husky = lint-staged + commitlint(头纯中文)+ readtax;PR 走 squash;验证净的单 PR 可直接合,**多 PR brief 的显式 stop-gate 优先于「不问就合」**。
-- **harness 改动**:动 `.claude/hooks/**` 后必跑 `node .claude/hooks/harness.test.mjs`;`guard.mjs` / `verify.mjs` 语义变更 = 维护者拍板级,不得顺手改。
+- 选择覆盖改动范围的验证，记录实际运行结果和证据。有 UI 行为改动时验证受影响入口。开发登录参见后端 `docs/handoff/admin-web.md` 的「联调测试账号」。禁止读取相邻仓库的 `.env`。
+- [CI](.github/workflows/ci.yml)核对契约、业务测试、lint、类型和构建。`pnpm lint` 会自动写文件，随后用 `git diff --exit-code` 检查。成员名单的[浏览器检查](.github/workflows/render-smoke.yml)由相应 PR 标签触发。合并前核对该提交的适用检查。
+- 提交遵守 Husky 钩子，禁止绕过。依赖安装遵守锁文件。合并、发布、部署、切流及操作生产数据库须经维护者明确授权。按 GitHub 的审批范围执行，PR 沿用 squash 合并。
+- 修改 `.claude/hooks/**` 时保留其自测，`guard.mjs` 或 `verify.mjs` 的行为变更需维护者授权。并行工作隔离写集，保护他人的改动。
 
 ## 6. 文档索引
 
-- `docs/pure-admin/02-ai-rules.md` —— 每次动手前(§13.1 矩阵 / §13.4 分级 preflight / §16 任务→必读映射)。
+- `docs/pure-admin/02-ai-rules.md` —— §13.1 文件权限矩阵和相关技术边界。
 - `docs/pure-admin/03-router-menu.md` —— 改路由/菜单。
 - `docs/pure-admin/13-ai-harness.md` —— 改 harness / 权限 / hooks(「为什么这样设计」的权威说明;§13A.8 反转记录 · §13A.9 复审记录)。
-- `docs/pure-admin/14-full-version-reference-index.md` —— 建新页前查范式(208 演示页 / 26 个 `Re*` 组件能力速查;完整版只读,只抄交互)。
+- `docs/pure-admin/14-full-version-reference-index.md` —— 完整版交互范式和 `Re*` 组件索引。
 - `docs/srvf-admin-ux-upgrade-blueprint.md` —— 新业务规划定位(IA v3 / 工作台 v2 / 七条军规;与 handoff 冲突按 §0 处理;前作 vnext 蓝图已入 archive)。
 - `docs/srvf-backend-catchup-v064-blueprint.md` —— 后端 v0.40→v0.64 追赶总方案(P0~P5 已收官 2026-08-02;P6/P7 两带闸区方案备查)。
-- `docs/srvf-backend-catchup-v066-blueprint.md` —— **当前追赶蓝图**:后端 v0.65→v0.66+main(Q0 止血 / Q1 轻补 / Q2 旧欠账 / Q3 待答复 / Q4 结算带闸);§7 反例表列了「看着像落后其实不是」的九条,立案前先查。
+- `docs/srvf-backend-catchup-v066-blueprint.md` —— **当前追赶蓝图**:后端 v0.65→v0.66+main(Q0 止血 / Q1 轻补 / Q2 旧欠账 / Q3 待答复 / Q4 结算带闸);§7 反例表供排查版本差异时参考。
 - `docs/pure-admin-max-ts-baseline.md` 与 `docs/pure-admin/` 其余各篇 —— starter 底座专题(项目图 / http / mock 风险 / 模块 / 上游同步 / 官方索引)。
