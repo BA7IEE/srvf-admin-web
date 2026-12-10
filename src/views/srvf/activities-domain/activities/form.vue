@@ -4,7 +4,6 @@ import ActivityMarkdownEditor from "./components/ActivityMarkdownEditor.vue";
 import MapLocationPicker from "./components/MapLocationPicker.vue";
 import {
   activityVisibilityOptions,
-  registrationModeOptions,
   type LocationSelection
 } from "./components/participation-settings";
 import type {
@@ -92,6 +91,19 @@ const props = withDefaults(
 
 const ruleFormRef = ref();
 const newFormInline = ref(props.formInline);
+const nonPublicMode =
+  props.formInline.registrationModeCode === "open_apply"
+    ? "admin_only"
+    : props.formInline.registrationModeCode;
+const publicRegistration = computed({
+  get: () => newFormInline.value.registrationModeCode === "open_apply",
+  set: value => {
+    newFormInline.value.registrationModeCode = value
+      ? "open_apply"
+      : nonPublicMode;
+  }
+});
+
 function selectLocation(value: LocationSelection) {
   newFormInline.value.location = value.address;
   newFormInline.value.locationLongitude = value.longitude;
@@ -428,19 +440,18 @@ defineExpose({ getRef });
       </re-col>
 
       <re-col :value="12">
-        <el-form-item label="报名方式">
-          <el-select
-            v-model="newFormInline.registrationModeCode"
+        <el-form-item label="公开报名">
+          <el-switch
+            v-model="publicRegistration"
             :disabled="terminalLocked"
-            class="w-full!"
-          >
-            <el-option
-              v-for="option in registrationModeOptions"
-              :key="option.value"
-              :value="option.value"
-              :label="option.label"
-            />
-          </el-select>
+            :aria-label="newFormInline.isEdit ? '公开报名' : undefined"
+            :inline-prompt="!newFormInline.isEdit"
+            :active-text="newFormInline.isEdit ? '' : '公开'"
+            :inactive-text="newFormInline.isEdit ? '' : '非公开'"
+          />
+          <span v-if="newFormInline.isEdit" class="ml-2">
+            {{ publicRegistration ? "允许公开报名" : "不开放公开报名" }}
+          </span>
         </el-form-item>
       </re-col>
 

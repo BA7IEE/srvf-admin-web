@@ -1,5 +1,6 @@
 /** Read-only coverage of ea4a3579 proposal fields. Unknown/complex facts never disappear into approval. */
 import { metricFacts } from "./metrics";
+import { qualificationRuleFacts } from "./qualification-rules";
 import {
   registrationFormFacts,
   supportsFrozenFormVersion
@@ -49,7 +50,7 @@ const position = {
   startAt: "岗位开始|s?",
   endAt: "岗位结束|s?",
   genderRequirementCode: "性别要求|s?",
-  qualificationRuleSetId: "资格规则引用|none",
+  qualificationRuleSetId: "资格规则引用|s?",
   locationRequired: "要求定位|b?",
   radiusMeters: "定位半径（米）|n?",
   leaderMemberId: "负责人标识|s?",
@@ -58,6 +59,12 @@ const position = {
   sortOrder: "排序|n",
   cancelled: "已取消|b"
 };
+const storedPunchTimeFields = new Set([
+  "checkInOpenAt",
+  "checkInCloseAt",
+  "checkOutOpenAt",
+  "checkOutCloseAt"
+]);
 const session = {
   sessionId: "场次标识|s?",
   clientRef: "场次临时引用|s?",
@@ -162,7 +169,7 @@ const target: Record<string, Shape> = {
   activity,
   sessions: [session],
   registrationForm: "报名表单|registrationForm",
-  qualificationRuleSets: { ruleSets: "资格规则|empty" },
+  qualificationRuleSets: "资格规则|qualificationRules",
   categoryCode: "活动类别|s?",
   plannedSemanticAssignments: "活动分类标签|facets",
   selectedTemplateVersionId: "原选择模板版本标识|s?",
@@ -292,7 +299,8 @@ function render(
   path: string,
   issues: string[],
   policies?: PolicyFacts,
-  metricDocuments?: unknown
+  metricDocuments?: unknown,
+  parent?: Record<string, unknown>
 ): FrozenFact {
   const label =
     typeof shape === "string" ? shape.split("|")[0] : (labels[key] ?? key);
@@ -321,6 +329,11 @@ function render(
       return children
         ? { label, children }
         : invalid("报名表单格式未知、不完整或校验值未通过核对，不能通过");
+    }
+    if (type === "qualificationRules") {
+      const children = qualificationRuleFacts(value, parent?.sessions);
+      if (!children) return invalid("资格规则不完整或引用无法核对");
+      return children.length ? { label, children } : { label, value: "无" };
     }
     if (type === "facets") {
       if (!Array.isArray(value)) return invalid("活动分类标签格式错误");
@@ -411,17 +424,20 @@ function render(
     };
   }
   if (!objectValue(value)) return invalid("缺少有效冻结内容");
-  const children = Object.entries(shape).map(([name, child]) =>
-    render(
+  const children = Object.entries(shape).flatMap(([name, child]) => {
+    const fact = render(
       value[name],
       child,
       name,
       `${path}.${name}`,
       issues,
       policies,
-      metricDocuments
-    )
-  );
+      metricDocuments,
+      value
+    );
+    // Validate frozen values without presenting old punch times as activity rules.
+    return storedPunchTimeFields.has(name) ? [] : [fact];
+  });
   for (const name of Object.keys(value))
     if (!Object.hasOwn(shape, name))
       children.push(invalid(`未支持字段 ${name}，未完整展开`));
@@ -431,15 +447,21 @@ function render(
 export function structureFields(
   kind: "session" | "position",
   fields: Record<string, unknown>,
-  rules: Record<string, unknown>
+  rules: Record<string, unknown>,
+  showStoredPunchChanges: boolean
 ): FrozenFact[] {
   const selected = (
     row: Record<string, unknown>,
     shape: Record<string, Shape>
   ) =>
-    Object.entries(shape).flatMap(([name, field]) =>
-      Object.hasOwn(row, name) ? [render(row[name], field, name, name, [])] : []
-    );
+    Object.entries(shape).flatMap(([name, field]) => {
+      if (
+        !Object.hasOwn(row, name) ||
+        (!showStoredPunchChanges && storedPunchTimeFields.has(name))
+      )
+        return [];
+      return [render(row[name], field, name, name, [])];
+    });
   const values = selected(fields, kind === "session" ? session : position);
   const resolved = selected(
     rules,

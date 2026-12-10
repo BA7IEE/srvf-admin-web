@@ -7,6 +7,10 @@ import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import RefreshIcon from "~icons/ri/refresh-line";
 import { getAdminMe } from "@/api/user";
 import {
+  getMyManagedDrafts,
+  type ManagedDraftListItem
+} from "@/api/srvf-activity-publish-review";
+import {
   getSimpleDraft,
   type AdminSimpleDraftResponseDto
 } from "@/api/srvf-simple-activity";
@@ -27,6 +31,13 @@ const loading = ref(false);
 const pending = ref(false);
 const dialogOpen = ref(false);
 const recentOpen = ref(false);
+const hasMember = ref(false);
+const managedDrafts = ref<ManagedDraftListItem[]>([]);
+const managedLoading = ref(false);
+const managedError = ref("");
+const managedPage = ref(1);
+const managedTotal = ref(0);
+const managedPageSize = 10;
 const rows = ref<
   {
     id: string;
@@ -63,21 +74,51 @@ async function loadPreviews() {
   }
 }
 
+async function loadManagedDrafts(page: number) {
+  if (!hasMember.value || managedLoading.value) return;
+  const round = generation;
+  managedLoading.value = true;
+  managedError.value = "";
+  try {
+    const { code, data } = await getMyManagedDrafts(page, managedPageSize);
+    if (round !== generation) return;
+    if (code !== 0) throw new Error("无法读取本人草稿");
+    managedDrafts.value = data.items.filter(
+      row => row.relationship === "initiator"
+    );
+    managedPage.value = page;
+    managedTotal.value = data.total;
+  } catch (e) {
+    if (round === generation)
+      managedError.value = bizErrorMessage(e, "无法读取本人草稿");
+  } finally {
+    if (round === generation) managedLoading.value = false;
+  }
+}
+
 function toggleRecent() {
   recentOpen.value = !recentOpen.value;
-  if (recentOpen.value) void loadPreviews();
+  if (recentOpen.value) {
+    void loadPreviews();
+    void loadManagedDrafts(1);
+  }
 }
 
 async function load() {
   const round = ++generation;
   userId.value = "";
   rows.value = [];
+  hasMember.value = false;
+  managedDrafts.value = [];
+  managedLoading.value = false;
+  managedTotal.value = 0;
   error.value = "";
   loading.value = true;
   try {
     const { data } = await getAdminMe();
     if (round !== generation) return;
     userId.value = data.userId;
+    hasMember.value = !!data.memberId;
     pending.value = !!store().pending();
     rows.value = store()
       .recent()
@@ -91,7 +132,8 @@ async function load() {
   } finally {
     if (round === generation) loading.value = false;
   }
-  if (round === generation && recentOpen.value) await loadPreviews();
+  if (round === generation && recentOpen.value)
+    await Promise.all([loadPreviews(), loadManagedDrafts(1)]);
 }
 
 function openCreate() {
@@ -140,6 +182,10 @@ function accountChanged(e: StorageEvent) {
     generation++;
     userId.value = "";
     rows.value = [];
+    hasMember.value = false;
+    managedDrafts.value = [];
+    managedLoading.value = false;
+    managedTotal.value = 0;
     loading.value = false;
     error.value = "登录信息已改变，请刷新本人草稿入口";
   }
@@ -180,7 +226,7 @@ defineExpose({ openCreate });
         :aria-expanded="recentOpen"
         @click="toggleRecent"
       >
-        最近打开的草稿
+        我的草稿
       </el-button>
     </div>
     <div v-if="error" class="mt-2 flex flex-wrap items-center gap-2">
@@ -201,9 +247,39 @@ defineExpose({ openCreate });
       id="activity-recent-drafts"
       class="mt-2 rounded border border-(--el-border-color-lighter) p-3"
     >
+      <section v-if="hasMember" class="mb-3 space-y-2">
+        <h3 class="font-medium">我发起的草稿</h3>
+        <div v-if="managedError" role="alert">
+          {{ managedError }}
+          <el-button link type="primary" @click="loadManagedDrafts(managedPage)"
+            >重试</el-button
+          >
+        </div>
+        <p v-else-if="managedLoading" role="status">正在读取本人草稿…</p>
+        <p v-else-if="!managedDrafts.length">当前页没有本人发起的草稿。</p>
+        <ul v-if="managedDrafts.length" class="space-y-1">
+          <li v-for="row in managedDrafts" :key="row.activityId">
+            <RouterLink
+              :to="simpleDraftPath(row.activityId)"
+              class="text-primary"
+            >
+              {{ row.title }}
+            </RouterLink>
+          </li>
+        </ul>
+        <el-pagination
+          v-if="managedTotal > managedPageSize"
+          layout="prev, pager, next"
+          :current-page="managedPage"
+          :page-size="managedPageSize"
+          :total="managedTotal"
+          :disabled="managedLoading"
+          @current-change="loadManagedDrafts"
+        />
+      </section>
       <div class="flex-bc flex-wrap gap-2">
         <p class="text-sm text-(--el-text-color-secondary)">
-          仅显示此浏览器打开过的草稿。换设备时，可通过原详情链接继续。
+          此浏览器的草稿记录
         </p>
         <el-button
           v-if="!error"

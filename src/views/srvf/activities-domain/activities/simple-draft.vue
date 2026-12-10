@@ -7,6 +7,7 @@ import {
   useRouter
 } from "vue-router";
 import { ElMessageBox, type FormInstance, type FormRules } from "element-plus";
+import { isAxiosError } from "axios";
 import { SrvfDetailShell } from "@/srvf-kit";
 import { hasPerms } from "@/utils/auth";
 import { getAdminMe } from "@/api/user";
@@ -17,8 +18,12 @@ import ActivityRegistrationQuestions from "./components/ActivityRegistrationQues
 import ActivityMarkdownView from "./components/ActivityMarkdownView.vue";
 import ActivityCover from "./components/ActivityCover.vue";
 import MapLocationPicker from "./components/MapLocationPicker.vue";
+import SessionLocationEditor from "./components/SessionLocationEditor.vue";
 import type { LocationSelection } from "./components/participation-settings";
-import { getManagedChangeState } from "@/api/srvf-activity-publish-review";
+import {
+  getManagedChangeState,
+  getManagedSessionLocations
+} from "@/api/srvf-activity-publish-review";
 import PublishedChange from "./simple/published-change.vue";
 import ReviewSubmission from "./simple/review.vue";
 import ReturnedReview from "./simple/returned-review.vue";
@@ -51,6 +56,7 @@ const route = useRoute();
 const router = useRouter();
 const id = computed(() => String(route.params.id));
 const draft = ref<AdminSimpleDraftResponseDto | null>(null);
+const managedDraftTitle = ref("");
 const userId = ref("");
 const organizationName = ref("");
 const loading = ref(false);
@@ -165,6 +171,7 @@ async function load() {
   loading.value = true;
   error.value = "";
   draft.value = null;
+  managedDraftTitle.value = "";
   organizationName.value = "";
   editing.value = false;
   latest.value = null;
@@ -202,6 +209,37 @@ async function load() {
         /* Draft remains readable if the optional organization label is unavailable. */
       });
   } catch (e) {
+    if (round === generation && isAxiosError(e) && e.response?.status === 400) {
+      try {
+        const [me, managed] = await Promise.all([
+          getAdminMe(),
+          getManagedChangeState(id.value)
+        ]);
+        if (
+          round === generation &&
+          me.code === 0 &&
+          me.data.memberId &&
+          managed.code === 0 &&
+          managed.data.initiator?.id === me.data.memberId &&
+          managed.data.activity.id === id.value &&
+          managed.data.activity.statusCode === "draft"
+        ) {
+          const sessions = await getManagedSessionLocations(id.value, 1);
+          if (
+            round === generation &&
+            sessions.code === 0 &&
+            sessions.data.total > 1
+          ) {
+            userId.value = me.data.userId;
+            accountInvalid.value = false;
+            managedDraftTitle.value = managed.data.activity.title;
+            return;
+          }
+        }
+      } catch {
+        // Keep the original error when the managed draft cannot be verified.
+      }
+    }
     if (round === generation)
       error.value = bizErrorMessage(
         e,
@@ -386,6 +424,7 @@ function invalidateAccount() {
   generation++;
   accountInvalid.value = true;
   draft.value = null;
+  managedDraftTitle.value = "";
   latest.value = null;
   editing.value = false;
   error.value = "登录信息已改变，请重新加载草稿";
@@ -421,15 +460,19 @@ onBeforeUnmount(() => {
   <div class="m-6" data-testid="simple-draft">
     <SrvfDetailShell
       :loading="loading"
-      :found="!!draft"
+      :found="!!draft || !!managedDraftTitle"
       not-found-text="暂时无法打开此草稿，请重试或联系管理员核实本人资格"
       back-text="返回活动与本机草稿入口"
       wrap
       @back="router.push(activityListPath)"
     >
       <template #title
-        ><h1 class="text-xl font-semibold">{{ draft?.title }}</h1>
-        <el-tag>{{ statusLabel(draft?.statusCode ?? "") }}</el-tag></template
+        ><h1 class="text-xl font-semibold">
+          {{ draft?.title || managedDraftTitle }}
+        </h1>
+        <el-tag>{{
+          statusLabel(draft?.statusCode ?? "draft")
+        }}</el-tag></template
       >
       <template #actions
         ><el-button
@@ -446,13 +489,21 @@ onBeforeUnmount(() => {
         ></template
       >
       <template #overview>
-        <p class="mt-3">
-          {{ organizationName || "承办组织名称暂不可用" }} ·
-          {{ reviewLabel(draft!.review) }}
-        </p>
-        <p class="mt-2 text-sm">
-          此详情链接可收藏，用本人账号重新打开；刷新和返回不依赖活动列表能否看到草稿。
-        </p>
+        <template v-if="draft">
+          <p class="mt-3">
+            {{ organizationName || "承办组织名称暂不可用" }} ·
+            {{ reviewLabel(draft.review) }}
+          </p>
+          <p class="mt-2 text-sm">
+            此详情链接可收藏，用本人账号重新打开；刷新和返回不依赖活动列表能否看到草稿。
+          </p>
+        </template>
+        <SessionLocationEditor
+          v-else-if="managedDraftTitle && !accountInvalid"
+          :key="id"
+          :activity-id="id"
+          status="draft"
+        />
       </template>
     </SrvfDetailShell>
     <el-alert
@@ -463,7 +514,10 @@ onBeforeUnmount(() => {
       :title="error"
       role="alert"
     />
-    <el-button v-if="!draft && !loading" class="mb-3" @click="load"
+    <el-button
+      v-if="!draft && !managedDraftTitle && !loading"
+      class="mb-3"
+      @click="load"
       >重新加载草稿</el-button
     >
     <el-alert
@@ -574,9 +628,6 @@ onBeforeUnmount(() => {
                 class="w-full!"
             /></el-form-item>
           </div>
-          <p class="mb-3 text-sm">
-            签到、签退和准备时间将按原模板规则同步调整。
-          </p>
           <el-form-item label="本次人数上限" prop="capacity">
             <el-checkbox
               :model-value="fields.capacity === null"

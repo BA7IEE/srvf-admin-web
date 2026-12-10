@@ -212,7 +212,7 @@ async function submit() {
 
       <p>
         活动和场次时间（北京时间）：{{ displayTime(draft.startAt) }} 至
-        {{ displayTime(draft.endAt) }}。签到、签退和岗位时间随场次调整。
+        {{ displayTime(draft.endAt) }}。
       </p>
       <label
         >申请的开始时间

@@ -99,8 +99,20 @@ export const decidePublishReview = (
   );
 
 // The organizer always acts as the signed-in App member. Management privileges do not carry over.
+const managedActivities = "/api/app/v1/my/managed-activities";
 const managedActivity = (id: string) =>
-  "/api/app/v1/my/managed-activities/" + encodeURIComponent(id);
+  managedActivities + "/" + encodeURIComponent(id);
+export type ManagedDraftListItem = {
+  activityId: string;
+  title: string;
+  relationship: "initiator" | "owner" | "collaborator";
+};
+export const getMyManagedDrafts = (page: number, pageSize: number) =>
+  http.request<ApiEnvelope<{ items: ManagedDraftListItem[]; total: number }>>(
+    "get",
+    managedActivities,
+    { params: { statusCode: "draft", page, pageSize } }
+  );
 export type ActivityChangeFields = {
   title: string;
   description: string | null;
@@ -115,16 +127,28 @@ export type ActivityChangePatch = Partial<
     content: ActivityMarkdownContent;
   }
 >;
-export type SessionChange = Partial<
-  Pick<ActivityChangeFields, "startAt" | "endAt" | "capacity">
-> & {
+export type SessionLocationPatch = {
   locationText?: string;
-  checkInOpenAt?: string;
-  checkInCloseAt?: string;
-  checkOutOpenAt?: string;
-  checkOutCloseAt?: string;
-  preparationStartAt?: string;
+  longitude?: number;
+  latitude?: number;
 };
+export type ManagedSessionLocation = {
+  sessionId: string;
+  name: string;
+  code: string;
+  statusCode: string;
+  locationText: string;
+  longitude: number | null;
+  latitude: number | null;
+};
+export type SessionChange = SessionLocationPatch &
+  Partial<Pick<ActivityChangeFields, "startAt" | "endAt" | "capacity">> & {
+    checkInOpenAt?: string;
+    checkInCloseAt?: string;
+    checkOutOpenAt?: string;
+    checkOutCloseAt?: string;
+    preparationStartAt?: string;
+  };
 export type PositionChange = Partial<
   Pick<ActivityChangeFields, "startAt" | "endAt" | "capacity">
 >;
@@ -135,6 +159,7 @@ type ManagedChangeState = {
     id: string;
     statusCode: string;
   };
+  initiator: { id: string } | null;
   myResponsibility: { responsibilityType: "owner" | "collaborator" } | null;
   publishReview: {
     status: PublishReviewStatus | null;
@@ -143,6 +168,24 @@ type ManagedChangeState = {
 };
 export const getManagedChangeState = (id: string) =>
   http.request<ApiEnvelope<ManagedChangeState>>("get", managedActivity(id));
+const managedSessions = (id: string) => managedActivity(id) + "/sessions";
+export const sessionLocationPageSize = 20;
+export const getManagedSessionLocations = (id: string, page: number) =>
+  http.request<ApiEnvelope<{ items: ManagedSessionLocation[]; total: number }>>(
+    "get",
+    managedSessions(id),
+    { params: { page, pageSize: sessionLocationPageSize } }
+  );
+export const updateDraftSessionLocation = (
+  id: string,
+  sessionId: string,
+  data: SessionLocationPatch
+) =>
+  http.request<ApiEnvelope<ManagedSessionLocation>>(
+    "patch",
+    managedSessions(id) + "/" + encodeURIComponent(sessionId),
+    { data }
+  );
 export const submitPublishedChange = (
   id: string,
   activityPatch: ActivityChangePatch,

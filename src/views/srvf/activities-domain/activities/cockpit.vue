@@ -27,6 +27,7 @@ import ActivityCover from "./components/ActivityCover.vue";
 import ActivityMarkdownView from "./components/ActivityMarkdownView.vue";
 import ActivityRegistrationQuestions from "./components/ActivityRegistrationQuestions.vue";
 import PublishedBodyChange from "./components/PublishedBodyChange.vue";
+import SessionLocationEditor from "./components/SessionLocationEditor.vue";
 import { markdownBody } from "./simple/state";
 import { registrationModeOptions } from "./components/participation-settings";
 import ActivityReadState from "./activity-read-state.vue";
@@ -459,6 +460,14 @@ onMounted(async () => {
             <dd>{{ formatTime(detail.registrationDeadline) }}</dd>
           </div>
         </dl>
+        <SessionLocationEditor
+          v-if="
+            detail.statusCode === 'draft' || detail.statusCode === 'published'
+          "
+          :key="activityId + ':' + detail.statusCode"
+          :activity-id="activityId"
+          :status="detail.statusCode"
+        />
         <SrvfFlowSteps
           v-if="lifecycle"
           class="cockpit-flow"

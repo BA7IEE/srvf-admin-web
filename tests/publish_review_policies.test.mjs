@@ -276,6 +276,97 @@ test('V9 structural change approves only with complete, unchanged default polici
   assert.throws(()=>binding.bindReferencedPolicies(bad,policies));
 });
 
+test('V9 Markdown-only change can be approved with its unchanged policies fully verified', () => {
+  const { review, policies } = data();
+  review.requestType = 'change';
+  review.changeDiff = { kind: 'proposal-v9', activityFields: ['content'] };
+  const snapshot = review.snapshot;
+  snapshot.metricSelectionExplicit = false;
+  snapshot.timePolicySelectionExplicit = false;
+  snapshot.contributionPolicySelectionExplicit = false;
+  snapshot.base.activity.content = { format: 'markdown', body: '## 原正文' };
+  snapshot.activity.content = { format: 'markdown', body: '## 新正文\n\n- 参与准备' };
+
+  const coverage = binding.bindReferencedPolicies(review, policies);
+  assert.deepEqual(state.projectReview(review, coverage).issues, []);
+  assert(state.canDecide(review, 'reviewer', approver, 'approve', coverage));
+  assert(!state.canDecide(review, 'reviewer', approver, 'approve'));
+
+  const differentPolicy = structuredClone(review);
+  differentPolicy.snapshot.timePolicyPointers.selectionRevision++;
+  const changedCoverage = binding.bindReferencedPolicies(differentPolicy, policies);
+  assert(!state.canDecide(differentPolicy, 'reviewer', approver, 'approve', changedCoverage));
+
+  const extraChange = structuredClone(review);
+  extraChange.snapshot.activity.title = '本次并非只改正文';
+  extraChange.changeDiff.activityFields.push('title');
+  const extraCoverage = binding.bindReferencedPolicies(extraChange, policies);
+  assert(!state.canDecide(extraChange, 'reviewer', approver, 'approve', extraCoverage));
+});
+
+test('V9 initial review shows the allocation method and frozen qualification conditions', () => {
+  for (const method of ['lottery', 'qualification_rank']) {
+    const { review, policies } = data();
+    for (const side of [review.snapshot.base, review.snapshot]) {
+      side.activity.allocationModeCode = method;
+      if (method === 'qualification_rank') {
+        const session = side.sessions[0];
+        const position = session.positions[0];
+        const definition = {
+          scope: { sessionId: session.sessionId, positionId: position.positionId },
+          rules: [{ ruleTypeCode: 'age', enforcementCode: 'warn', operator: 'between',
+            minYears: 18, maxYears: 60, message: '优先安排有经验队员', warnScore: 20, sortOrder: 0 }]
+        };
+        side.qualificationRuleSets.ruleSets = [{ ...definition, definitionHash: definitionHash(definition) }];
+        position.qualificationRuleSetId = 'synthetic-position-rule-set';
+      }
+    }
+    const coverage = binding.bindReferencedPolicies(review, policies);
+    const projection = state.projectReview(review, coverage);
+    assert.deepEqual(projection.issues, []);
+    const displayed = JSON.stringify(projection.sections);
+    assert(displayed.includes(method === 'lottery' ? '抽签' : '资格排序'));
+    if (method === 'qualification_rank') {
+      for (const text of ['年龄', '18', '60', '提示', '20', '优先安排有经验队员']) {
+        assert(displayed.includes(text), text);
+      }
+    }
+    assert(state.canDecide(review, 'reviewer', approver, 'approve', coverage));
+    assert(!state.canDecide(review, review.submittedByUserId, approver, 'approve', coverage));
+  }
+});
+
+test('V9 published description and Markdown can be approved together without changing policies', () => {
+  for (const method of ['first_come', 'lottery']) {
+    const { review, policies } = data();
+    review.requestType = 'change';
+    review.changeDiff = { kind: 'proposal-v9', activityFields: ['content', 'description'] };
+    const snapshot = review.snapshot;
+    snapshot.metricSelectionExplicit = false;
+    snapshot.timePolicySelectionExplicit = false;
+    snapshot.contributionPolicySelectionExplicit = false;
+    snapshot.base.activity.allocationModeCode = snapshot.activity.allocationModeCode = method;
+    snapshot.base.activity.description = '原活动短说明';
+    snapshot.activity.description = '新活动短说明';
+    snapshot.base.activity.content = { format: 'markdown', body: '## 原正文' };
+    snapshot.activity.content = { format: 'markdown', body: '## 新正文' };
+
+    const coverage = binding.bindReferencedPolicies(review, policies);
+    const projection = state.projectReview(review, coverage);
+    assert.deepEqual(projection.issues, []);
+    const changes = projection.sections.find(section => section.label === '本次变更');
+    assert.deepEqual(changes.children.map(fact => fact.value), [
+      '原活动短说明', '新活动短说明', '## 原正文', '## 新正文'
+    ]);
+    assert(state.canDecide(review, 'reviewer', approver, 'approve', coverage));
+
+    const hiddenChange = structuredClone(review);
+    hiddenChange.snapshot.activity.title = '未声明的标题变更';
+    assert(!state.canDecide(hiddenChange, 'reviewer', approver, 'approve',
+      binding.bindReferencedPolicies(hiddenChange, policies)));
+  }
+});
+
 test('V7 and V8 frozen forms show the verified attachment on both sides and reject tampering', async () => {
   for (const version of [7, 8]) {
     const { review } = withForms();

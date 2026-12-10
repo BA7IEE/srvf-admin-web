@@ -92,21 +92,6 @@ onMounted(async () => {
     lang: "zh_CN",
     icon: "ant",
     value: editorBody(initialValue),
-    ...(props.label
-      ? {
-          toolbar: [
-            "headings",
-            "bold",
-            "italic",
-            "list",
-            "ordered-list",
-            "quote",
-            "upload",
-            "undo",
-            "redo"
-          ]
-        }
-      : {}),
     minHeight: 360,
     mode: "ir",
     cache: { enable: false },

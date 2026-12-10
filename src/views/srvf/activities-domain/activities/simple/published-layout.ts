@@ -7,26 +7,23 @@ import type { AdminSimpleDraftResponseDto } from "@/api/srvf-simple-activity";
 
 type Session = Pick<
   AdminSimpleDraftResponseDto["session"],
-  | "startAt"
-  | "endAt"
-  | "preparationStartAt"
-  | "checkInOpenAt"
-  | "checkInCloseAt"
-  | "checkOutOpenAt"
-  | "checkOutCloseAt"
+  "startAt" | "preparationStartAt"
 >;
 type Position = Pick<
   AdminSimpleDraftResponseDto["position"],
   "startAt" | "endAt"
 >;
 
-// Keep the preparation offset. Punches follow the new activity dates.
+// Preserve the preparation offset when the activity start changes.
 export function simpleChangeChildren(
   patch: ActivityChangePatch,
   session: Session,
   position: Position
 ) {
-  const nextSession: SessionChange = {};
+  const nextSession: Pick<
+    SessionChange,
+    "startAt" | "endAt" | "preparationStartAt" | "locationText" | "capacity"
+  > = {};
   const nextPosition: PositionChange = {};
   function shifted(value: string, from: string, to: string) {
     return new Date(
@@ -46,16 +43,6 @@ export function simpleChangeChildren(
   if (patch.endAt !== undefined) {
     nextSession.endAt = patch.endAt;
     if (position.endAt !== null) nextPosition.endAt = patch.endAt;
-  }
-  if (patch.startAt !== undefined || patch.endAt !== undefined) {
-    const start = patch.startAt ?? session.startAt;
-    const end = patch.endAt ?? session.endAt;
-    Object.assign(nextSession, {
-      checkInOpenAt: start,
-      checkInCloseAt: end,
-      checkOutOpenAt: start,
-      checkOutCloseAt: end
-    });
   }
   if (patch.location !== undefined) nextSession.locationText = patch.location;
   if (patch.capacity !== undefined)

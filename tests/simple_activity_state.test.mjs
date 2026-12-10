@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { simpleChangeChildren } from "../src/views/srvf/activities-domain/activities/simple/published-layout.ts";
 import {
   beijingInput, beijingIso, timeProblem, fieldsFromDraft, saveBody,
   matchesTarget, recoveryStore, canEditTextPlace, reviewLabel
@@ -39,6 +40,26 @@ test("complete save preserves nullable instance fields, secondary places and coo
   assert.equal(body.places[0].inline.addressText, fields.location);
   assert.equal(draft.places[0].inline.addressText, "主地点");
   assert(!("allocationModeCode" in body));
+});
+
+test("published date changes submit session time and preparation without rewriting stored punch times", () => {
+  const patch = {
+    startAt: "2026-12-02T01:00:00.123Z",
+    endAt: "2026-12-03T03:00:00.123Z"
+  };
+  const savedSession = {
+    startAt: draft.startAt,
+    endAt: draft.endAt,
+    preparationStartAt: "2026-12-01T00:45:00.123Z",
+    checkInOpenAt: "2026-12-01T00:30:00.123Z",
+    checkInCloseAt: "2026-12-01T02:00:00.123Z",
+    checkOutOpenAt: "2026-12-01T02:30:00.123Z",
+    checkOutCloseAt: "2026-12-01T03:30:00.123Z"
+  };
+  assert.deepEqual(
+    simpleChangeChildren(patch, savedSession, { startAt: null, endAt: null }),
+    { session: { ...patch, preparationStartAt: "2026-12-02T00:45:00.123Z" }, position: {} }
+  );
 });
 
 test("a written display address preserves coordinates while moving the pin updates both", () => {

@@ -7,7 +7,6 @@ import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import type { ActivityItem } from "@/api/srvf-activity";
 import EditPen from "~icons/ep/edit-pen";
 import { SrvfFilterBar, SrvfListPage } from "@/srvf-kit";
-import { hasPerms } from "@/utils/auth";
 import SimpleEntry from "./simple/entry.vue";
 
 defineOptions({
@@ -171,12 +170,6 @@ onMounted(() => {
         :closable="false"
       />
       <SimpleEntry :quick-create="quickCreate" />
-      <el-button
-        v-if="!restricted && hasPerms('activity.create.record')"
-        class="mb-2"
-        @click="openDialog('新建')"
-        >普通创建</el-button
-      >
       <RouterLink
         v-if="pendingCompletion"
         :to="{ path: route.path, query: { statusCode: 'published' } }"
