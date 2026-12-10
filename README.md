@@ -4,11 +4,9 @@
 
 > 深圳公益救援队(SRVF)业务后台前端——派生自私有 `u-admin-web-starter`(Pure Admin Max-Ts 底座),已全面接入真实 `srvf-nest-api` 后端(3-call 登录 · 30+ 业务页真接 · srvf-kit 原语层)。
 
-## 接手入口(人与 AI 同源)
+## 规则入口
 
-1. **唯一恒读规则入口 = [`AGENTS.md`](./AGENTS.md)**(Harness 2.0-FE:读取协议 / 铁律速查 / 决策锁 / 红区机器闸 / 后端协作 / 文档索引)。Claude Code 另读 [`CLAUDE.md`](./CLAUDE.md)。
-2. 动手前跑 `/srvf-preflight <任务一句话>`,产出 `02-ai-rules.md` §13.4 八步 checklist。
-3. 细则**触碰才读**,全索引见 AGENTS.md §6;历史决策与已完成规划冻结于 [`docs/archive/`](./docs/archive/)(背景层,不当当前事实)。
+[AGENTS.md](AGENTS.md) 是恒读规则入口。Claude Code 另读 [CLAUDE.md](CLAUDE.md)。专题按改动查阅，历史决策和计划见 [docs/archive/](docs/archive/)。
 
 ## 权威源(冲突时从高到低)
 
@@ -23,7 +21,7 @@
 ## 常用命令
 
 ```bash
-pnpm install --frozen-lockfile        # 依赖恢复(裸命令;fresh worktree 先跑)
+pnpm install --frozen-lockfile        # 按锁文件安装依赖
 pnpm dev                              # 主 checkout :8848;worktree 自起自动落 :8849
 pnpm typecheck && pnpm lint           # 零错零警才算过
 pnpm build
