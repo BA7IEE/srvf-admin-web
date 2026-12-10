@@ -23,6 +23,7 @@ import {
   cancelRegistration,
   createRegistration,
   exportRegistrations,
+  REGISTRATION_APPROVAL_HINT,
   registrationReviewErrorMessage,
   bulkApproveRegistrations,
   bulkRejectRegistrations,
@@ -334,7 +335,7 @@ export function useRegistrations(externalActivityId: string) {
         `确定批量${action}选中的 ${ids.length} 条报名吗？${
           action === "驳回"
             ? "可填写统一驳回理由（留空后端默认写「批量驳回」）。"
-            : "可填写统一审核备注（可空）。"
+            : `可填写统一审核备注（可空）。${REGISTRATION_APPROVAL_HINT}`
         }`,
         `批量${action}`,
         {
@@ -420,7 +421,7 @@ export function useRegistrations(externalActivityId: string) {
   /** 审核通过（pending → pass；reviewNote 可空；后端拒绝/名额满时弹其 message） */
   function handleApprove(row: RegistrationItem) {
     ElMessageBox.prompt(
-      `确定通过「${registrationMemberName(row)}」的报名吗？可填写审核备注（可空）。`,
+      `确定通过「${registrationMemberName(row)}」的报名吗？可填写审核备注（可空）。${REGISTRATION_APPROVAL_HINT}`,
       "审核通过",
       {
         confirmButtonText: "确定通过",
@@ -442,7 +443,7 @@ export function useRegistrations(externalActivityId: string) {
             row.id,
             value ? { reviewNote: value } : {}
           );
-          message("已通过", { type: "success" });
+          message("审核已通过", { type: "success" });
           onSearch();
         } catch (error: any) {
           message(registrationReviewErrorMessage(error, "审核通过失败", true), {

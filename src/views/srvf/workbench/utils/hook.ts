@@ -16,6 +16,7 @@ import {
   approveRegistration,
   rejectRegistration,
   cancelRegistration,
+  REGISTRATION_APPROVAL_HINT,
   registrationReviewErrorMessage
 } from "@/api/srvf-registration";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
@@ -199,7 +200,7 @@ export function useApprovalRegistrations() {
   /** 审核通过（pending → pass；reviewNote 可空；写操作用每行 activityId；后端拒绝/名额满弹其 message） */
   function handleApprove(row: AdminRegistrationItem) {
     ElMessageBox.prompt(
-      `确定通过「${registrationMemberName(row)}」在「${row.activityTitle ?? row.activityId}」的报名吗？可填写审核备注（可空）。`,
+      `确定通过「${registrationMemberName(row)}」在「${row.activityTitle ?? row.activityId}」的报名吗？可填写审核备注（可空）。${REGISTRATION_APPROVAL_HINT}`,
       "审核通过",
       {
         confirmButtonText: "确定通过",
@@ -220,7 +221,7 @@ export function useApprovalRegistrations() {
             row.id,
             value ? { reviewNote: value } : {}
           );
-          message("已通过", { type: "success" });
+          message("审核已通过", { type: "success" });
           onSearch();
         } catch (error: any) {
           message(registrationReviewErrorMessage(error, "审核通过失败", true), {
