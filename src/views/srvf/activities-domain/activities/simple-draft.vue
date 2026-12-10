@@ -56,7 +56,7 @@ const route = useRoute();
 const router = useRouter();
 const id = computed(() => String(route.params.id));
 const draft = ref<AdminSimpleDraftResponseDto | null>(null);
-const managedDraftTitle = ref("");
+const managedDraft = ref<{ title: string; allowSingleSession: boolean }>();
 const userId = ref("");
 const organizationName = ref("");
 const loading = ref(false);
@@ -171,7 +171,7 @@ async function load() {
   loading.value = true;
   error.value = "";
   draft.value = null;
-  managedDraftTitle.value = "";
+  managedDraft.value = undefined;
   organizationName.value = "";
   editing.value = false;
   latest.value = null;
@@ -209,7 +209,11 @@ async function load() {
         /* Draft remains readable if the optional organization label is unavailable. */
       });
   } catch (e) {
-    if (round === generation && isAxiosError(e) && e.response?.status === 400) {
+    if (
+      round === generation &&
+      isAxiosError<{ code?: number }>(e) &&
+      e.response?.status === 400
+    ) {
       try {
         const [me, managed] = await Promise.all([
           getAdminMe(),
@@ -225,14 +229,23 @@ async function load() {
           managed.data.activity.statusCode === "draft"
         ) {
           const sessions = await getManagedSessionLocations(id.value, 1);
+          const allocation = managed.data.activity.allocationModeCode;
+          const allowSingleSession =
+            sessions.code === 0 &&
+            sessions.data.total === 1 &&
+            e.response?.data?.code === 40000 &&
+            (allocation === "lottery" || allocation === "qualification_rank");
           if (
             round === generation &&
             sessions.code === 0 &&
-            sessions.data.total > 1
+            (sessions.data.total > 1 || allowSingleSession)
           ) {
             userId.value = me.data.userId;
             accountInvalid.value = false;
-            managedDraftTitle.value = managed.data.activity.title;
+            managedDraft.value = {
+              title: managed.data.activity.title,
+              allowSingleSession
+            };
             return;
           }
         }
@@ -424,7 +437,7 @@ function invalidateAccount() {
   generation++;
   accountInvalid.value = true;
   draft.value = null;
-  managedDraftTitle.value = "";
+  managedDraft.value = undefined;
   latest.value = null;
   editing.value = false;
   error.value = "登录信息已改变，请重新加载草稿";
@@ -460,7 +473,7 @@ onBeforeUnmount(() => {
   <div class="m-6" data-testid="simple-draft">
     <SrvfDetailShell
       :loading="loading"
-      :found="!!draft || !!managedDraftTitle"
+      :found="!!draft || !!managedDraft"
       not-found-text="暂时无法打开此草稿，请重试或联系管理员核实本人资格"
       back-text="返回活动与本机草稿入口"
       wrap
@@ -468,7 +481,7 @@ onBeforeUnmount(() => {
     >
       <template #title
         ><h1 class="text-xl font-semibold">
-          {{ draft?.title || managedDraftTitle }}
+          {{ draft?.title || managedDraft?.title }}
         </h1>
         <el-tag>{{
           statusLabel(draft?.statusCode ?? "draft")
@@ -499,9 +512,10 @@ onBeforeUnmount(() => {
           </p>
         </template>
         <SessionLocationEditor
-          v-else-if="managedDraftTitle && !accountInvalid"
+          v-else-if="managedDraft && !accountInvalid"
           :key="id"
           :activity-id="id"
+          :allow-single-session="managedDraft.allowSingleSession"
           status="draft"
         />
       </template>
@@ -515,7 +529,7 @@ onBeforeUnmount(() => {
       role="alert"
     />
     <el-button
-      v-if="!draft && !managedDraftTitle && !loading"
+      v-if="!draft && !managedDraft && !loading"
       class="mb-3"
       @click="load"
       >重新加载草稿</el-button

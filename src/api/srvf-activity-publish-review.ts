@@ -154,6 +154,7 @@ export type PositionChange = Partial<
 >;
 type ManagedChangeState = {
   activity: ActivityChangeFields & {
+    allocationModeCode: string;
     content?: unknown;
     coverImageUrl?: string | null;
     id: string;

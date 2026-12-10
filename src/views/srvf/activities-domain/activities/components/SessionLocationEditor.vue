@@ -17,6 +17,7 @@ import type { MapLocation } from "./amap-picker";
 const props = defineProps<{
   activityId: string;
   status: "draft" | "published";
+  allowSingleSession?: boolean;
 }>();
 const eligible = ref(false);
 const open = ref(false);
@@ -75,6 +76,11 @@ async function canEdit() {
   );
 }
 
+function hasEditableSessionCount(total: number) {
+  const minimum = props.status === "draft" && props.allowSingleSession ? 1 : 2;
+  return total >= minimum;
+}
+
 onMounted(async () => {
   try {
     if (!(await canEdit()) || !active) return;
@@ -82,7 +88,8 @@ onMounted(async () => {
       props.activityId,
       1
     );
-    if (active) eligible.value = code === 0 && data.total > 1;
+    if (active)
+      eligible.value = code === 0 && hasEditableSessionCount(data.total);
   } catch {
     // Admin read access alone does not grant access to the organizer routes.
   }
@@ -95,7 +102,7 @@ async function readPage(target: number) {
   }
   const response = await getManagedSessionLocations(props.activityId, target);
   if (response.code !== 0) throw new Error("未能读取场次，请重试。");
-  if (response.data.total < 2) {
+  if (!hasEditableSessionCount(response.data.total)) {
     eligible.value = open.value = false;
     throw new Error("场次已有变化，请刷新后在草稿中核对地点。");
   }

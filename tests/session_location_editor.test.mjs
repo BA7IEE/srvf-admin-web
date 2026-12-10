@@ -30,7 +30,10 @@ const compiled = ts.transpileModule(
   }
 ).outputText;
 
-function fixture(status, { owner = true, pending = false } = {}) {
+function fixture(
+  status,
+  { owner = true, pending = false, allowSingleSession = false } = {}
+) {
   const rows = [
     {
       sessionId: "A",
@@ -101,7 +104,7 @@ function fixture(status, { owner = true, pending = false } = {}) {
     return modules[name];
   }, exports);
   const editor = exports.default.setup(
-    { activityId: "activity", status },
+    { activityId: "activity", status, allowSingleSession },
     { expose() {} }
   );
   return { editor, rows, requests, mount };
@@ -161,11 +164,37 @@ test("single-session drafts stay on the same-location editor", async () => {
   assert.ok(requests.every(([method]) => method === "list"));
 });
 
+test("an organizer draft can opt into editing its only session without enabling single published sessions", async () => {
+  const options = { allowSingleSession: true };
+  const draft = fixture("draft", options);
+  draft.rows.pop();
+  await draft.mount();
+  assert.equal(draft.editor.eligible.value, true);
+  await draft.editor.load(1);
+  draft.editor.choose("A");
+  draft.editor.address.value = "单场新地址";
+  await draft.editor.save();
+  assert.deepEqual(draft.requests.at(-1), [
+    "patch",
+    "activity",
+    "A",
+    { locationText: "单场新地址" }
+  ]);
+
+  const published = fixture("published", options);
+  published.rows.pop();
+  await published.mount();
+  assert.equal(published.editor.eligible.value, false);
+  await published.editor.load(1);
+  assert.equal(published.editor.open.value, false);
+  assert.ok(published.requests.every(([method]) => method === "list"));
+});
+
 test("pending reviews and read-only members cannot open the session list", async () => {
   for (const [status, options] of [
-    ["draft", { owner: false }],
+    ["draft", { owner: false, allowSingleSession: true }],
     ["published", { owner: false }],
-    ["draft", { pending: true }],
+    ["draft", { pending: true, allowSingleSession: true }],
     ["published", { pending: true }]
   ]) {
     const { editor, requests, mount } = fixture(status, options);
