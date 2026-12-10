@@ -66,7 +66,7 @@
 
 - **开工**:按 `02-ai-rules.md` §13.4 **分级 preflight**——新页/契约/敏感面走全量八步,常规小改红线自查+收尾验证,零码任务声明即可,无人值守一律全量(Claude 可用 `/srvf-preflight`);全量档声明允许/禁触文件清单;无人值守 goal 在授权域内自决连续推进,goal 外新发现记录上报不顺手修。
 - **并行**:一任务 = 一 worktree 分支 = 一 PR,写集不相交;不动别人的 worktree。fresh worktree 先 `pnpm install --frozen-lockfile`(裸命令)。
-- **验证**:按 [`ci.yml`](.github/workflows/ci.yml) 执行契约、业务测试、lint、类型检查和构建。`pnpm lint` 会自动改文件，随后用 `git diff --exit-code` 核对。合并前用 `gh pr checks` 核实适用作业全绿。成员名单的 `render-smoke` 在相应标签下运行合成数据用例。UI 改动还需在自己的 worktree 验证；开发登录用后端 handoff §8 的开发账号。禁止读取相邻仓库的 `.env`。
+- **验证**:按 [`ci.yml`](.github/workflows/ci.yml) 执行契约、业务测试、lint、类型检查和构建。`pnpm lint` 会自动改文件，随后用 `git diff --exit-code` 核对。合并前用 `gh pr checks` 核实适用作业全绿。成员名单的 `render-smoke` 在相应标签下运行合成数据用例。UI 改动还需在自己的 worktree 验证；开发登录参见后端 `docs/handoff/admin-web.md` 的「联调测试账号」。禁止读取相邻仓库的 `.env`。
 - **提交/合并**:husky = lint-staged + commitlint(头纯中文)+ readtax;PR 走 squash;验证净的单 PR 可直接合,**多 PR brief 的显式 stop-gate 优先于「不问就合」**。
 - **harness 改动**:动 `.claude/hooks/**` 后必跑 `node .claude/hooks/harness.test.mjs`;`guard.mjs` / `verify.mjs` 语义变更 = 维护者拍板级,不得顺手改。
 
