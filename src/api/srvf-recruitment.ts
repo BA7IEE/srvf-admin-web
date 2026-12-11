@@ -347,6 +347,7 @@ export const PROMOTE_SKIP_REASON_LABEL: Record<string, string> = {
   "missing-login-channel": "没有微信也没有已验证手机，无法建登录账号",
   "duplicate-openid-in-batch": "同一微信号在本批里重复出现",
   "duplicate-phone-in-batch": "同一手机号在本批里重复出现",
+  "age-out-of-range": "发号日未达到 18 至 60 周岁条件",
   "missing-derived-field": "缺生日或性别等派生信息，需先补录",
   "incomplete-data": "报名资料不完整，需先补录"
 };

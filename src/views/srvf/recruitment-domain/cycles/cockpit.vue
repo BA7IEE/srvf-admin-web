@@ -398,7 +398,7 @@ onMounted(() => {
                 <div class="stats-group__title">公示发号</div>
                 <div class="stats-group__row">
                   公示中 {{ stats.issuance.inPublicity }} · 可直接发编号
-                  {{ stats.issuance.oneClickIssuable }} · 需手动建档
+                  {{ stats.issuance.oneClickIssuable }} · 暂不能批量发号
                   {{ stats.issuance.needManualBuild }} · 已发号
                   {{ stats.issuance.promoted }}
                 </div>
@@ -658,7 +658,7 @@ onMounted(() => {
         <template v-if="publicityData">
           <div class="publicity-summary">
             {{ publicityData.cycleYear }} 年度 · 可发号
-            {{ publicityData.promotableCount }} 人 · 需手动建档
+            {{ publicityData.promotableCount }} 人 · 暂不能批量发号
             {{ publicityData.manualBuildCount }} 人
           </div>
           <el-table
@@ -680,7 +680,7 @@ onMounted(() => {
                 {{ row.isNonMainlandDocument ? "是" : "否" }}
               </template>
             </el-table-column>
-            <el-table-column label="需手动建档" min-width="100">
+            <el-table-column label="暂不能批量发号" min-width="115">
               <template #default="{ row }">
                 <el-tag
                   :type="row.needsManualBuild ? 'warning' : 'info'"
@@ -747,7 +747,7 @@ onMounted(() => {
             type="info"
             show-icon
             :closable="false"
-            :title="`公示总数 ${precheckData.total} · 可直接发编号 ${precheckData.promotableCount} · 需手动建档 ${precheckData.skipCount}`"
+            :title="`公示总数 ${precheckData.total} · 可直接发编号 ${precheckData.promotableCount} · 暂不能批量发号 ${precheckData.skipCount}`"
           />
           <el-table
             :data="precheckData.rows"
@@ -839,8 +839,7 @@ onMounted(() => {
               </template>
             </el-table-column>
             <!--
-              被跳过的行在这里就能收尾：缺资料先「修改资料」补录，齐了再「单人建档」。
-              这是批量发号 skip 项的唯一出路，放在预检表里最省事——不用再回列表找人。
+              被跳过的行可以按权限更正资料。发号日不符合年龄条件时不提供「单人建档」。
             -->
             <el-table-column
               v-if="appCanPromoteSingle || appCanUpdate"
@@ -859,7 +858,10 @@ onMounted(() => {
                     修改资料
                   </el-button>
                   <el-button
-                    v-if="appCanPromoteSingle"
+                    v-if="
+                      appCanPromoteSingle &&
+                      row.skipReason !== 'age-out-of-range'
+                    "
                     link
                     type="warning"
                     size="small"

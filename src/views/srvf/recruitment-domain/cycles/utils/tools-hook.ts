@@ -101,8 +101,14 @@ export function useRecruitmentTools(cycleId: string) {
       const { code, data } = await promoteRecruitmentCycle(cycleId);
       if (code === 0) {
         precheckVisible.value = false;
+        const ageSkipped = data.skipped.filter(
+          row => row.reason === "age-out-of-range"
+        ).length;
+        const ageSummary = ageSkipped
+          ? `，其中 ${ageSkipped} 人不符合发号日年龄条件`
+          : "";
         ElMessageBox.alert(
-          `已发放编号 ${data.promotedCount} 人；跳过 ${data.skippedCount} 人（缺登录方式或资料不全，需手动建档）。`,
+          `已发放编号 ${data.promotedCount} 人。跳过 ${data.skippedCount} 人${ageSummary}。`,
           "发放结果",
           { confirmButtonText: "知道了", type: "success" }
         );

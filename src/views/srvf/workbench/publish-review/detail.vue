@@ -284,7 +284,19 @@ async function transmit(original: PendingDecision, round: number) {
     if (result.code !== 0) throw Error("未取得成功处理回执。");
     const receipt = decisionReceipt(result.data, original);
     // This HTTP success is associated with the exact submitted request. GET status alone is not.
-    review.value = reviewRecord(result.data, original.reviewId);
+    const updated = reviewRecord(result.data, original.reviewId);
+    const previous = review.value;
+    review.value = {
+      ...updated,
+      submittedByDisplayName:
+        previous?.submittedByUserId === updated.submittedByUserId
+          ? previous.submittedByDisplayName
+          : undefined,
+      organizationDisplayName:
+        previous?.organizationId === updated.organizationId
+          ? previous.organizationDisplayName
+          : undefined
+    };
     try {
       rememberSuccess(original, receipt);
     } catch {

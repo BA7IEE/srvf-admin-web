@@ -21,6 +21,9 @@ export type PublishReview = {
   audienceTagCodes: string[] | null;
   audienceOrganizationIds: string[] | null;
   submittedByUserId: string;
+  /** Current labels supplied by the scoped Admin review GET. */
+  submittedByDisplayName?: string | null;
+  organizationDisplayName?: string | null;
   submittedAt: string;
   reviewedByUserId: string | null;
   reviewedAt: string | null;
