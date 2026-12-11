@@ -83,12 +83,7 @@ export function useCertificates(externalMemberId: string) {
   const dict = useSrvfDictStoreHook();
   dict.ensureTypes(["cert_type", "cert_status"]);
 
-  /**
-   * 证书标准 id → 标准。证书行上**不再有类别 / 等级**，分类展示一律经标准换算，
-   * 故列表渲染前先把标准表拉齐（一次拉全，后端 limit 上限 200）。
-   * 这里不传 `recognizedOnly`：列表要显示的是历史证书引用的标准，
-   * 其中可能有已停用 / 已失去生效规则的，只用于**显示名称**，不影响能不能建证。
-   */
+  /** 可用标准及认定规则。已有证书的展示优先取证书列表返回的标准信息。 */
   const standardMap = ref<Map<string, CertificateStandardOption>>(new Map());
   /** 建证 / 编辑下拉专用：只要「有生效认定规则」的标准,否则建了必被拒 */
   const standardOptions = ref<CertificateStandardOption[]>([]);
@@ -120,15 +115,21 @@ export function useCertificates(externalMemberId: string) {
     qualCheckFailed.value = false;
   });
 
-  /** 标准 id → 名称（标准表没拉到或该标准已被删时退化显示占位，不显示裸 id） */
-  function standardName(standardId: string | null) {
-    if (!standardId) return "—";
-    return standardMap.value.get(standardId)?.name ?? "（标准已失效）";
+  function displayStandard(row: CertificateItem) {
+    if (row.standardDisplay !== undefined) return row.standardDisplay;
+    return row.standardId ? standardMap.value.get(row.standardId) : undefined;
   }
-  /** 标准 id → 类别中文（类别只存在于标准上，证书行上已无 certTypeCode） */
-  function standardCategory(standardId: string | null) {
-    const s = standardId ? standardMap.value.get(standardId) : undefined;
-    return certificateCategoryLabel(s?.categoryCode, dict.byType.cert_type);
+
+  function standardName(row: CertificateItem) {
+    if (!row.standardId) return "—";
+    return displayStandard(row)?.name ?? "标准名称暂不可用";
+  }
+
+  function standardCategory(row: CertificateItem) {
+    return certificateCategoryLabel(
+      displayStandard(row)?.categoryCode,
+      dict.byType.cert_type
+    );
   }
 
   function certStatusLabel(code: string) {
@@ -142,13 +143,13 @@ export function useCertificates(externalMemberId: string) {
       label: "证书标准",
       prop: "standardId",
       minWidth: 180,
-      formatter: ({ standardId }) => standardName(standardId)
+      formatter: standardName
     },
     {
       label: "类别",
       prop: "categoryCode",
       minWidth: 120,
-      formatter: ({ standardId }) => standardCategory(standardId)
+      formatter: standardCategory
     },
     { label: "发证机构", prop: "issuingOrg", minWidth: 160 },
     {
@@ -261,8 +262,7 @@ export function useCertificates(externalMemberId: string) {
   }
 
   /**
-   * 拉证书标准表。列表要靠它把 `standardId` 换成名称与类别，
-   * 所以它失败时列表仍渲染（标准列退化为占位），不阻塞证书本体。
+   * 拉用于录入和资质查询的标准；失败时仍可显示证书列表。
    */
   async function loadStandards() {
     try {
@@ -274,12 +274,12 @@ export function useCertificates(externalMemberId: string) {
         standardOptions.value = data.items.filter(s => s.currentlyRecognized);
       }
     } catch {
-      // 标准表拉不到不影响看证书本体：名称退化为占位，建证下拉为空时表单会拦住
+      // 证书列表独立显示；建证下拉为空时仍按原流程提示。
     }
   }
 
   /**
-   * 列表端点是**精简字段**（后端 summary 原话）：只返 10 个字段，
+   * 列表端点只返回**精简字段**。
    * `certNumberMasked` / `certNumberFull` / `verifiedBy` / `verifiedAt` / `verifyNote` /
    * `evidenceAvailable` **一个都没有**（2026-08-02 对 live 实测确认）。
    * 详情端点才「含敏感字段」，且与列表同码 `certificate.read.record`。
@@ -523,7 +523,7 @@ export function useCertificates(externalMemberId: string) {
 
   /** 行主语：证书标准名 · 颁发机构（用于确认 / 核验弹窗文案） */
   function certSubject(row: CertificateItem) {
-    return `${standardName(row.standardId)} · ${row.issuingOrg}`;
+    return `${standardName(row)} · ${row.issuingOrg}`;
   }
 
   /** 删除（删前 confirm；后端软删，写 deletedAt 不物理删除） */

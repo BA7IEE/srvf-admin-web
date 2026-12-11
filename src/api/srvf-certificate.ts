@@ -1,4 +1,5 @@
 import { http } from "@/utils/http";
+import type { CertificateListItemDto } from "../../.generated/admin/types";
 
 /** 后端统一成功信封（失败为 HTTP 4xx，axios reject） */
 type Envelope<T> = { code: number; message: string; data: T };
@@ -19,8 +20,10 @@ type PageResult<T> = {
 export type CertificateItem = {
   id: string;
   memberId: string;
-  /** 证书标准 id（分类 / 等级的唯一权威；经 `certificate-standards/options` 换名称） */
+  /** 证书标准 id */
   standardId: string | null;
+  /** 证书列表附带的关联标准展示信息，包括停用标准。 */
+  standardDisplay?: CertificateListItemDto["standardDisplay"];
   /** 录入 / 审核时锁定的认定规则 id */
   recognitionPolicyId: string | null;
   /** 认可机构 id（FREE_TEXT 规则下为 null，机构名见 `issuingOrg`） */
