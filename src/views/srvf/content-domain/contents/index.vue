@@ -128,9 +128,17 @@ onMounted(() => {
       >
         发布
       </el-button>
+      <el-button
+        v-if="canRead && row.statusCode === 'archived'"
+        link
+        :size="size"
+        @click="openMedia(row)"
+      >
+        查看封面和附件
+      </el-button>
       <el-dropdown
         v-if="
-          canUpdate ||
+          (canUpdate && row.statusCode !== 'archived') ||
           canDelete ||
           (canPublish && row.statusCode === 'published')
         "
@@ -142,7 +150,10 @@ onMounted(() => {
         </el-button>
         <template #dropdown>
           <el-dropdown-menu>
-            <el-dropdown-item v-if="canUpdate" @click="openMedia(row)">
+            <el-dropdown-item
+              v-if="canUpdate && row.statusCode !== 'archived'"
+              @click="openMedia(row)"
+            >
               封面和附件
             </el-dropdown-item>
             <el-dropdown-item
@@ -162,7 +173,8 @@ onMounted(() => {
             <el-dropdown-item
               v-if="canDelete"
               :divided="
-                canUpdate || (canPublish && row.statusCode === 'published')
+                (canUpdate && row.statusCode !== 'archived') ||
+                (canPublish && row.statusCode === 'published')
               "
               class="list-destructive"
               @click="handleDelete(row)"
