@@ -1,3 +1,4 @@
+import { isAxiosError } from "axios";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { h, ref } from "vue";
 import dayjs from "dayjs";
@@ -92,6 +93,7 @@ export function useContents() {
   }
 
   const orgOptions = ref<Option[]>([]);
+  const orgOptionsDenied = ref(false);
   let orgResolved = false;
 
   const statusOptions = [
@@ -198,9 +200,15 @@ export function useContents() {
           label: o.name,
           value: o.id
         }));
+      } else if (code === 30100) {
+        orgOptionsDenied.value = true;
       }
-    } catch {
-      // 无 org 读权限 / 不可达 → 保持空
+    } catch (error) {
+      const response = isAxiosError<{ code?: number }>(error)
+        ? error.response
+        : undefined;
+      orgOptionsDenied.value =
+        response?.status === 403 || response?.data?.code === 30100;
     }
   }
 
@@ -333,6 +341,7 @@ export function useContents() {
         typeOptionsComplete: typeCatalog.complete,
         originalType: initial.contentTypeCode,
         orgOptions: orgOptions.value,
+        orgOptionsDenied: orgOptionsDenied.value,
         contentId: persistedId,
         ensureUploadContentId: ensureDraft,
         resolveImages: async () => images

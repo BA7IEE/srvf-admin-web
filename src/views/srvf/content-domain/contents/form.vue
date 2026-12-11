@@ -23,6 +23,7 @@ const props = withDefaults(
     typeOptionsComplete?: boolean;
     originalType?: string;
     orgOptions?: Option[];
+    orgOptionsDenied?: boolean;
     contentId?: string;
     ensureUploadContentId?: () => Promise<string>;
     resolveImages?: (body: string) => Promise<Record<string, string>>;
@@ -42,6 +43,7 @@ const props = withDefaults(
     typeOptionsComplete: false,
     originalType: "",
     orgOptions: () => [],
+    orgOptionsDenied: false,
     contentId: ""
   }
 );
@@ -129,6 +131,7 @@ defineExpose({ getRef, flushBody });
     <el-form-item v-if="isDept" label="可见部门">
       <el-select
         v-model="model.visibleOrganizationIds"
+        :disabled="orgOptionsDenied"
         multiple
         filterable
         placeholder="指定可见部门"
@@ -141,6 +144,13 @@ defineExpose({ getRef, flushBody });
           :value="o.value"
         />
       </el-select>
+      <p
+        v-if="orgOptionsDenied"
+        class="mt-1 text-xs text-(--el-color-danger)"
+        role="alert"
+      >
+        当前账号缺少组织目录读取权限，请联系管理员。
+      </p>
     </el-form-item>
     <el-form-item label="摘要">
       <el-input
