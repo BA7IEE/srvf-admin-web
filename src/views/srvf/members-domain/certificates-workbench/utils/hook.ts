@@ -21,6 +21,7 @@ import {
   type CertificateWorkbenchQuery,
   type CertificateWorkbenchStats
 } from "@/api/srvf-certificate";
+import { useCertificateWorkbenchStatistics } from "./statistics";
 
 /** 来源 code → 人话（后端两值闭集 ADMIN / RECRUITMENT） */
 const SOURCE_LABEL: Record<string, string> = {
@@ -156,26 +157,11 @@ export function useCertificateWorkbench() {
   });
 
   /* ------------------------------- 六卡统计 ------------------------------- */
-  /**
-   * `null` = 这块数据拿不到（无权 / 后端不可达），此时**整块卡片不渲染**。
-   * 不能退化成显示 6 个 0——「块级权限缺失 ≠ 0」，渲染 0 会被读成「全队一张证都没有」。
-   */
-  const stats = ref<CertificateWorkbenchStats | null>(null);
-  const statsLoading = ref(false);
+  const { stats, statsLoading, statsFailed, requestStats, retryStats } =
+    useCertificateWorkbenchStatistics(getCertificateWorkbenchStats);
 
-  async function fetchStats() {
-    if (!canRead) return;
-    statsLoading.value = true;
-    try {
-      const { code, data } =
-        await getCertificateWorkbenchStats(buildFilterParams());
-      stats.value = code === 0 ? data : null;
-    } catch {
-      // 静默：列表已有自己的报错，这里再弹一次是噪音；卡片整块隐藏即可
-      stats.value = null;
-    } finally {
-      statsLoading.value = false;
-    }
+  function fetchStats() {
+    if (canRead) void requestStats(buildFilterParams());
   }
 
   /** 筛选变化：列表回第一页 + 统计同步重算（两者共用同一套筛选参数） */
@@ -396,6 +382,8 @@ export function useCertificateWorkbench() {
     // 统计
     stats,
     statsLoading,
+    statsFailed,
+    retryStats,
     filterByStatus,
     // 展示
     certStatusLabels,
