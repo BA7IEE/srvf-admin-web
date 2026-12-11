@@ -24,6 +24,32 @@ export const ASSIGNMENT_STATUS_TAG: Record<
   REVOKED: "danger"
 };
 
+/** 由现有起止时间计算任命在页面上的显示状态。 */
+export const ASSIGNMENT_DISPLAY_LABEL: typeof ASSIGNMENT_STATUS_LABEL = {
+  ...ASSIGNMENT_STATUS_LABEL,
+  SCHEDULED: "未生效",
+  EXPIRED: "任期已过"
+};
+
+export const ASSIGNMENT_DISPLAY_TAG: typeof ASSIGNMENT_STATUS_TAG = {
+  ...ASSIGNMENT_STATUS_TAG,
+  SCHEDULED: "info",
+  EXPIRED: "info"
+};
+
+export function assignmentDisplayStatus(
+  {
+    status,
+    startedAt,
+    endedAt
+  }: Pick<PositionAssignmentItem, "status" | "startedAt" | "endedAt">,
+  now = Date.now()
+) {
+  if (status !== "ACTIVE") return status;
+  if (Date.parse(startedAt) > now) return "SCHEDULED";
+  return endedAt && Date.parse(endedAt) < now ? "EXPIRED" : status;
+}
+
 /** expand=member 时出现的队员摘要（后端 `PositionAssignmentExpandedMemberDto`）。 */
 export type AssignmentExpandedMember = {
   id: string;
@@ -76,7 +102,7 @@ export type PositionAssignmentItem = {
 };
 
 /**
- * 组织轴：该组织的在任职务（**恒 status=ACTIVE**,后端固定语义,无 status 参数）
+ * 组织轴：该组织当前任期内的在任职务。
  * `GET /api/admin/v1/organizations/{orgId}/position-assignments`（rbac: `position-assignment.read.record`）。
  */
 export const getOrgPositionAssignments = (orgId: string) =>
@@ -124,7 +150,7 @@ export const getMemberPositionAssignments = (memberId: string) =>
 
 /**
  * 全局分页任职总表查询入参。
- * status 缺省 = 全部未软删含 REVOKED 历史（总表口径,与组织轴「仅 ACTIVE」刻意不同）；
+ * status 缺省包含未软删的历史和未来任职。effectiveOnly 为 true 时只读当前任期内的有效任职。
  * expand 白名单 member,position,organization。
  */
 export type PositionAssignmentListQuery = {
@@ -135,6 +161,7 @@ export type PositionAssignmentListQuery = {
   memberId?: string;
   positionId?: string;
   status?: string;
+  effectiveOnly?: boolean;
   q?: string;
   expand?: string;
 };

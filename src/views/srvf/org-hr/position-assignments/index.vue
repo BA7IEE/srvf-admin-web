@@ -6,8 +6,9 @@ import AssignmentsDrawer from "@/views/srvf/base-data/organizations/assignments-
 import { usePositionAssignmentList } from "./utils/hook";
 import { SrvfListPage, SrvfStatusTag } from "@/srvf-kit";
 import {
-  ASSIGNMENT_STATUS_LABEL,
-  ASSIGNMENT_STATUS_TAG
+  ASSIGNMENT_DISPLAY_LABEL,
+  ASSIGNMENT_DISPLAY_TAG,
+  assignmentDisplayStatus
 } from "@/api/srvf-position-assignment";
 
 defineOptions({
@@ -176,9 +177,9 @@ onMounted(() => {
     </template>
     <template #status="{ row }">
       <SrvfStatusTag
-        :value="row.status"
-        :label-dict="ASSIGNMENT_STATUS_LABEL"
-        :tag-dict="ASSIGNMENT_STATUS_TAG"
+        :value="assignmentDisplayStatus(row)"
+        :label-dict="ASSIGNMENT_DISPLAY_LABEL"
+        :tag-dict="ASSIGNMENT_DISPLAY_TAG"
       />
     </template>
     <template #isConcurrent="{ row }">
