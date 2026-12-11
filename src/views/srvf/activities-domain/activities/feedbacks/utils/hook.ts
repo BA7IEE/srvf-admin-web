@@ -67,9 +67,8 @@ export function useActivityFeedbacks(externalActivityId: string) {
   const columns: TableColumnList = [
     {
       label: "队员",
-      prop: "displayName",
-      minWidth: 160,
-      formatter: ({ displayName, memberNo }) => `${displayName}（${memberNo}）`
+      prop: "label",
+      minWidth: 160
     },
     { label: "星级", prop: "rating", minWidth: 140, slot: "rating" },
     {

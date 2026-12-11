@@ -69,9 +69,8 @@ export function useActivityReconciliation(externalActivityId: string) {
   const columns: TableColumnList = [
     {
       label: "队员",
-      prop: "displayName",
-      minWidth: 170,
-      formatter: ({ displayName, memberNo }) => `${displayName}（${memberNo}）`
+      prop: "label",
+      minWidth: 170
     },
     { label: "核对结果", prop: "outcome", minWidth: 110, slot: "outcome" },
     {

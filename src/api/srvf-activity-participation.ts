@@ -1,3 +1,7 @@
+import type {
+  ActivityReconciliationDto,
+  AdminActivityFeedbackListItemDto
+} from "../../.generated/admin/types";
 import { http } from "@/utils/http";
 
 type Envelope<T> = { code: number; message: string; data: T };
@@ -33,15 +37,7 @@ export type ActivityFeedbackSummary = {
 };
 
 /** 活动评价列表项（后端 `AdminActivityFeedbackListItemDto`；实名，无匿名口径）。 */
-export type ActivityFeedbackItem = {
-  memberNo: string;
-  displayName: string;
-  /** 1~5 星 */
-  rating: number;
-  comment: string | null;
-  createdAt: string;
-  updatedAt: string;
-};
+export type ActivityFeedbackItem = AdminActivityFeedbackListItemDto;
 
 /**
  * 活动评价汇总 `GET /api/admin/v1/activities/{activityId}/feedback-summary`
@@ -114,24 +110,10 @@ export type ActivityParticipationSummary = {
   feedback: { count: number; avgRating: number | null };
 };
 
-/** 核对结果：报名侧只有到场 / 缺席两种，临时参加单列一类。 */
-export type ReconciliationOutcome = "attended" | "no-show" | "temporary";
-
-/** 核对名单里的一行（报名侧与临时侧字段一致，仅 registrationId 有无之差）。 */
-export type ActivityReconciliationParticipant = {
-  /** 仅 pass 报名侧有；临时参加没有报名记录故无此字段 */
-  registrationId?: string;
-  memberId: string;
-  memberNo: string;
-  displayName: string;
-  outcome: ReconciliationOutcome;
-  /** 该活动全部未软删考勤记录数（**不论单据状态**） */
-  recordCount: number;
-  /** 其中已终审（approved 单据）的记录数 */
-  approvedRecordCount: number;
-  /** approved 单据内 serviceHours 小计（字符串） */
-  totalServiceHours: string;
-};
+/** 核对名单包含正常报名与临时参加两种记录。 */
+export type ActivityReconciliationParticipant =
+  | ActivityReconciliationDto["registeredParticipants"][number]
+  | ActivityReconciliationDto["temporaryParticipants"][number];
 
 /**
  * 活动报名 × 实到核对（后端 `ActivityReconciliationDto`）。
@@ -139,20 +121,7 @@ export type ActivityReconciliationParticipant = {
  * ⚠️ **仅 completed 活动可调用**，其他状态后端直接拒——所以入口本身要按状态显隐，
  * 不是「调了再看错误」。
  */
-export type ActivityReconciliation = {
-  activityId: string;
-  activityStatusCode: string;
-  /** pass 报名人数 */
-  passRegistrationCount: number;
-  /** pass 报名且有任意状态考勤记录的人数 */
-  attendedCount: number;
-  /** pass 报名且零未软删考勤记录的人数 */
-  noShowCount: number;
-  /** pass 报名逐人核对结果 */
-  registeredParticipants: ActivityReconciliationParticipant[];
-  /** 无任何未软删报名、却有考勤记录的「临时参加」名单 */
-  temporaryParticipants: ActivityReconciliationParticipant[];
-};
+export type ActivityReconciliation = ActivityReconciliationDto;
 
 /**
  * 活动参与合计 `GET /api/admin/v1/activities/{activityId}/participation-summary`。
