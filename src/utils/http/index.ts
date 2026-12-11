@@ -96,7 +96,7 @@ class PureHttp {
     const locks = globalThis.navigator?.locks;
     if (!generation || !locks) {
       const warning = "此浏览器无法安全续签，请重新登录后继续";
-      message(warning, { type: "warning" });
+      message(warning, { type: "warning", grouping: true });
       throw new Error(warning);
     }
     let flight = PureHttp.refreshFlight;
