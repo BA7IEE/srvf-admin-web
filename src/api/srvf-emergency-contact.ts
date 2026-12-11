@@ -80,7 +80,11 @@ export type CreateEmergencyContactBody = {
  * 后端「不发某字段 = 保留原值」，故编辑时对无该权限者须**剔除**这四个字段
  * （调用方已处理，见 emergency-contacts hook 的 `buildUpdateBody`）。
  */
-export type UpdateEmergencyContactBody = Partial<CreateEmergencyContactBody>;
+export type UpdateEmergencyContactBody = Partial<
+  Omit<CreateEmergencyContactBody, "phoneBackup">
+> & {
+  phoneBackup?: string | null;
+};
 
 /** 写操作返回单条（200 body 契约按既有约定回 `EmergencyContactItem`，前端不消费返回值）。 */
 export type EmergencyContactMutationResult = Envelope<EmergencyContactItem>;

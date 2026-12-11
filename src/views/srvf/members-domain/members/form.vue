@@ -12,7 +12,6 @@ export type MemberFormModel = {
   /** true=编辑：memberNo 后端禁改，置灰只读 */
   isEdit: boolean;
   memberNo: string;
-  displayName: string;
   realName: string;
   nickname: string;
   memberSinceDate: string;
@@ -30,7 +29,6 @@ const props = withDefaults(
     formInline: () => ({
       isEdit: false,
       memberNo: "",
-      displayName: "",
       realName: "",
       nickname: "",
       memberSinceDate: "",
@@ -71,8 +69,7 @@ const rules: FormRules = {
       message: "请选择或填写加入来源",
       trigger: ["change", "blur"]
     }
-  ],
-  displayName: [{ required: true, message: "请输入队内称呼", trigger: "blur" }]
+  ]
 };
 
 function getRef() {
@@ -106,23 +103,11 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
       <re-col>
-        <el-form-item
-          v-if="newFormInline.isEdit"
-          label="称呼"
-          prop="displayName"
-        >
-          <el-input
-            v-model="newFormInline.displayName"
-            clearable
-            maxlength="100"
-            placeholder="填写队内常用称呼"
-          />
-        </el-form-item>
-        <el-form-item v-else label="姓名" prop="realName">
+        <el-form-item label="姓名" prop="realName">
           <el-input v-model="newFormInline.realName" maxlength="64" />
         </el-form-item>
       </re-col>
-      <re-col v-if="!newFormInline.isEdit">
+      <re-col>
         <el-form-item label="队内称呼" prop="nickname">
           <el-input
             v-model="newFormInline.nickname"
@@ -131,6 +116,8 @@ defineExpose({ getRef });
             placeholder="可选"
           />
         </el-form-item>
+      </re-col>
+      <re-col v-if="!newFormInline.isEdit">
         <el-form-item label="发号日期" prop="memberSinceDate">
           <el-date-picker
             v-model="newFormInline.memberSinceDate"

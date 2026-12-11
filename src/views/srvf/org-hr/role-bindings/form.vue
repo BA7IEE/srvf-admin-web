@@ -4,7 +4,7 @@ import type { FormRules } from "element-plus";
 import { SrvfRemoteSelect } from "@/srvf-kit";
 import type { RoleOptionItem } from "@/api/srvf-role";
 import type { UserOptionItem } from "@/api/srvf-user";
-import type { MemberOptionItem } from "@/api/srvf-position-assignment";
+import MemberSearchSelect from "@/views/srvf/components/member-search-select.vue";
 import type { OrgOptionItem } from "@/api/srvf-organization";
 import type { ActivityOptionItem } from "@/api/srvf-activity";
 import FormLabelTip from "@/views/srvf/components/form-label-tip.vue";
@@ -52,7 +52,6 @@ const props = withDefaults(
     formInline?: RoleBindingFormModel;
     roleOptions?: RoleOptionItem[];
     userOptions?: UserOptionItem[];
-    memberOptions?: MemberOptionItem[];
     positionAssignmentOptions?: Array<{ id: string; label: string }>;
     orgOptions?: OrgOptionItem[];
     activityOptions?: ActivityOptionItem[];
@@ -75,7 +74,6 @@ const props = withDefaults(
     }),
     roleOptions: () => [],
     userOptions: () => [],
-    memberOptions: () => [],
     positionAssignmentOptions: () => [],
     orgOptions: () => [],
     activityOptions: () => [],
@@ -212,20 +210,10 @@ defineExpose({ getRef });
       </el-col>
       <el-col v-if="needsPrincipalId" :span="12">
         <el-form-item label="主体" prop="principalId">
-          <el-select
+          <MemberSearchSelect
             v-if="form.principalType === 'MEMBER'"
             v-model="form.principalId"
-            filterable
-            placeholder="选择队员"
-            class="w-full"
-          >
-            <el-option
-              v-for="opt in props.memberOptions"
-              :key="opt.id"
-              :label="`${opt.label}（${opt.memberNo}）`"
-              :value="opt.id"
-            />
-          </el-select>
+          />
           <el-select
             v-else-if="form.principalType === 'USER'"
             v-model="form.principalId"

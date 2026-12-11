@@ -11,9 +11,7 @@ import { useSrvfList } from "@/srvf-kit";
 import { getRoleOptions, type RoleOptionItem } from "@/api/srvf-role";
 import { getUserOptions, type UserOptionItem } from "@/api/srvf-user";
 import {
-  getMemberOptions,
   getPositionAssignments,
-  type MemberOptionItem,
   type PositionAssignmentItem
 } from "@/api/srvf-position-assignment";
 import { getOrgOptions, type OrgOptionItem } from "@/api/srvf-organization";
@@ -267,7 +265,6 @@ export function useRoleBindings() {
   /** 表单用下拉候选（各自懒加载一次;失败则对应选择器为空,不阻塞页面其余功能） */
   const roleOptions = ref<RoleOptionItem[]>([]);
   const userOptions = ref<UserOptionItem[]>([]);
-  const memberOptions = ref<MemberOptionItem[]>([]);
   const positionAssignmentOptions = ref<PositionAssignmentOption[]>([]);
   const orgOptions = ref<OrgOptionItem[]>([]);
   const activityOptions = ref<ActivityOptionItem[]>([]);
@@ -285,11 +282,6 @@ export function useRoleBindings() {
       getUserOptions({ limit: 100 })
         .then(({ code, data }) => {
           if (code === 0) userOptions.value = data.items;
-        })
-        .catch(() => {}),
-      getMemberOptions({ limit: 100 })
-        .then(({ code, data }) => {
-          if (code === 0) memberOptions.value = data.items;
         })
         .catch(() => {}),
       getPositionAssignments({
@@ -434,7 +426,6 @@ export function useRoleBindings() {
         formInline: initial,
         roleOptions: roleOptions.value,
         userOptions: userOptions.value,
-        memberOptions: memberOptions.value,
         positionAssignmentOptions: positionAssignmentOptions.value,
         orgOptions: orgOptions.value,
         activityOptions: activityOptions.value,

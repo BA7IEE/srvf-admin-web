@@ -294,7 +294,7 @@ export function useMembers() {
     }
   }
 
-  /** 新建 / 编辑弹窗（编辑时 memberNo 置灰只读，仅提交后端白名单 displayName / gradeCode） */
+  /** 新建 / 编辑弹窗（编辑时 memberNo 置灰只读，仅提交后端白名单 realName / nickname / gradeCode） */
   async function openDialog(title: "新建" | "编辑", row?: MemberItem) {
     if (preparingDialog) return;
     preparingDialog = true;
@@ -319,9 +319,8 @@ export function useMembers() {
         formInline: {
           isEdit,
           memberNo: row?.memberNo ?? "",
-          displayName: row?.realName ?? "",
-          realName: "",
-          nickname: "",
+          realName: row?.realName ?? "",
+          nickname: row?.nickname ?? "",
           memberSinceDate: "",
           memberOriginCode: "",
           gradeCode: row?.gradeCode ?? ""
@@ -339,9 +338,12 @@ export function useMembers() {
           }
           try {
             if (isEdit && row) {
-              // 后端 PATCH 白名单：仅 displayName / gradeCode（memberNo / status 禁改）
+              const nickname = curData.nickname.trim();
               await updateMember(row.id, {
-                displayName: curData.displayName,
+                realName: curData.realName.trim(),
+                ...(nickname !== (row.nickname ?? "")
+                  ? { nickname: nickname || null }
+                  : {}),
                 ...(curData.gradeCode ? { gradeCode: curData.gradeCode } : {})
               });
               message("修改成功", { type: "success" });

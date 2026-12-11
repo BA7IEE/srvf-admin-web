@@ -1,4 +1,4 @@
-import { ref } from "vue";
+import { onScopeDispose, ref } from "vue";
 import {
   actionStateBatch,
   AUTHZ_REASON_LABEL,
@@ -47,16 +47,19 @@ function keyOf(resourceId: string, action: string) {
 export function useActionStates() {
   const loading = ref(false);
   const states = ref<Map<string, ActionStateView>>(new Map());
+  let generation = 0;
+
+  onScopeDispose(() => generation++, true);
 
   /**
    * 拉一批按钮态。超过单批上限会分批发，避免整批被后端以 400 拒掉后
    * 一个结果都拿不到。
    */
   async function load(items: ActionStateItem[]) {
+    const request = ++generation;
     states.value = new Map();
+    loading.value = items.length > 0;
     if (!items.length) return;
-
-    loading.value = true;
     try {
       const chunks: ActionStateItem[][] = [];
       for (let i = 0; i < items.length; i += BATCH_LIMIT) {
@@ -66,6 +69,8 @@ export function useActionStates() {
       const results = await Promise.allSettled(
         chunks.map(chunk => actionStateBatch(chunk))
       );
+
+      if (request !== generation) return;
 
       const next = new Map<string, ActionStateView>();
       for (const res of results) {
@@ -82,9 +87,9 @@ export function useActionStates() {
       states.value = next;
     } catch {
       // 整体失败 → 保持空表，全部走降级（维持原有 hasPerms 判断）
-      states.value = new Map();
+      if (request === generation) states.value = new Map();
     } finally {
-      loading.value = false;
+      if (request === generation) loading.value = false;
     }
   }
 

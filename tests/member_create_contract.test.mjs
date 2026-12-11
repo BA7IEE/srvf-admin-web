@@ -29,7 +29,7 @@ test("member creation submits the four required fields from the form", () => {
   );
 });
 
-test("new member fields require explicit values and edit does not send creation fields", () => {
+test("member editing follows UpdateMemberDto and keeps issuance facts read-only", () => {
   const form = source(prefix + "form.vue");
   for (const name of required) {
     assert.match(form, new RegExp('prop="' + name + '"'));
@@ -42,6 +42,19 @@ test("new member fields require explicit values and edit does not send creation 
     /await updateMember\(row\.id, \{([\s\S]*?)\n\s*\}\)/
   )?.[1];
   assert.ok(patch);
-  for (const name of required)
+  for (const name of [
+    "memberNo",
+    "memberSinceDate",
+    "memberOriginCode",
+    "status",
+    "displayName"
+  ])
     assert.doesNotMatch(patch, new RegExp("\\b" + name + "\\b"));
+  assert.match(patch, /realName:\s*curData\.realName\.trim\(\)/);
+  assert.match(patch, /nickname !== \(row\.nickname \?\? ""\)/);
+  assert.match(patch, /nickname:\s*nickname \|\| null/);
+  assert.match(
+    patch,
+    /curData\.gradeCode\s*\?\s*\{ gradeCode: curData\.gradeCode \}/
+  );
 });

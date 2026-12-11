@@ -1,11 +1,9 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import type { FormRules } from "element-plus";
+import MemberSearchSelect from "@/views/srvf/components/member-search-select.vue";
 import type { PositionOptionItem } from "@/api/srvf-position";
-import type {
-  MemberOptionItem,
-  PositionAssignmentViolation
-} from "@/api/srvf-position-assignment";
+import type { PositionAssignmentViolation } from "@/api/srvf-position-assignment";
 
 export type AssignPositionFormModel = {
   positionId: string;
@@ -21,7 +19,6 @@ const props = withDefaults(
   defineProps<{
     formInline?: AssignPositionFormModel;
     positionOptions?: PositionOptionItem[];
-    memberOptions?: MemberOptionItem[];
     /** 预检 violations（由 beforeSure 在校验不通过时写回,与 dialog 同一份 options.props,天然响应式） */
     violations?: PositionAssignmentViolation[];
   }>(),
@@ -36,7 +33,6 @@ const props = withDefaults(
       note: ""
     }),
     positionOptions: () => [],
-    memberOptions: () => [],
     violations: () => []
   }
 );
@@ -94,19 +90,7 @@ defineExpose({ getRef });
       </el-col>
       <el-col :span="12">
         <el-form-item label="队员" prop="memberId">
-          <el-select
-            v-model="form.memberId"
-            filterable
-            placeholder="选择队员"
-            class="w-full"
-          >
-            <el-option
-              v-for="opt in props.memberOptions"
-              :key="opt.id"
-              :label="`${opt.label}（${opt.memberNo}）`"
-              :value="opt.id"
-            />
-          </el-select>
+          <MemberSearchSelect v-model="form.memberId" />
         </el-form-item>
       </el-col>
       <el-col :span="12">

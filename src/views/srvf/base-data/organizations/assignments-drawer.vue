@@ -18,10 +18,8 @@ import {
   previewPositionAssignment,
   revokePositionAssignment,
   getPositionAssignmentHistory,
-  getMemberOptions,
   ASSIGNMENT_STATUS_TAG,
-  type PositionAssignmentItem,
-  type MemberOptionItem
+  type PositionAssignmentItem
 } from "@/api/srvf-position-assignment";
 import { resolveLabels } from "@/api/srvf-meta";
 import AssignPositionForm, {
@@ -59,9 +57,6 @@ const positionOptions = ref<PositionOptionItem[]>([]);
 const positionNameById = ref<Record<string, string>>({});
 let positionsResolved = false;
 const memberLabelById = ref<Record<string, string>>({});
-/** 任命弹窗的队员候选(与展示解析分开缓存,避免把全库队员都拉进 memberLabelById) */
-const memberOptions = ref<MemberOptionItem[]>([]);
-let memberOptionsResolved = false;
 
 async function ensurePositionOptions() {
   if (positionsResolved) return;
@@ -76,17 +71,6 @@ async function ensurePositionOptions() {
     }
   } catch {
     // 无职务读权限 → 职务列回落显示 id
-  }
-}
-
-async function ensureMemberOptions() {
-  if (memberOptionsResolved) return;
-  memberOptionsResolved = true;
-  try {
-    const { code, data } = await getMemberOptions({ limit: 100 });
-    if (code === 0) memberOptions.value = data.items;
-  } catch {
-    // 无队员读权限 → 任命弹窗队员下拉为空
   }
 }
 
@@ -141,7 +125,7 @@ async function onSearch() {
 
 /** 任命：预检不通过时把 violations 写回同一份 options.props（与 dialog 同引用,响应式），不关闭弹窗。 */
 async function openAssignDialog() {
-  await Promise.all([ensurePositionOptions(), ensureMemberOptions()]);
+  await ensurePositionOptions();
   const initial: AssignPositionFormModel = {
     positionId: "",
     memberId: "",
@@ -162,7 +146,6 @@ async function openAssignDialog() {
     props: {
       formInline: initial,
       positionOptions: positionOptions.value,
-      memberOptions: memberOptions.value,
       violations: []
     },
     contentRenderer: () => h(AssignPositionForm, { ref: formRef }),

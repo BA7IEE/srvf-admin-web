@@ -165,7 +165,7 @@ const {
   batchMarkThresholdCode,
   batchMarkCompleted,
   batchMarkRawText,
-  THRESHOLD_CODES,
+  MANUAL_THRESHOLD_CODES,
   THRESHOLD_LABEL: toolsThresholdLabel,
   openBatchMark,
   submitBatchMark,
@@ -222,6 +222,7 @@ const {
   detailVisible: appDetailVisible,
   detailLoading: appDetailLoading,
   detailData: appDetailData,
+  refreshAfterCertificateChange: appRefreshAfterCertificateChange,
   canMarkThreshold: appCanMarkThreshold,
   onSearch: appOnSearch,
   onFilterChange: appOnFilterChange,
@@ -243,6 +244,11 @@ const {
   handleSizeChange: appHandleSizeChange,
   handleCurrentChange: appHandleCurrentChange
 } = useRecruitmentApplications(cycleId);
+
+function handleCertificateChanged(applicationId: string) {
+  appRefreshAfterCertificateChange(applicationId);
+  loadStats();
+}
 
 onMounted(() => {
   fetchCycle();
@@ -636,6 +642,7 @@ onMounted(() => {
           :can-mark="appCanMarkThreshold"
           show-certificate-claims
           @mark="appHandleMarkThreshold"
+          @certificate-changed="handleCertificateChanged"
         />
       </div>
     </el-drawer>
@@ -899,10 +906,13 @@ onMounted(() => {
       destroy-on-close
     >
       <el-form label-width="96px">
+        <p class="mb-3 text-sm">
+          急救资质和 BSAFE 由报名详情的证书材料审核更新。
+        </p>
         <el-form-item label="门槛">
           <el-select v-model="batchMarkThresholdCode" class="w-full">
             <el-option
-              v-for="code in THRESHOLD_CODES"
+              v-for="code in MANUAL_THRESHOLD_CODES"
               :key="code"
               :label="toolsThresholdLabel[code]"
               :value="code"

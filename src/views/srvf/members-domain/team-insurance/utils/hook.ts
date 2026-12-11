@@ -7,8 +7,6 @@ import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
-import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
-import { getMembers } from "@/api/srvf-member";
 import PolicyForm, { type PolicyFormModel } from "../policy-form.vue";
 import AddMemberForm, { type AddMemberFormModel } from "../add-member-form.vue";
 import {
@@ -23,8 +21,6 @@ import {
   type TeamInsurancePolicy,
   type CoverageMember
 } from "@/api/srvf-team-insurance";
-
-type MemberOption = { label: string; value: string };
 
 export function coverageName(row: CoverageMember): string {
   const name =
@@ -60,7 +56,6 @@ export function useTeamInsurancePolicies() {
   const coverageLoading = ref(false);
   const coverageError = ref("");
   let coverageRequest = 0;
-  let addingSingle = false;
   let addingAll = false;
   const coveragePagination = reactive<PaginationProps>({
     total: 0,
@@ -68,8 +63,6 @@ export function useTeamInsurancePolicies() {
     currentPage: 1,
     background: true
   });
-  const memberOptions = ref<MemberOption[]>([]);
-  let memberOptionsResolved = false;
 
   const columns: TableColumnList = [
     {
@@ -293,54 +286,20 @@ export function useTeamInsurancePolicies() {
     coverageSearch();
   }
 
-  /** 复用现有单加选择器；不为覆盖名单额外查人。 */
-  async function ensureMemberOptions() {
-    if (memberOptionsResolved) return true;
-    const {
-      code,
-      data,
-      message: reason
-    } = await getMembers({
-      status: "ACTIVE",
-      pageSize: 100
-    });
-    if (code !== 0 || !Array.isArray(data?.items)) {
-      message(reason || "加载可选队员失败", { type: "error" });
-      return false;
-    }
-    memberOptions.value = data.items.map(m => ({
-      label: formatVisibleMember(m),
-      value: m.id
-    }));
-    memberOptionsResolved = true;
-    return true;
-  }
-
   /** 单加队员(弹队员选择) */
-  async function handleAddMember() {
+  function handleAddMember() {
     const policy = coveragePolicy.value;
     if (
       !policy ||
       !canAddMember ||
       coverageLoading.value ||
-      coverageError.value ||
-      addingSingle
+      coverageError.value
     )
       return;
     if (!canReadMember) {
       message("没有查看可选队员的权限，无法单加", { type: "error" });
       return;
     }
-    addingSingle = true;
-    try {
-      if (!(await ensureMemberOptions())) return;
-    } catch (error) {
-      message(bizErrorMessage(error, "加载可选队员失败"), { type: "error" });
-      return;
-    } finally {
-      addingSingle = false;
-    }
-    if (!coverageVisible.value || coveragePolicy.value !== policy) return;
     addDialog({
       title: "覆盖名单 · 单加队员",
       width: "600px",
@@ -349,8 +308,7 @@ export function useTeamInsurancePolicies() {
       closeOnClickModal: false,
       sureBtnLoading: true,
       props: {
-        formInline: { memberId: "" } as AddMemberFormModel,
-        memberOptions: memberOptions.value
+        formInline: { memberId: "" } as AddMemberFormModel
       },
       contentRenderer: () => h(AddMemberForm, { ref: formRef }),
       beforeSure: (done, { options, closeLoading }) => {

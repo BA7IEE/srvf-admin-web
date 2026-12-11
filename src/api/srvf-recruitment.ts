@@ -408,7 +408,7 @@ export type BatchMarkThresholdMatch = {
 export type BatchMarkThresholdBody = {
   /** 强烈建议限定轮次去歧义;缺省跨全部未软删报名匹配 */
   cycleId?: string;
-  thresholdCode: "patrol1" | "patrol2" | "training" | "redCross" | "bsafe";
+  thresholdCode: (typeof MANUAL_THRESHOLD_CODES)[number];
   completed: boolean;
   matches: BatchMarkThresholdMatch[];
 };

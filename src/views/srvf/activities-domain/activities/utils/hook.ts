@@ -27,7 +27,12 @@ import {
   type CreateActivityBody,
   type UpdateActivityBody
 } from "@/api/srvf-activity";
-import { asMarkdownContent, markdownBody } from "../simple/state";
+import {
+  asMarkdownContent,
+  markdownBody,
+  beijingInput,
+  beijingIso
+} from "../simple/state";
 import { getDictTypes, getDictItems } from "@/api/srvf-dict";
 import { getOrganizations } from "@/api/srvf-organization";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
@@ -381,8 +386,8 @@ export function useActivities() {
       activityTypeCode: m.activityTypeCode,
       allocationModeCode: m.allocationModeCode,
       organizationId: m.organizationId,
-      startAt: m.startAt,
-      endAt: m.endAt,
+      startAt: beijingIso(m.startAt),
+      endAt: beijingIso(m.endAt),
       location: m.location.trim(),
       registrationModeCode: m.registrationModeCode,
       visibilityCode: m.visibilityCode,
@@ -405,7 +410,7 @@ export function useActivities() {
         ? { genderRequirementCode: m.genderRequirementCode }
         : {}),
       ...(m.registrationDeadline
-        ? { registrationDeadline: m.registrationDeadline }
+        ? { registrationDeadline: beijingIso(m.registrationDeadline) }
         : {}),
       ...(m.registrationNotes
         ? { registrationNotes: m.registrationNotes }
@@ -429,8 +434,6 @@ export function useActivities() {
       "title",
       "activityTypeCode",
       "organizationId",
-      "startAt",
-      "endAt",
       "location",
       "registrationModeCode",
       "visibilityCode",
@@ -440,13 +443,17 @@ export function useActivities() {
     for (const key of keys) {
       if (m[key] !== original[key]) Object.assign(update, { [key]: m[key] });
     }
+    if (m.startAt !== original.startAt) update.startAt = beijingIso(m.startAt);
+    if (m.endAt !== original.endAt) update.endAt = beijingIso(m.endAt);
     if (m.registrationModeCode !== original.registrationModeCode)
       update.isPublicRegistration = m.registrationModeCode === "open_apply";
     if (m.capacity !== original.capacity) update.capacity = m.capacity ?? null;
     if (m.genderRequirementCode !== original.genderRequirementCode)
       update.genderRequirementCode = m.genderRequirementCode || null;
     if (m.registrationDeadline !== original.registrationDeadline)
-      update.registrationDeadline = m.registrationDeadline || null;
+      update.registrationDeadline = m.registrationDeadline
+        ? beijingIso(m.registrationDeadline)
+        : null;
     if (m.defaultCheckInRadiusMeters !== original.defaultCheckInRadiusMeters)
       update.defaultCheckInRadiusMeters = m.defaultCheckInRadiusMeters ?? null;
     if (m.locationMoved) {
@@ -483,12 +490,8 @@ export function useActivities() {
       activityTypeCode: detail?.activityTypeCode ?? "",
       allocationModeCode: "first_come",
       organizationId: detail?.organizationId ?? "",
-      startAt: detail?.startAt
-        ? dayjs(detail.startAt).format("YYYY-MM-DDTHH:mm:ss")
-        : "",
-      endAt: detail?.endAt
-        ? dayjs(detail.endAt).format("YYYY-MM-DDTHH:mm:ss")
-        : "",
+      startAt: detail?.startAt ? beijingInput(detail.startAt).slice(0, 19) : "",
+      endAt: detail?.endAt ? beijingInput(detail.endAt).slice(0, 19) : "",
       location: detail?.location ?? "",
       locationLongitude:
         detail?.locationLongitude == null
@@ -502,7 +505,7 @@ export function useActivities() {
       capacity: detail?.capacity ?? undefined,
       genderRequirementCode: detail?.genderRequirementCode ?? "",
       registrationDeadline: detail?.registrationDeadline
-        ? dayjs(detail.registrationDeadline).format("YYYY-MM-DDTHH:mm:ss")
+        ? beijingInput(detail.registrationDeadline).slice(0, 19)
         : "",
       registrationNotes: detail?.registrationNotes ?? "",
       registrationModeCode:

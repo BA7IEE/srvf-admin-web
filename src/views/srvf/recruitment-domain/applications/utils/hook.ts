@@ -151,6 +151,8 @@ export function useRecruitmentApplications(cycleId: string) {
   const detailVisible = ref(false);
   const detailLoading = ref(false);
   const detailData = ref<RecruitmentApplication | null>(null);
+  const detailId = ref("");
+  let detailRequest = 0;
 
   const statusOptions = computed(() => [
     { value: "", label: "全部状态" },
@@ -428,20 +430,41 @@ export function useRecruitmentApplications(cycleId: string) {
   }
 
   /** 查看详情（drawer 内全 PII + 门槛开关）；走详情端点拿全显字段（读 PII 后端记审计） */
-  async function openDetail(row: RecruitmentApplication) {
-    detailVisible.value = true;
-    detailLoading.value = true;
+  function openDetail(row: RecruitmentApplication) {
+    detailId.value = row.id;
     detailData.value = null;
+    detailVisible.value = true;
+    return loadDetail(row.id);
+  }
+
+  async function loadDetail(applicationId: string) {
+    const request = ++detailRequest;
+    const isCurrent = () =>
+      detailVisible.value &&
+      detailId.value === applicationId &&
+      request === detailRequest;
+    detailLoading.value = true;
     try {
-      const { code, data } = await getRecruitmentApplication(row.id);
-      if (code === 0) detailData.value = data;
-    } catch (error: any) {
-      message(bizErrorMessage(error, "加载报名详情失败"), {
-        type: "error"
-      });
+      const { code, data } = await getRecruitmentApplication(applicationId);
+      if (!isCurrent()) return;
+      if (code !== 0) throw new Error("加载报名详情失败");
+      detailData.value = data;
+    } catch (error) {
+      if (isCurrent()) {
+        detailData.value = null;
+        message(bizErrorMessage(error, "加载报名详情失败，请重新打开"), {
+          type: "error"
+        });
+      }
     } finally {
-      detailLoading.value = false;
+      if (request === detailRequest) detailLoading.value = false;
     }
+  }
+
+  function refreshAfterCertificateChange(applicationId: string) {
+    onSearch();
+    if (detailVisible.value && detailId.value === applicationId)
+      return loadDetail(applicationId);
   }
 
   /** 标/清门槛（操作当前 drawer 内报名；成功后重拉详情 + 刷新列表,反映自动推进） */
@@ -457,7 +480,8 @@ export function useRecruitmentApplications(cycleId: string) {
         completed
       });
       if (res.code === 0) {
-        detailData.value = res.data;
+        if (detailVisible.value && detailId.value === app.id)
+          detailData.value = res.data;
         message(completed ? "已标记完成" : "已清除", { type: "success" });
         onSearch();
       }
@@ -620,6 +644,7 @@ export function useRecruitmentApplications(cycleId: string) {
     openProfileForm,
     handlePromoteSingle,
     openDetail,
+    refreshAfterCertificateChange,
     handleMarkThreshold,
     handleEvaluate,
     handleResolve,

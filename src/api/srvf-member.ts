@@ -24,6 +24,8 @@ export type MemberItem = {
   realName?: string | null;
   nickname?: string | null;
   label?: string | null;
+  memberSinceDate?: string;
+  memberOriginCode?: string;
   /** 等级字典 code（隐含 type code = member_grade），可空 */
   gradeCode: string | null;
   /** 在队 / 离队 */
@@ -85,11 +87,12 @@ export type CreateMemberBody = {
 
 /**
  * 更新队员入参（后端 `UpdateMemberDto`）。
- * 后端 PATCH 白名单**仅** `displayName / gradeCode`；
+ * 后端 PATCH 白名单**仅** `realName / nickname / gradeCode`；
  * `memberNo / status` 禁改（memberNo 改不了 → 编辑时置灰；status 走 /status 端点）。
  */
 export type UpdateMemberBody = {
-  displayName?: string;
+  realName?: string;
+  nickname?: string | null;
   gradeCode?: string;
 };
 

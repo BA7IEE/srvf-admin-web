@@ -11,7 +11,7 @@ import {
   batchMarkThreshold,
   exportApplications,
   PROMOTE_SKIP_REASON_LABEL,
-  THRESHOLD_CODES,
+  MANUAL_THRESHOLD_CODES,
   THRESHOLD_LABEL,
   EXPORT_FILTER_LABEL,
   type RecruitmentCycleStats,
@@ -119,8 +119,8 @@ export function useRecruitmentTools(cycleId: string) {
   const batchMarkVisible = ref(false);
   const batchMarkSubmitting = ref(false);
   const batchMarkResult = ref<BatchMarkThresholdResult | null>(null);
-  const batchMarkThresholdCode = ref<(typeof THRESHOLD_CODES)[number]>(
-    THRESHOLD_CODES[0]
+  const batchMarkThresholdCode = ref<(typeof MANUAL_THRESHOLD_CODES)[number]>(
+    MANUAL_THRESHOLD_CODES[0]
   );
   const batchMarkCompleted = ref(true);
   /** 每行一条，逗号分隔"手机,姓名"或纯"临时编号"；前端解析,不引入 xlsx 依赖(§4.2 红线)。 */
@@ -131,7 +131,7 @@ export function useRecruitmentTools(cycleId: string) {
     batchMarkVisible.value = true;
     batchMarkResult.value = null;
     batchMarkRawText.value = "";
-    batchMarkThresholdCode.value = THRESHOLD_CODES[0];
+    batchMarkThresholdCode.value = MANUAL_THRESHOLD_CODES[0];
     batchMarkCompleted.value = true;
   }
 
@@ -223,7 +223,7 @@ export function useRecruitmentTools(cycleId: string) {
     batchMarkThresholdCode,
     batchMarkCompleted,
     batchMarkRawText,
-    THRESHOLD_CODES,
+    MANUAL_THRESHOLD_CODES,
     THRESHOLD_LABEL,
     openBatchMark,
     submitBatchMark,

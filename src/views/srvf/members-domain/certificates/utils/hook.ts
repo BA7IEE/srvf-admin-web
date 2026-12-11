@@ -376,7 +376,11 @@ export function useCertificates(externalMemberId: string) {
       if (next !== row.issuingOrg) body.issuingOrg = next;
     }
 
-    if (policy?.certNumberMode !== "NONE" && canReadSensitive) {
+    if (
+      policy?.certNumberMode !== "NONE" &&
+      canReadSensitive &&
+      row.certNumberFull !== undefined
+    ) {
       const next = m.certNumber || null;
       // 原值取明文（无敏感码时为 null，但此分支已被 canReadSensitive 挡掉）
       if (next !== row.certNumberFull) body.certNumber = next;
@@ -408,6 +412,26 @@ export function useCertificates(externalMemberId: string) {
     }
     await Promise.all([dict.ensureTypes(["cert_type"]), loadStandards()]);
     const isEdit = title === "编辑";
+    const original = row;
+    if (isEdit) {
+      if (!original) return;
+      const certificateMemberId = memberId.value;
+      try {
+        const { code, data } = await getMemberCertificate(
+          certificateMemberId,
+          original.id
+        );
+        if (certificateMemberId !== memberId.value) return;
+        if (code !== 0 || data.id !== original.id)
+          throw new Error("无法读取证书详情");
+        row = data;
+      } catch (error) {
+        message(bizErrorMessage(error, "无法读取证书详情，请重试"), {
+          type: "error"
+        });
+        return;
+      }
+    }
     if (!isEdit && standardOptions.value.length === 0) {
       message(
         "还没有可用于建证的证书标准：标准需先配好生效的认定规则才能建证书，请先到证书标准库配置",

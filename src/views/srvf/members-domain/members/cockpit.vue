@@ -645,7 +645,7 @@ const {
   displayRows: profileDisplayRows,
   onSearch: profileOnSearch,
   openDialog: profileOpenDialog
-} = useMemberProfile(memberId);
+} = useMemberProfile(memberId, detail);
 
 /* --------------- Tab：活动履历（队员跨活动报名,只读;沿队员轴下钻,memberId 由路由参数注入） --------------- */
 const {

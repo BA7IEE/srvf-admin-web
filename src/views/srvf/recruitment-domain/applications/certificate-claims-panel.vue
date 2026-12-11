@@ -29,9 +29,9 @@ import {
  * 两张急救证，各自独立审核，不是一个类别一个开关。
  *
  * 行按 `status` 分流，不给「点了必被拒」的按钮：
- * - `SUBMITTED` / `NEEDS_INFO` → 看图 + 审核
+ * - `SUBMITTED` → 看图 + 审核
  * - `APPROVED` → 看图 + 撤回结论
- * - `REJECTED` → 看图 + 重审（后端允许再次 review）
+ * - `REJECTED` / `NEEDS_INFO` → 看图；申请人补交后才能审核
  * - `WITHDRAWN` → 申请人自己撤回了，连图都不给看（终态，28057）
  * - `PROMOTED` → 已进证书档案，去 360 看（终态，28057）
  */
@@ -41,6 +41,7 @@ const props = defineProps<{
   promotedMemberId?: string | null;
 }>();
 
+const emit = defineEmits<{ (e: "changed", applicationId: string): void }>();
 const router = useRouter();
 const dict = useSrvfDictStoreHook();
 
@@ -51,24 +52,30 @@ const canReview = hasPerms("recruitment-application.review.certificate");
 
 const claims = ref<RecruitmentCertificateClaim[]>([]);
 const loading = ref(false);
+let claimRequest = 0;
 
 async function load() {
-  if (!props.applicationId || !canRead) {
+  const applicationId = props.applicationId;
+  const request = ++claimRequest;
+  const isCurrent = () =>
+    request === claimRequest && props.applicationId === applicationId;
+  if (!applicationId || !canRead) {
     claims.value = [];
+    loading.value = false;
     return;
   }
   loading.value = true;
   try {
-    const { code, data } = await getApplicationCertificateClaims(
-      props.applicationId
-    );
-    if (code === 0) claims.value = data.items;
+    const { code, data } = await getApplicationCertificateClaims(applicationId);
+    if (isCurrent() && code === 0) claims.value = data.items;
   } catch (error: any) {
-    message(certificateClaimBizErrorMessage(error, "加载证书材料失败"), {
-      type: "error"
-    });
+    if (isCurrent()) {
+      message(certificateClaimBizErrorMessage(error, "加载证书材料失败"), {
+        type: "error"
+      });
+    }
   } finally {
-    loading.value = false;
+    if (isCurrent()) loading.value = false;
   }
 }
 
@@ -76,7 +83,13 @@ onMounted(() => {
   dict.ensureType("cert_type");
   load();
 });
-watch(() => props.applicationId, load);
+watch(
+  () => props.applicationId,
+  () => {
+    claims.value = [];
+    load();
+  }
+);
 
 function fmt(v?: string | null) {
   return v ? dayjs(v).format("YYYY-MM-DD") : "—";
@@ -84,13 +97,16 @@ function fmt(v?: string | null) {
 
 /** 终态不给看图：后端也会以 28057 拒 */
 function canSeeImages(row: RecruitmentCertificateClaim) {
-  return canViewImages && row.imageCount > 0 && row.status !== "WITHDRAWN";
+  return (
+    canViewImages &&
+    row.imageCount > 0 &&
+    row.status !== "WITHDRAWN" &&
+    row.status !== "PROMOTED"
+  );
 }
 
 function canReviewRow(row: RecruitmentCertificateClaim) {
-  return (
-    canReview && ["SUBMITTED", "NEEDS_INFO", "REJECTED"].includes(row.status)
-  );
+  return canReview && row.status === "SUBMITTED";
 }
 
 function claimSubject(row: RecruitmentCertificateClaim) {
@@ -133,6 +149,8 @@ async function openImages(row: RecruitmentCertificateClaim) {
 const reviewRef = ref();
 
 function openReview(row: RecruitmentCertificateClaim) {
+  const applicationId = props.applicationId;
+  if (!applicationId || !canReviewRow(row)) return;
   addDrawer({
     title: `审核证书材料 · ${claimSubject(row)}`,
     size: "620px",
@@ -143,7 +161,8 @@ function openReview(row: RecruitmentCertificateClaim) {
         .save()
         .then(() => {
           done();
-          load();
+          emit("changed", applicationId);
+          if (props.applicationId === applicationId) load();
         })
         .catch(() => closeLoading());
     }
@@ -152,6 +171,8 @@ function openReview(row: RecruitmentCertificateClaim) {
 
 /** 撤回已通过的结论：必填原因 + 说清后果（会清空已锁定的标准/规则/机构） */
 function handleRevoke(row: RecruitmentCertificateClaim) {
+  const applicationId = props.applicationId;
+  if (!applicationId || !canReview || row.status !== "APPROVED") return;
   ElMessageBox.prompt(
     "撤回后这条申报会退回「待审核」，之前锁定的证书标准、认定规则、发证机构与审核结论都会被清空，需要重新审一次。请填写撤回原因（会写进审计）。",
     `撤回审核结论 · ${claimSubject(row)}`,
@@ -175,7 +196,8 @@ function handleRevoke(row: RecruitmentCertificateClaim) {
           note: value
         });
         message("已撤回审核结论", { type: "success" });
-        load();
+        emit("changed", applicationId);
+        if (props.applicationId === applicationId) load();
       } catch (error: any) {
         message(certificateClaimBizErrorMessage(error, "撤回失败"), {
           type: "error"
@@ -245,7 +267,11 @@ function goMemberCertificates() {
               申请人已撤回，材料不再可看
             </span>
             <span
-              v-else-if="row.imageCount > 0 && !canViewImages"
+              v-else-if="
+                row.imageCount > 0 &&
+                !canViewImages &&
+                row.status !== 'PROMOTED'
+              "
               class="claims__hint"
             >
               需敏感权限查看证据
@@ -257,8 +283,16 @@ function goMemberCertificates() {
               type="primary"
               @click="openReview(row)"
             >
-              {{ row.status === "REJECTED" ? "重新审核" : "审核" }}
+              审核
             </el-button>
+            <span
+              v-else-if="
+                canReview && ['REJECTED', 'NEEDS_INFO'].includes(row.status)
+              "
+              class="claims__hint"
+            >
+              申请人补交后可审核
+            </span>
             <el-button
               v-if="canReview && row.status === 'APPROVED'"
               link

@@ -132,8 +132,8 @@ export function useCertificateStandards() {
   const selectedStandard = ref<CertificateStandard | null>(null);
   /** 全部 FAMILY 标准（父级下拉候选，不随左侧筛选变化） */
   const familyList = ref<CertificateStandard[]>([]);
-  /** 有 ACTIVE 认定规则的标准 id 集合（来自 options 的 currentlyRecognized） */
-  const recognizedIds = ref<Set<string>>(new Set());
+  const recognizedById = ref(new Map<string, boolean>());
+  let recognizedRequest = 0;
 
   /** 左侧筛选（全部走服务端，不做前端过滤——标准数可能上百） */
   const filters = ref<{
@@ -163,7 +163,7 @@ export function useCertificateStandards() {
     if (
       row.status === "ACTIVE" &&
       row.kind === "CREDENTIAL" &&
-      !recognizedIds.value.has(row.id)
+      recognizedById.value.get(row.id) === false
     ) {
       return "PENDING_RECOGNITION";
     }
@@ -183,23 +183,22 @@ export function useCertificateStandards() {
   }
 
   /**
-   * 拉「哪些标准当前可被认定」。这是 `已收录待认定` 派生态的唯一数据来源
-   * （标准列表端点本身不返规则信息）。无权 / 失败 → 静默留空集，
-   * 页面退化成只显示后端 status，不报错也不假装「都已认定」。
+   * 只使用 options 明确返回的认定值；读取失败或缺项时保留标准本身的状态。
    */
   async function fetchRecognized() {
+    const request = ++recognizedRequest;
+    recognizedById.value = new Map();
     try {
       const { code, data } = await getCertificateStandardOptions({
         limit: OPTIONS_FETCH_LIMIT
       });
-      if (code === 0) {
-        recognizedIds.value = new Set(
-          data.items.filter(i => i.currentlyRecognized).map(i => i.id)
+      if (request === recognizedRequest && code === 0) {
+        recognizedById.value = new Map(
+          data.items.map(i => [i.id, i.currentlyRecognized])
         );
       }
     } catch {
-      // 无 options 读权限或后端不可达：派生态退化，不影响主列表
-      recognizedIds.value = new Set();
+      // options 不可用时沿用标准状态。
     }
   }
 
@@ -249,8 +248,7 @@ export function useCertificateStandards() {
           selectedStandard.value = fresh;
         } else {
           // 已选标准被筛掉或被删 → 清空右侧
-          selectedStandard.value = null;
-          policyList.value = [];
+          clearPolicySelection();
         }
       }
     } catch (error: any) {
@@ -281,6 +279,7 @@ export function useCertificateStandards() {
   function selectStandard(row: CertificateStandard) {
     if (selectedStandard.value?.id === row.id) return;
     selectedStandard.value = row;
+    policyList.value = [];
     fetchPolicies();
   }
 
@@ -463,8 +462,7 @@ export function useCertificateStandards() {
           await deleteCertificateStandard(row.id);
           message("删除成功", { type: "success" });
           if (selectedStandard.value?.id === row.id) {
-            selectedStandard.value = null;
-            policyList.value = [];
+            clearPolicySelection();
           }
           refreshAll();
         } catch (error: any) {
@@ -479,6 +477,14 @@ export function useCertificateStandards() {
   /* ------------------------------ 右：认定规则 ----------------------------- */
   const policyList = ref<RecognitionPolicy[]>([]);
   const policyLoading = ref(false);
+  let policyRequest = 0;
+
+  function clearPolicySelection() {
+    selectedStandard.value = null;
+    policyList.value = [];
+    policyLoading.value = false;
+    policyRequest++;
+  }
 
   // 主从布局下右侧可用宽度有限（左侧导航固定占位），列宽按「够读就行」压到最小，
   // 避免整表被撑出横向滚动、再被 fixed 操作列长期盖住内容。
@@ -523,27 +529,36 @@ export function useCertificateStandards() {
   ];
 
   async function fetchPolicies() {
-    if (!selectedStandard.value || !canReadPolicy) {
+    const request = ++policyRequest;
+    const standardId = selectedStandard.value?.id;
+    const isCurrent = () =>
+      request === policyRequest && selectedStandard.value?.id === standardId;
+    if (!standardId || !canReadPolicy) {
       policyList.value = [];
+      policyLoading.value = false;
       return;
     }
     policyLoading.value = true;
     try {
-      const { code, data } = await getRecognitionPolicies(
-        selectedStandard.value.id
-      );
-      if (code === 0) policyList.value = data.items;
+      const { code, data } = await getRecognitionPolicies(standardId);
+      if (isCurrent() && code === 0) policyList.value = data.items;
     } catch (error: any) {
-      message(certificateStandardBizErrorMessage(error, "加载认定规则失败"), {
-        type: "error"
-      });
+      if (isCurrent()) {
+        message(certificateStandardBizErrorMessage(error, "加载认定规则失败"), {
+          type: "error"
+        });
+      }
     } finally {
-      policyLoading.value = false;
+      if (isCurrent()) policyLoading.value = false;
     }
   }
 
   function openPolicyDialog(title: "新建" | "编辑", row?: RecognitionPolicy) {
-    if (!selectedStandard.value) return;
+    if (
+      !selectedStandard.value ||
+      (row && row.standardId !== selectedStandard.value.id)
+    )
+      return;
     const isEdit = title === "编辑";
     const standardId = selectedStandard.value.id;
     addDialog({
@@ -619,6 +634,7 @@ export function useCertificateStandards() {
    * 确认弹窗逐条写清「将会发生什么 / 什么会保留」，不是一句「确定吗」。
    */
   function handleActivatePolicy(row: RecognitionPolicy) {
+    if (row.standardId !== selectedStandard.value?.id) return;
     const current = policyList.value.find(p => p.status === "ACTIVE");
     const lines = [
       `· 版本 v${row.version} 将成为这个标准唯一生效的认定规则。`,
@@ -657,6 +673,7 @@ export function useCertificateStandards() {
   }
 
   function handleDeletePolicy(row: RecognitionPolicy) {
+    if (row.standardId !== selectedStandard.value?.id) return;
     ElMessageBox.confirm(
       `确定要删除草稿版本 v${row.version} 吗？只有草稿能删，删除后不影响任何已生效或已退役的版本。`,
       "删除认定规则",

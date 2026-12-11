@@ -31,9 +31,7 @@ export type MemberProfileItem = {
   id: string;
   /** 关联队员外键（members.id；1:1） */
   memberId: string;
-  /* ---- 必填身份（CreateMemberProfileDto 必填 10 项的对应回显） ---- */
-  /** 真实姓名（高敏感） */
-  realName: string;
+  /* ---- 档案基础信息 ---- */
   /** 性别字典 code（字典 gender） */
   genderCode: string;
   /**
@@ -54,10 +52,6 @@ export type MemberProfileItem = {
    * 编辑回写前须剔除，见 `UpdateMemberProfileBody`。
    */
   email: string | null;
-  /** 加入日期（ISO 8601） */
-  joinedDate: string;
-  /** 加入来源字典 code（字典 join_source） */
-  joinSourceCode: string;
   /** 是否授权个人信息使用 */
   privacyConsentSigned: boolean;
   /* ---- 可选个人 ---- */
@@ -142,14 +136,12 @@ export const getMemberProfile = (memberId: string) =>
 
 /**
  * 新建队员档案入参（后端 `CreateMemberProfileDto`；字段以 `/api/docs-json` 为准）。
- * **本轮（3b）= Create DTO 全字段减 medicalNotes**（共 37：必填 10 + 可选 27）。
+ * **本轮（3b）= Create DTO 全字段减 medicalNotes**（必填 7 + 可选 27）。
  * medicalNotes（高敏感医疗嵌套数组）本轮不提交，故此处不含——PATCH 不发 = 后端保留原值。
  * 字典 code 字段非法 / 校验失败由后端裁决并回 message，前端不复刻校验。
  */
 export type CreateMemberProfileBody = {
-  /* 必填 10 */
-  /** 真实姓名（必填；≤ 64） */
-  realName: string;
+  /* 必填 7 */
   /** 性别字典 code（必填；字典 gender） */
   genderCode: string;
   /** 出生日期（必填；ISO 8601） */
@@ -162,10 +154,6 @@ export type CreateMemberProfileBody = {
   mobile: string;
   /** 邮箱（必填；≤ 256） */
   email: string;
-  /** 加入日期（必填；ISO 8601） */
-  joinedDate: string;
-  /** 加入来源字典 code（必填；字典 join_source） */
-  joinSourceCode: string;
   /** 是否授权个人信息使用（必填） */
   privacyConsentSigned: boolean;
   /* 可选 27（medicalNotes 除外） */

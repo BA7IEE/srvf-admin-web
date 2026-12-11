@@ -45,6 +45,7 @@ const props = withDefaults(
 );
 const emit = defineEmits<{
   (e: "mark", code: ThresholdCode, completed: boolean): void;
+  (e: "certificate-changed", applicationId: string): void;
 }>();
 
 /** 仅 verified/pending_evaluation 可标门槛（后端口径） */
@@ -155,6 +156,7 @@ function onToggle(code: string, val: boolean) {
       v-if="showCertificateClaims"
       :application-id="app.id"
       :promoted-member-id="app.promotedMemberId"
+      @changed="emit('certificate-changed', $event)"
     />
   </div>
   <el-empty v-else description="暂无详情" />
