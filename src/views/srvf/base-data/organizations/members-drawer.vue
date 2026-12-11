@@ -20,7 +20,6 @@ import {
   type MembershipItem,
   type MembershipListQuery
 } from "@/api/srvf-membership";
-import { getOrgScopedMemberOptions } from "@/api/srvf-organization";
 import { SrvfStatusTag } from "@/srvf-kit";
 import { formatMembershipMember } from "@/views/srvf/org-hr/memberships/utils/member-label";
 
@@ -33,7 +32,7 @@ defineOptions({
  * ⚠️ handoff 踩坑 #9：该端点 status 缺省三态混返（含 ENDED/SUSPENDED 全历史），
  * 默认视图必须显式传 status=ACTIVE；「含历史」开关关掉 ACTIVE 过滤。
  * 「添加成员」是组织轴入口，复用队员360「组织归属」tab 同一条
- * `createMemberMembership`，只是选人来源换成本组织的 members/options 投影。
+ * `createMemberMembership`，新增时从操作员可见的在队队员中选人。
  */
 const props = defineProps<{
   orgId: string;
@@ -44,10 +43,6 @@ const router = useRouter();
 const canAdd = hasPerms("membership.set.record");
 const memberReadCode = "member.read.record";
 const addFormRef = ref();
-const memberOptionsCache = ref<{ label: string; value: string }[]>([]);
-/** 抽屉是父页单实例、orgId 随行切换复用——缓存必须按 orgId 失效，不能只判空 */
-let memberOptionsCacheOrgId: string | null = null;
-
 const dataList = ref<MembershipItem[]>([]);
 const readableMemberIds = ref(new Set<string>());
 const readState = ref<"loading" | "ready" | "failed" | "forbidden">("loading");
@@ -208,27 +203,17 @@ function goMember(row: MembershipItem) {
   router.push(`/srvf/members-domain/members/${row.memberId}`);
 }
 
-/** 添加成员（组织轴入口）：懒加载本组织队员下拉，按 orgId 缓存复用，弹窗提交后刷新列表 */
-async function openAddMemberDialog() {
-  if (!props.orgId) return;
-  if (memberOptionsCacheOrgId !== props.orgId) {
-    memberOptionsCacheOrgId = props.orgId;
-    try {
-      const { code, data } = await getOrgScopedMemberOptions(props.orgId, {
-        limit: 100
-      });
-      if (code === 0) {
-        memberOptionsCache.value = data.items.map(m => ({
-          label: `${m.label}（${m.memberNo}）`,
-          value: m.id
-        }));
-      }
-    } catch {
-      // 拉取失败时下拉为空，不阻塞弹窗打开
-    }
+function openAddMemberDialog() {
+  const { orgId, orgName } = props;
+  if (!orgId) return;
+  if (!hasPerms(memberReadCode)) {
+    message("需要队员读取权限才能添加成员，请联系管理员。", {
+      type: "warning"
+    });
+    return;
   }
   addDialog({
-    title: `添加成员 — ${props.orgName}`,
+    title: `添加成员 — ${orgName}`,
     width: "600px",
     draggable: true,
     fullscreen: deviceDetection(),
@@ -239,8 +224,7 @@ async function openAddMemberDialog() {
         memberId: "",
         membershipType: "PRIMARY",
         reason: ""
-      } as AddMemberFormModel,
-      memberOptions: memberOptionsCache.value
+      } as AddMemberFormModel
     },
     contentRenderer: () => h(AddMemberForm, { ref: addFormRef }),
     beforeSure: (done, { options, closeLoading }) => {
@@ -252,17 +236,20 @@ async function openAddMemberDialog() {
         }
         try {
           await createMemberMembership(cur.memberId, {
-            organizationId: props.orgId,
+            organizationId: orgId,
             membershipType: cur.membershipType,
             ...(cur.reason ? { reason: cur.reason } : {})
           });
           message("添加成功", { type: "success" });
           done();
-          onSearch(true);
-        } catch (error: any) {
-          message(membershipBizErrorMessage(error, "添加失败"), {
-            type: "error"
-          });
+          if (props.orgId === orgId) onSearch(true);
+        } catch (error: unknown) {
+          message(
+            membershipBizErrorMessage(error, "添加失败", cur.membershipType),
+            {
+              type: "error"
+            }
+          );
           closeLoading();
         }
       });

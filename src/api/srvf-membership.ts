@@ -235,13 +235,18 @@ export const transferMembership = (body: TransferMembershipBody) =>
 /** 归属相关业务码专用文案；其余码回落后端 message，再回落调用方兜底文案。 */
 export function membershipBizErrorMessage(
   error: unknown,
-  fallback: string
+  fallback: string,
+  addingMembershipType?: string
 ): string {
   const data = (
     error as { response?: { data?: { code?: unknown; message?: string } } }
   )?.response?.data;
   const code = Number(data?.code);
-  if (code === 17004)
+  if (code === 17004) {
+    if (addingMembershipType === "PRIMARY")
+      return "该队员已有在册主属。需要更换组织时，请到队员档案的「组织归属」办理迁移。";
+    if (addingMembershipType) return "该队员在本组织已有该类型的在册归属。";
     return "目标组织已存在同类型的在册归属，无法迁移（17004）";
+  }
   return data?.message ?? fallback;
 }
