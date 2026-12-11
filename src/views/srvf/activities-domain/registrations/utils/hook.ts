@@ -7,15 +7,8 @@ import { deviceDetection, downloadByData } from "@pureadmin/utils";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
-import RegistrationForm, {
-  type RegistrationFormModel,
-  type MemberOption
-} from "../form.vue";
-import {
-  formatVisibleMember,
-  registrationMemberName
-} from "@/srvf-kit/utils/member-label";
-import { getMembers } from "@/api/srvf-member";
+import RegistrationForm, { type RegistrationFormModel } from "../form.vue";
+import { registrationMemberName } from "@/srvf-kit/utils/member-label";
 import {
   getActivityRegistrations,
   approveRegistration,
@@ -80,9 +73,6 @@ export function useRegistrations(externalActivityId: string) {
   const loading = ref(false);
   /** 报名隶属活动 id：由作战室经路由参数注入并固定。保留 ref 形态，审批/代取消/代报名 handler 仍走 activityId.value 不改。 */
   const activityId = ref<string>(externalActivityId);
-  /** 代报名队员下拉（懒加载;空数组 = 表单退化为文本输入 id） */
-  const memberOptions = ref<MemberOption[]>([]);
-  let memberOptionsResolved = false;
   const formRef = ref();
   const pagination = reactive<PaginationProps>({
     total: 0,
@@ -529,36 +519,19 @@ export function useRegistrations(externalActivityId: string) {
       .catch(() => {});
   }
 
-  /**
-   * 懒加载代报名队员下拉（数据源 getMembers,仅 ACTIVE；参照活动页 organizationId 下拉做法）。
-   * 无 member.read.record / 后端不可达 → 静默保持空 → 表单退化为文本输入 id。
-   */
-  async function ensureMemberOptions() {
-    if (memberOptionsResolved) return;
-    memberOptionsResolved = true;
-    try {
-      const { code, data } = await getMembers({
-        status: "ACTIVE",
-        pageSize: 100
-      });
-      if (code === 0) {
-        memberOptions.value = data.items.map(m => ({
-          label: formatVisibleMember(m),
-          value: m.id
-        }));
-      }
-    } catch {
-      // 无 member.read.record / 后端不可达 → 保持空 → 表单退化为文本输入 id
-    }
-  }
-
   /** 代报名（POST registrations；需先选中活动；仅提交 { memberId }；后端拒绝弹其 message） */
   async function openCreateDialog() {
     if (!activityId.value) {
       message("请先选择一个活动", { type: "warning" });
       return;
     }
-    await Promise.allSettled([ensureMemberOptions(), ensurePositionOptions()]);
+    if (!hasPerms("member.read.record")) {
+      message("需要队员读取权限才能选择代报名队员，请联系管理员。", {
+        type: "warning"
+      });
+      return;
+    }
+    await ensurePositionOptions();
     const requestedActivityId = activityId.value;
     let submitting = false;
     addDialog({
@@ -574,7 +547,6 @@ export function useRegistrations(externalActivityId: string) {
           memberId: "",
           activityPositionId: ""
         } as RegistrationFormModel,
-        memberOptions: memberOptions.value,
         positionOptions: positionOptions.value
       },
       contentRenderer: () => h(RegistrationForm, { ref: formRef }),

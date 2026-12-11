@@ -2,10 +2,7 @@
 import { ref, computed } from "vue";
 import ReCol from "@/components/ReCol";
 import type { FormRules } from "element-plus";
-import { SrvfRemoteSelect } from "@/srvf-kit";
-
-/** 队员下拉选项（value = Member.id；空数组 = 无读权限，选择器禁用） */
-export type MemberOption = { label: string; value: string };
+import MemberSearchSelect from "@/views/srvf/components/member-search-select.vue";
 
 /**
  * 代报名弹窗表单模型（对齐后端 `CreateRegistrationDto`，见 @/api/srvf-registration）。
@@ -24,14 +21,11 @@ export type PositionOption = { label: string; value: string };
 const props = withDefaults(
   defineProps<{
     formInline?: RegistrationFormModel;
-    /** 队员下拉（数据源 getMembers；空 = 退化为文本输入 id） */
-    memberOptions?: MemberOption[];
     /** 该活动的岗位下拉；**非空即代表这个活动按岗位报名，岗位必选** */
     positionOptions?: PositionOption[];
   }>(),
   {
     formInline: () => ({ memberId: "", activityPositionId: "" }),
-    memberOptions: () => [],
     positionOptions: () => []
   }
 );
@@ -44,7 +38,7 @@ const newFormInline = ref(props.formInline);
 
 const rules = computed<FormRules>(() => ({
   memberId: [
-    { required: true, message: "请选择 / 输入代报名队员", trigger: "change" }
+    { required: true, message: "请选择代报名队员", trigger: "change" }
   ],
   activityPositionId: [
     {
@@ -72,12 +66,7 @@ defineExpose({ getRef });
     <el-row :gutter="30">
       <re-col>
         <el-form-item label="代报名队员" prop="memberId">
-          <SrvfRemoteSelect
-            v-model="newFormInline.memberId"
-            :options="memberOptions"
-            placeholder="选择队员（按显示名 / 编号检索）"
-            empty-hint="队员选项不可用（需队员读取权限），请联系管理员"
-          />
+          <MemberSearchSelect v-model="newFormInline.memberId" active-only />
         </el-form-item>
       </re-col>
 
