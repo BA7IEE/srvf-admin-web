@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
-import dayjs from "dayjs";
+import { beijingIso, displayTime, timeProblem } from "../simple/state";
 import ReCol from "@/components/ReCol";
 import type { FormRules } from "element-plus";
 
@@ -68,8 +68,7 @@ const newFormInline = ref(props.formInline);
 /** 活动窗文案（给时段区当参照，省得用户自己回列表查） */
 const activityWindowText = computed(() => {
   if (!props.activityStartAt || !props.activityEndAt) return "";
-  const f = (v: string) => dayjs(v).format("YYYY-MM-DD HH:mm");
-  return `${f(props.activityStartAt)} ~ ${f(props.activityEndAt)}`;
+  return `${displayTime(props.activityStartAt)} ~ ${displayTime(props.activityEndAt)}`;
 });
 
 /**
@@ -81,11 +80,13 @@ const windowWarning = computed(() => {
   if (m.followActivityWindow) return "";
   if (!m.startAt || !m.endAt)
     return "岗位时段要么都不填（沿用活动时间），要么两个都填";
-  if (dayjs(m.endAt).isBefore(dayjs(m.startAt)))
-    return "岗位结束时间不能早于开始时间";
-  if (props.activityStartAt && dayjs(m.startAt).isBefore(props.activityStartAt))
+  const problem = timeProblem(m.startAt, m.endAt);
+  if (problem) return problem;
+  const start = Date.parse(beijingIso(m.startAt));
+  const end = Date.parse(beijingIso(m.endAt));
+  if (props.activityStartAt && start < Date.parse(props.activityStartAt))
     return "岗位开始时间早于活动开始时间，后端会拒绝";
-  if (props.activityEndAt && dayjs(m.endAt).isAfter(props.activityEndAt))
+  if (props.activityEndAt && end > Date.parse(props.activityEndAt))
     return "岗位结束时间晚于活动结束时间，后端会拒绝";
   return "";
 });
@@ -202,7 +203,7 @@ defineExpose({ getRef });
                     : "仅限活动时间窗之内"
                 }}
                 <template v-if="activityWindowText">
-                  （活动：{{ activityWindowText }}）
+                  （活动北京时间：{{ activityWindowText }}）
                 </template>
               </span>
             </div>
