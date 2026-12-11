@@ -99,10 +99,45 @@ export type RolePermissionSet = {
   editPolicy: { canEdit: boolean; readOnlyReason: string | null };
 };
 
-type ReplaceRolePermissionsBody = {
+export type ReplaceRolePermissionsBody = {
   permissionCodes: string[];
   expectedRevision: number;
+  stepUpToken?: string;
 };
+
+export async function confirmRolePermissionChange(
+  roleId: string,
+  data: Pick<
+    ReplaceRolePermissionsBody,
+    "permissionCodes" | "expectedRevision"
+  >,
+  password: string
+) {
+  const canonical = JSON.stringify([...new Set(data.permissionCodes)].sort());
+  const hash = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(canonical)
+  );
+  const payloadHash = btoa(String.fromCharCode(...new Uint8Array(hash)))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
+  return http.request<Envelope<{ stepUpToken: string; expiresAt: string }>>(
+    "post",
+    "/api/auth/v1/step-up/password",
+    {
+      data: {
+        action: "RBAC_ROLE_PERMISSION_SET_REPLACE",
+        password,
+        rolePermissionSet: {
+          roleId,
+          expectedRevision: data.expectedRevision,
+          payloadHash
+        }
+      }
+    }
+  );
+}
 
 type RolePermissionPreview = {
   valid: boolean;
