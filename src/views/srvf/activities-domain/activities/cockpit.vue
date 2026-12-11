@@ -19,6 +19,10 @@ import {
   openCancelDialog
 } from "./utils/lifecycle";
 import { useRegistrations } from "../registrations/utils/hook";
+import {
+  registrationIsCancellable,
+  registrationIsRejectable
+} from "../registrations/utils/row-actions";
 import { useActivityPositions } from "./positions/utils/hook";
 import { useActivityFeedbacks } from "./feedbacks/utils/hook";
 import { useActivityReconciliation } from "./reconciliation/utils/hook";
@@ -763,7 +767,9 @@ onMounted(async () => {
                       审核通过
                     </el-button>
                     <el-button
-                      v-if="regCanReject && row.statusCode === 'pending'"
+                      v-if="
+                        regCanReject && registrationIsRejectable(row.statusCode)
+                      "
                       class="reset-margin"
                       link
                       type="danger"
@@ -776,8 +782,7 @@ onMounted(async () => {
                       v-if="
                         (regCanReopen && row.statusCode === 'reject') ||
                         (regCanCancel &&
-                          (row.statusCode === 'pending' ||
-                            row.statusCode === 'pass'))
+                          registrationIsCancellable(row.statusCode))
                       "
                       trigger="click"
                     >
@@ -793,8 +798,7 @@ onMounted(async () => {
                           <el-dropdown-item
                             v-if="
                               regCanCancel &&
-                              (row.statusCode === 'pending' ||
-                                row.statusCode === 'pass')
+                              registrationIsCancellable(row.statusCode)
                             "
                             @click="regHandleCancel(row)"
                           >

@@ -52,7 +52,9 @@ function queueStatusMeta(
  * 审批工作台 · 报名横扫（跨所有活动按 statusCode 横扫"待我处理"）
  * 与活动作战室内的 useRegistrations 区别：脱离单一 activityId,写操作用每行 row.activityId。
  * ========================================================================== */
-export function useApprovalRegistrations() {
+export function useApprovalRegistrations(
+  refreshDashboardSummary: () => Promise<void>
+) {
   const router = useRouter();
   /** 共享字典标签解析器：报名状态 code → 中文（registration_status 字典） */
   const dict = useSrvfDictStoreHook();
@@ -234,7 +236,7 @@ export function useApprovalRegistrations() {
       .catch(() => {});
   }
 
-  /** 审核拒绝（pending → reject；reviewNote 必填；后端拒绝弹其 message） */
+  /** 审核拒绝（pending|waitlisted → reject；reviewNote 必填；后端拒绝弹其 message） */
   function handleReject(row: AdminRegistrationItem) {
     ElMessageBox.prompt(
       `确定拒绝「${registrationMemberName(row)}」在「${row.activityTitle ?? row.activityId}」的报名吗？请填写拒绝理由。`,
@@ -259,6 +261,7 @@ export function useApprovalRegistrations() {
           });
           message("已拒绝", { type: "success" });
           onSearch();
+          void refreshDashboardSummary();
         } catch (error: any) {
           message(registrationReviewErrorMessage(error, "审核拒绝失败"), {
             type: "error"
@@ -270,7 +273,7 @@ export function useApprovalRegistrations() {
       .catch(() => {});
   }
 
-  /** 代取消（pending|pass → cancelled；cancelReason 可空；后端拒绝弹其 message） */
+  /** 代取消（pending|pass|waitlisted → cancelled；cancelReason 可空；后端拒绝弹其 message） */
   function handleCancel(row: AdminRegistrationItem) {
     ElMessageBox.prompt(
       `确定把「${registrationMemberName(row)}」在「${row.activityTitle ?? row.activityId}」的报名改为已取消吗？`,
@@ -296,10 +299,12 @@ export function useApprovalRegistrations() {
           );
           message("已取消", { type: "success" });
           onSearch();
+          void refreshDashboardSummary();
         } catch (error: any) {
           message(bizErrorMessage(error, "取消失败"), {
             type: "error"
           });
+          onSearch();
         }
       })
       .catch(() => {});

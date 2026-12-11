@@ -61,8 +61,7 @@ export function useRegistrations(externalActivityId: string) {
   const canRead = hasPerms("activity-registration.read.record");
   /**
    * 写权限（后端真实 RBAC 码）；行内按钮级显隐（SUPER_ADMIN 拥有全部码故全部可见）。
-   * 状态机交后端：approve/reject 仅 pending 显示、cancel 在 pending|pass 显示（基本显隐,
-   * 非前端复刻流转规则；后端拒绝时弹其 message）。
+   * 批量操作保留待审核范围，单条操作按权限和状态显示，最终由后端校验。
    */
   const canApprove = hasPerms("activity-registration.approve.record");
   const canReject = hasPerms("activity-registration.reject.record");
@@ -456,7 +455,7 @@ export function useRegistrations(externalActivityId: string) {
       .catch(() => {});
   }
 
-  /** 审核拒绝（pending → reject；reviewNote 必填 → 弹必填输入框；后端拒绝弹其 message） */
+  /** 审核拒绝（pending|waitlisted → reject；reviewNote 必填 → 弹必填输入框；后端拒绝弹其 message） */
   function handleReject(row: RegistrationItem) {
     ElMessageBox.prompt(
       `确定拒绝「${registrationMemberName(row)}」的报名吗？请填写拒绝理由（必填）。`,
@@ -493,7 +492,7 @@ export function useRegistrations(externalActivityId: string) {
       .catch(() => {});
   }
 
-  /** 代取消（pending|pass → cancelled；cancelReason 可空；后端拒绝弹其 message） */
+  /** 代取消（pending|pass|waitlisted → cancelled；cancelReason 可空；后端拒绝弹其 message） */
   function handleCancel(row: RegistrationItem) {
     ElMessageBox.prompt(
       `确定取消「${registrationMemberName(row)}」的报名吗？可填写取消原因（可空）。`,
@@ -524,6 +523,7 @@ export function useRegistrations(externalActivityId: string) {
           message(bizErrorMessage(error, "取消失败"), {
             type: "error"
           });
+          onSearch();
         }
       })
       .catch(() => {});

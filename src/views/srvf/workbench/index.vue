@@ -15,6 +15,10 @@ import {
 import { getDashboardSummary, type DashboardSummary } from "@/api/srvf-meta";
 import { useApprovalRegistrations } from "./utils/hook";
 import {
+  registrationIsCancellable,
+  registrationIsRejectable
+} from "@/views/srvf/activities-domain/registrations/utils/row-actions";
+import {
   APPROVALS_PATH,
   visibleApprovalQueues,
   type ApprovalTask
@@ -189,25 +193,30 @@ const summaryCards = computed<SummaryCard[]>(() => {
   return cards;
 });
 
+let latestSummaryRead = 0;
+
 async function loadDashboardSummary() {
+  const read = ++latestSummaryRead;
   summaryLoading.value = true;
   summaryError.value = "";
   try {
     const { code, data } = await getDashboardSummary();
+    if (read !== latestSummaryRead) return;
     if (code === 0) {
       summary.value = data;
       return;
     }
     summary.value = null;
     summaryError.value = "工作台摘要暂不可用，审批队列不受影响";
-  } catch (error: any) {
+  } catch (error: unknown) {
+    if (read !== latestSummaryRead) return;
     summary.value = null;
     summaryError.value = bizErrorMessage(
       error,
       "工作台摘要加载失败，审批队列不受影响"
     );
   } finally {
-    summaryLoading.value = false;
+    if (read === latestSummaryRead) summaryLoading.value = false;
   }
 }
 
@@ -234,7 +243,7 @@ const {
   goCockpit: regGoCockpit,
   handleSizeChange: regHandleSizeChange,
   handleCurrentChange: regHandleCurrentChange
-} = useApprovalRegistrations();
+} = useApprovalRegistrations(loadDashboardSummary);
 
 const taskQueue = ref<HTMLElement>();
 const ACTIVITY_LIST = "/srvf/activities-domain/activities";
@@ -447,9 +456,8 @@ onMounted(() => {
               </el-button>
               <el-dropdown
                 v-if="
-                  (regCanReject && row.statusCode === 'pending') ||
-                  (regCanCancel &&
-                    (row.statusCode === 'pending' || row.statusCode === 'pass'))
+                  (regCanReject && registrationIsRejectable(row.statusCode)) ||
+                  (regCanCancel && registrationIsCancellable(row.statusCode))
                 "
                 trigger="click"
               >
@@ -457,7 +465,9 @@ onMounted(() => {
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item
-                      v-if="regCanReject && row.statusCode === 'pending'"
+                      v-if="
+                        regCanReject && registrationIsRejectable(row.statusCode)
+                      "
                       @click="regHandleReject(row)"
                     >
                       审核拒绝
@@ -465,10 +475,11 @@ onMounted(() => {
                     <el-dropdown-item
                       v-if="
                         regCanCancel &&
-                        (row.statusCode === 'pending' ||
-                          row.statusCode === 'pass')
+                        registrationIsCancellable(row.statusCode)
                       "
-                      :divided="regCanReject && row.statusCode === 'pending'"
+                      :divided="
+                        regCanReject && registrationIsRejectable(row.statusCode)
+                      "
                       @click="regHandleCancel(row)"
                     >
                       代队员取消报名
