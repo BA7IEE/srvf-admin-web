@@ -16,6 +16,7 @@ export const auditEvents = new Map([
   ["certificate.reject", "驳回证书"],
   ["emergency-contact.write", "变更紧急联系人"],
   ["attachment.upload", "上传附件"],
+  ["attachment.config.change", "附件配置变更"],
   ["auth.login", "密码登录"],
   ["auth.login.sms", "短信登录"],
   ["auth.login.wechat", "微信登录"],
@@ -30,7 +31,8 @@ export const auditResources = new Map([
   ["attendance_sheet", "考勤单"],
   ["certificate", "证书"],
   ["emergency_contact", "紧急联系人"],
-  ["attachment", "附件"]
+  ["attachment", "附件"],
+  ["attachment_type_config", "附件类型配置"]
 ]);
 
 export function auditSuggestions(
