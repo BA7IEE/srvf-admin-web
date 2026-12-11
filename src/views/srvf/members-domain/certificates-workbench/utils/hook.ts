@@ -15,6 +15,8 @@ import {
   rejectMemberCertificate,
   getCertificateStandardOptions,
   CERT_STATUS_TAG,
+  CERT_STATUS_FALLBACK,
+  certificateCategoryLabel,
   type CertificateWorkbenchItem,
   type CertificateWorkbenchQuery,
   type CertificateWorkbenchStats
@@ -24,13 +26,6 @@ import {
 const SOURCE_LABEL: Record<string, string> = {
   ADMIN: "管理端录入",
   RECRUITMENT: "招新发号"
-};
-
-const CERT_STATUS_FALLBACK = {
-  pending: "待核验",
-  verified: "已核验",
-  expired: "已失效",
-  rejected: "已驳回"
 };
 
 /** 六卡定义（顺序即展示顺序；key 对齐后端 stats 字段名，不前端换算） */
@@ -227,7 +222,7 @@ export function useCertificateWorkbench() {
   }));
 
   function categoryLabel(code?: string | null) {
-    return dict.label("cert_type", code);
+    return certificateCategoryLabel(code, dict.byType.cert_type);
   }
 
   function levelLabel(code?: string | null) {

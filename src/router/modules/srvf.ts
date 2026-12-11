@@ -1,9 +1,21 @@
+import { hasPerms } from "@/utils/auth";
+import type { NavigationGuard } from "vue-router";
 import CalendarEventIcon from "~icons/ri/calendar-event-line";
 import ActivityListIcon from "~icons/ri/flag-line";
 import TeamIcon from "~icons/ri/team-line";
 import SettingsIcon from "~icons/ri/settings-3-line";
 
 const Layout = () => import("@/layout/index.vue");
+
+type SrvfRouteConfig = Omit<RouteConfigsTable, "children"> & {
+  children?: Array<
+    RouteChildrenConfigsTable & { beforeEnter?: NavigationGuard }
+  >;
+};
+
+function requireReadPermission(permission: string): NavigationGuard {
+  return () => hasPerms(permission) || { path: "/error/403" };
+}
 
 export default [
   {
@@ -165,10 +177,11 @@ export default [
         path: "/srvf/system/rbac",
         name: "SrvfRbac",
         component: () => import("@/views/srvf/system/rbac/index.vue"),
+        beforeEnter: requireReadPermission("rbac.role.read"),
         meta: {
           icon: "ri/shield-keyhole-line",
           title: "角色权限",
-          roles: ["SUPER_ADMIN"],
+          auths: ["rbac.role.read"],
           showLink: false,
           activePath: "/srvf/settings-center"
         }
@@ -178,10 +191,11 @@ export default [
         path: "/srvf/system/permissions",
         name: "SrvfPermissions",
         component: () => import("@/views/srvf/system/permissions/index.vue"),
+        beforeEnter: requireReadPermission("rbac.permission.read"),
         meta: {
           icon: "ri/key-2-line",
           title: "权限点管理",
-          roles: ["SUPER_ADMIN"],
+          auths: ["rbac.permission.read"],
           showLink: false,
           activePath: "/srvf/settings-center"
         }
@@ -203,10 +217,11 @@ export default [
         path: "/srvf/system/audit-logs",
         name: "SrvfAuditLogs",
         component: () => import("@/views/srvf/system/audit-logs/index.vue"),
+        beforeEnter: requireReadPermission("audit-log.read.entry"),
         meta: {
           icon: "ri/file-list-3-line",
           title: "审计日志",
-          roles: ["SUPER_ADMIN"],
+          auths: ["audit-log.read.entry"],
           showLink: false,
           activePath: "/srvf/settings-center"
         }
@@ -259,4 +274,4 @@ export default [
       }
     ]
   }
-] satisfies Array<RouteConfigsTable>;
+] satisfies Array<SrvfRouteConfig>;

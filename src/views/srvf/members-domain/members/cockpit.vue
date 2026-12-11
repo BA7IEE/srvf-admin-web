@@ -388,6 +388,7 @@ const {
   columns: certColumns,
   dataList: certDataList,
   certStatusTagType,
+  certStatusLabel,
   onSearch: certOnSearch,
   openDialog: certOpenDialog,
   handleDelete: certHandleDelete,
@@ -1275,7 +1276,7 @@ onMounted(() => {
                 >
                   <template #certStatusCode="{ row }">
                     <el-tag :type="certStatusTagType(row.certStatusCode)">
-                      {{ dict.label("cert_status", row.certStatusCode) }}
+                      {{ certStatusLabel(row.certStatusCode) }}
                     </el-tag>
                   </template>
                   <template #operation="{ row }">

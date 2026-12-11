@@ -59,6 +59,35 @@ export type CertificateItem = {
   updatedAt: string;
 };
 
+/** 证书读权限不含系统字典权限。仅内置状态和类别用种子已有的展示用语兜底。 */
+export const CERT_STATUS_FALLBACK: Readonly<Record<string, string>> = {
+  pending: "待核验",
+  verified: "已核验",
+  expired: "已失效",
+  rejected: "已驳回"
+};
+
+const CERT_CATEGORY_FALLBACK: Readonly<Record<string, string>> = {
+  first_aid: "救护员",
+  bsafe: "BSAFE",
+  outdoor: "户外",
+  coach: "教练",
+  comm: "通讯",
+  medical: "医疗",
+  other: "其他"
+};
+
+export function certificateCategoryLabel(
+  code: string | null | undefined,
+  labels?: Readonly<Record<string, string>>
+) {
+  if (!code) return "—";
+  if (labels && Object.hasOwn(labels, code)) return labels[code];
+  return Object.hasOwn(CERT_CATEGORY_FALLBACK, code)
+    ? CERT_CATEGORY_FALLBACK[code]
+    : code;
+}
+
 /** 证书状态 code → tag 颜色（仅展示色；状态码来自后端字典，前端不臆造） */
 export const CERT_STATUS_TAG: Record<
   string,

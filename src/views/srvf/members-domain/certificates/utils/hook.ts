@@ -20,6 +20,8 @@ import {
   getQualificationFlag,
   getCertificateStandardOptions,
   CERT_STATUS_TAG,
+  CERT_STATUS_FALLBACK,
+  certificateCategoryLabel,
   type CertificateItem,
   type CreateCertificateBody,
   type UpdateCertificateBody,
@@ -126,7 +128,13 @@ export function useCertificates(externalMemberId: string) {
   /** 标准 id → 类别中文（类别只存在于标准上，证书行上已无 certTypeCode） */
   function standardCategory(standardId: string | null) {
     const s = standardId ? standardMap.value.get(standardId) : undefined;
-    return s ? dict.label("cert_type", s.categoryCode) : "—";
+    return certificateCategoryLabel(s?.categoryCode, dict.byType.cert_type);
+  }
+
+  function certStatusLabel(code: string) {
+    return (
+      dict.byType.cert_status?.[code] ?? CERT_STATUS_FALLBACK[code] ?? code
+    );
   }
 
   const columns: TableColumnList = [
@@ -729,6 +737,7 @@ export function useCertificates(externalMemberId: string) {
     columns,
     dataList,
     certStatusTagType,
+    certStatusLabel,
     dict,
     onSearch,
     openDialog,

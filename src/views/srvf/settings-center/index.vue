@@ -39,7 +39,7 @@ const SECTIONS: SettingSection[] = [
         title: "角色权限",
         desc: "设置一个角色可以办理哪些事项",
         path: "/srvf/system/rbac",
-        roles: ["SUPER_ADMIN"]
+        auths: ["rbac.role.read"]
       },
       {
         title: "角色绑定",
@@ -90,7 +90,7 @@ const SECTIONS: SettingSection[] = [
         title: "权限点管理",
         desc: "查阅和维护系统权限目录",
         path: "/srvf/system/permissions",
-        roles: ["SUPER_ADMIN"]
+        auths: ["rbac.permission.read"]
       }
     ]
   },
@@ -128,8 +128,7 @@ const SECTIONS: SettingSection[] = [
         title: "审计日志",
         desc: "按时间、事件或资源查找操作记录",
         path: "/srvf/system/audit-logs",
-        auths: ["audit-log.read.entry"],
-        roles: ["SUPER_ADMIN"]
+        auths: ["audit-log.read.entry"]
       },
       {
         title: "短信日志",

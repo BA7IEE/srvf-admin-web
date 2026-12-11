@@ -63,6 +63,13 @@ defineExpose({ getRef });
     :rules="rules"
     label-width="96px"
   >
+    <el-alert
+      class="mb-3"
+      title="代报名只适用于旧版报名。新版活动请队员在 H5 报名，再到后台办理录取。"
+      type="info"
+      show-icon
+      :closable="false"
+    />
     <el-row :gutter="30">
       <re-col>
         <el-form-item label="代报名队员" prop="memberId">
