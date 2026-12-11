@@ -1,12 +1,12 @@
 import { defineStore } from "pinia";
 import { store } from "../utils";
 import { getDictTypes, getDictItems } from "@/api/srvf-dict";
+import { fetchAllPages } from "@/srvf-kit/composables/fetchAllPages";
 
 /**
  * SRVF 字典标签解析器（共享、load-once 缓存）。
  *
- * 列表列里的字典 code（如 member_grade_x / activity_type / pending）一律经此翻成
- * 后端字典里的中文 `label`：按 typeCode 找 typeId → 拉 ACTIVE 条目 → 建 code→label 映射。
+ * 字典条目停用后，既有记录仍需显示名称。下拉仅提供启用条目。
  * 标签文案**只**来自后端字典本身（红线 1~4，不前端臆造）；标签颜色是纯前端展示选择，
  * 由各页自行按 code 给小映射，不进本 store。
  *
@@ -40,17 +40,17 @@ function loadTypeIndex(): Promise<Map<string, string>> {
   return typeIndexPromise;
 }
 
+type DictOption = { label: string; value: string };
+
 type SrvfDictState = {
-  /**
-   * typeCode → (item code → 中文 label)。
-   * 存在该键即视为「已尝试加载」，不再重复请求；空对象 = 加载失败 / 无该类型 → 退化为原 code。
-   */
   byType: Record<string, Record<string, string>>;
+  activeOptionsByType: Record<string, DictOption[]>;
 };
 
 export const useSrvfDictStore = defineStore("srvf-dict", {
   state: (): SrvfDictState => ({
-    byType: {}
+    byType: {},
+    activeOptionsByType: {}
   }),
   getters: {
     /**
@@ -68,19 +68,13 @@ export const useSrvfDictStore = defineStore("srvf-dict", {
      * （value=后端 item code，label=中文）；顺序沿用后端返回顺序（sortOrder）。
      * 未加载 / 查不到该类型 → 返回空数组（调用页据此把下拉退化为文本输入，不臆造 code）。
      */
-    options(
-      state
-    ): (typeCode: string) => Array<{ label: string; value: string }> {
-      return typeCode =>
-        Object.entries(state.byType[typeCode] ?? {}).map(([code, label]) => ({
-          label,
-          value: code
-        }));
+    options(state): (typeCode: string) => DictOption[] {
+      return typeCode => state.activeOptionsByType[typeCode] ?? [];
     }
   },
   actions: {
     /**
-     * 懒加载某字典类型的全部 ACTIVE 条目（load-once + 请求去重）。
+     * 懒加载某字典类型的启用与停用条目（load-once + 请求去重）。
      * 无读权限 / 查不到 type / 后端不可达 → 静默记空，formatter 退化为原 code。
      */
     ensureType(typeCode: string): Promise<void> {
@@ -94,15 +88,15 @@ export const useSrvfDictStore = defineStore("srvf-dict", {
             this.byType[typeCode] = {};
             return;
           }
-          const { code, data } = await getDictItems({
-            typeId,
-            status: "ACTIVE",
-            pageSize: 100
-          });
-          this.byType[typeCode] =
-            code === 0
-              ? Object.fromEntries(data.items.map(i => [i.code, i.label]))
-              : {};
+          const { items } = await fetchAllPages((page, pageSize) =>
+            getDictItems({ typeId, page, pageSize })
+          );
+          this.byType[typeCode] = Object.fromEntries(
+            items.map(({ code, label }) => [code, label])
+          );
+          this.activeOptionsByType[typeCode] = items
+            .filter(({ status }) => status === "ACTIVE")
+            .map(({ code, label }) => ({ label, value: code }));
         })
         .catch(() => {
           this.byType[typeCode] = {};
