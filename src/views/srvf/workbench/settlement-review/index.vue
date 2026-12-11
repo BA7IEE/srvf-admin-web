@@ -1,0 +1,734 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, shallowRef } from "vue";
+import { dayjs } from "element-plus";
+import { bizErrorMessage } from "@/api/srvf-error";
+import {
+  settlementDecisionMayHaveSucceeded,
+  settlementReviewClient as api
+} from "@/api/srvf-settlement-review";
+import { getAdminMe } from "@/api/user";
+import { hasPerms } from "@/utils/auth";
+import type {
+  AdminAttendanceSettlementListItemDto,
+  AdminParticipationLedgerEntryDto,
+  AdminSettlementApproveCommandDto,
+  AdminSettlementPostingBatchDto,
+  AdminSettlementReviewDetailDto
+} from "../../../../../.generated/admin/types";
+import {
+  reviewCommand,
+  reviewStage,
+  reviewStatus,
+  stagePermission,
+  type SettlementDecision,
+  type SettlementStage
+} from "./state";
+
+type ReviewRow = AdminAttendanceSettlementListItemDto;
+type Filter = "first" | "final" | "returned" | "approved" | "all";
+type PendingReview = {
+  versionId: string;
+  stage: SettlementStage;
+  decision: SettlementDecision;
+  command: AdminSettlementApproveCommandDto;
+};
+
+const pageSize = 20;
+const reviewerId = ref("");
+const filter = ref<Filter>(
+  hasPerms(stagePermission.first)
+    ? "first"
+    : hasPerms(stagePermission.final)
+      ? "final"
+      : "all"
+);
+const filters: { value: Filter; label: string }[] = [
+  { value: "first", label: "待首审" },
+  { value: "final", label: "待终审" },
+  { value: "returned", label: "已退回" },
+  { value: "approved", label: "终审通过" },
+  { value: "all", label: "全部" }
+];
+const keyword = ref("");
+const appliedKeyword = ref("");
+const rows = shallowRef<ReviewRow[]>([]);
+const page = ref(1);
+const total = ref(0);
+const loading = ref(false);
+const listError = ref("");
+let listRequest = 0;
+
+const selected = shallowRef<ReviewRow | null>(null);
+const drawerOpen = ref(false);
+const detail = shallowRef<AdminSettlementReviewDetailDto | null>(null);
+const detailPage = ref(1);
+const detailLoading = ref(false);
+const detailError = ref("");
+let detailRequest = 0;
+const batch = shallowRef<AdminSettlementPostingBatchDto | null>(null);
+const batchError = ref("");
+const ledger = shallowRef<AdminParticipationLedgerEntryDto[]>([]);
+const ledgerPage = ref(1);
+const ledgerTotal = ref(0);
+const ledgerLoading = ref(false);
+const ledgerError = ref("");
+const showLedger = ref(false);
+let ledgerRequest = 0;
+
+const stage = computed(() =>
+  selected.value && detail.value
+    ? reviewStage(selected.value, detail.value, reviewerId.value, hasPerms)
+    : null
+);
+const reviewedMemberLabels = computed(
+  () =>
+    new Map(
+      detail.value?.results?.items.map(item => [
+        item.participationIdentityId,
+        item.member.label
+      ])
+    )
+);
+const displayStatus = computed(() => {
+  const row = selected.value;
+  if (!row) return "";
+  return reviewStatus({
+    ...row,
+    statusCode: detail.value?.version.statusCode ?? row.statusCode,
+    postingBatchStatusCode:
+      batch.value?.statusCode ?? row.postingBatchStatusCode
+  });
+});
+const dialog = ref<SettlementDecision | null>(null);
+const note = ref("");
+const busy = ref(false);
+const decisionError = ref("");
+const receipt = ref("");
+const pending = shallowRef<PendingReview | null>(null);
+const dialogOpen = computed({
+  get: () => dialog.value !== null,
+  set: open => {
+    if (!open && !busy.value && !pending.value) dialog.value = null;
+  }
+});
+
+const stageName = (value: SettlementStage) =>
+  value === "first" ? "首审" : "终审";
+const formatDate = (value?: string | null) =>
+  value ? dayjs(value).format("YYYY-MM-DD HH:mm") : "—";
+const timeLabels: Record<string, string> = {
+  volunteer_service: "志愿服务",
+  training: "培训",
+  organization: "组织工作",
+  non_creditable: "不计入工时"
+};
+
+async function loadList(nextPage = page.value) {
+  const request = ++listRequest;
+  loading.value = true;
+  listError.value = "";
+  page.value = nextPage;
+  try {
+    const value = filter.value;
+    const result = await api.AdminAttendanceSettlementsControllerList({
+      page: nextPage,
+      pageSize,
+      ...(appliedKeyword.value ? { q: appliedKeyword.value } : {}),
+      ...(value === "first" || value === "final" ? { reviewStage: value } : {}),
+      ...(value === "returned" || value === "approved"
+        ? { statusCode: value }
+        : {})
+    });
+    if (request !== listRequest) return;
+    if (result.code !== 0 || !result.data) {
+      listError.value = result.message || "结算列表加载失败";
+      return;
+    }
+    rows.value = result.data.items;
+    total.value = result.data.total;
+    if (!rows.value.length && result.data.total > 0 && nextPage > 1)
+      void loadList(nextPage - 1);
+  } catch (error) {
+    if (request === listRequest)
+      listError.value = bizErrorMessage(error, "结算列表加载失败");
+  } finally {
+    if (request === listRequest) {
+      loading.value = false;
+      if (listError.value) {
+        rows.value = [];
+        total.value = 0;
+      }
+    }
+  }
+}
+
+async function loadDetail(row: ReviewRow, nextPage = detailPage.value) {
+  const request = ++detailRequest;
+  detailPage.value = nextPage;
+  detailLoading.value = true;
+  detailError.value = "";
+  batch.value = null;
+  batchError.value = "";
+  try {
+    const result = await api.AdminAttendanceSettlementsControllerReviewDetail(
+      row.settlementVersionId,
+      { page: nextPage, pageSize }
+    );
+    if (request !== detailRequest) return;
+    if (
+      result.code !== 0 ||
+      result.data?.version.id !== row.settlementVersionId
+    ) {
+      detailError.value = result.message || "结算详情加载失败";
+      return;
+    }
+    detail.value = result.data;
+    if (result.data.version.statusCode === "approved") {
+      try {
+        const posting =
+          await api.AdminAttendanceSettlementsControllerPostingBatch(
+            row.settlementVersionId
+          );
+        if (request !== detailRequest) return;
+        if (
+          posting.code === 0 &&
+          posting.data?.settlementVersionId === row.settlementVersionId
+        )
+          batch.value = posting.data;
+        else batchError.value = "暂时无法确认入账进度，请刷新后再看。";
+      } catch (error) {
+        if (request === detailRequest)
+          batchError.value = bizErrorMessage(error, "入账进度读取失败");
+      }
+    }
+  } catch (error) {
+    if (request === detailRequest)
+      detailError.value = bizErrorMessage(error, "结算详情加载失败");
+  } finally {
+    if (request === detailRequest) {
+      detailLoading.value = false;
+      if (detailError.value) detail.value = null;
+    }
+  }
+}
+
+function openDetail(row: ReviewRow) {
+  selected.value = row;
+  drawerOpen.value = true;
+  detail.value = null;
+  showLedger.value = false;
+  receipt.value = "";
+  decisionError.value = "";
+  void loadDetail(row, 1);
+}
+
+async function loadLedger(nextPage = 1) {
+  const row = selected.value;
+  const activeBatch = batch.value;
+  if (!row || !activeBatch?.effective) return;
+  const request = ++ledgerRequest;
+  showLedger.value = true;
+  ledgerPage.value = nextPage;
+  ledgerLoading.value = true;
+  ledgerTotal.value = 0;
+  ledgerError.value = "";
+  ledger.value = [];
+  try {
+    const result =
+      await api.AdminActivityParticipationControllerParticipationLedger(
+        row.activityId,
+        { page: nextPage, pageSize }
+      );
+    if (request !== ledgerRequest || selected.value !== row) return;
+    if (result.code === 0 && result.data) {
+      ledger.value = result.data.items;
+      ledgerTotal.value = result.data.total;
+    } else ledgerError.value = result.message || "正式账本加载失败";
+  } catch (error) {
+    if (request === ledgerRequest && selected.value === row)
+      ledgerError.value = bizErrorMessage(error, "正式账本加载失败");
+  } finally {
+    if (request === ledgerRequest) ledgerLoading.value = false;
+  }
+}
+
+function startDecision(decision: SettlementDecision) {
+  if (!stage.value || detailLoading.value || !detail.value) return;
+  note.value = "";
+  decisionError.value = "";
+  dialog.value = decision;
+}
+
+async function decide() {
+  const value = selected.value;
+  if (!value || busy.value) return;
+  let request = pending.value;
+  if (!request) {
+    const decision = dialog.value;
+    const stageValue = stage.value;
+    const frozen = detail.value;
+    const trimmedNote = note.value.trim();
+    if (
+      !decision ||
+      !stageValue ||
+      !frozen ||
+      (decision === "return" && !trimmedNote)
+    )
+      return;
+    request = {
+      versionId: value.settlementVersionId,
+      decision,
+      stage: stageValue,
+      command: reviewCommand(frozen, crypto.randomUUID(), trimmedNote)
+    };
+    pending.value = request;
+  }
+  busy.value = true;
+  decisionError.value = "";
+  try {
+    const { versionId, decision, stage, command } = request;
+    const result =
+      decision === "approve"
+        ? await (
+            stage === "first"
+              ? api.AdminAttendanceSettlementsControllerFirstApprove
+              : api.AdminAttendanceSettlementsControllerFinalApprove
+          )(versionId, command)
+        : await (
+            stage === "first"
+              ? api.AdminAttendanceSettlementsControllerFirstReturn
+              : api.AdminAttendanceSettlementsControllerFinalReturn
+          )(versionId, {
+            ...command,
+            note: command.note ?? ""
+          });
+    if (result.code !== 0) {
+      pending.value = null;
+      decisionError.value = result.message || "审核未完成，请刷新后核对。";
+      return;
+    }
+    if (
+      result.data?.settlementVersionId !== versionId ||
+      result.data.stageCode !== stage ||
+      result.data.actionCode !== decision
+    ) {
+      decisionError.value = "未确认审核结果，请查询本次操作回执。";
+      return;
+    }
+    pending.value = null;
+    dialog.value = null;
+    receipt.value =
+      decision === "return"
+        ? "已退回。提交人可修改后重新提交，新版本会重新开始首审。"
+        : stage === "first"
+          ? "首审通过，已交给终审人员。"
+          : "终审通过，正在等待账本处理。";
+    const updated: ReviewRow = {
+      ...value,
+      statusCode: result.data.versionStatusAfter,
+      reviewStage: decision === "approve" && stage === "first" ? "final" : null,
+      postingBatchStatusCode: result.data.ledgerPostingBatchStatus
+    };
+    selected.value = updated;
+    void loadDetail(updated);
+    void loadList();
+  } catch (error) {
+    if (settlementDecisionMayHaveSucceeded(error)) {
+      decisionError.value = "暂时无法确定是否提交成功，请查询本次操作回执。";
+    } else {
+      pending.value = null;
+      dialog.value = null;
+      decisionError.value = bizErrorMessage(error, "审核未完成");
+      void loadDetail(value);
+      void loadList();
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+
+onMounted(() => {
+  void loadList();
+  void getAdminMe()
+    .then(result => {
+      if (result.code === 0) reviewerId.value = result.data.userId;
+    })
+    .catch(() => {
+      reviewerId.value = "";
+    });
+});
+</script>
+
+<template>
+  <section aria-label="结算审核">
+    <el-card shadow="never">
+      <el-form
+        inline
+        @submit.prevent="
+          appliedKeyword = keyword.trim();
+          loadList(1);
+        "
+      >
+        <el-form-item label="审核状态">
+          <el-select v-model="filter" class="w-36!" @change="loadList(1)">
+            <el-option
+              v-for="item in filters"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="搜索">
+          <el-input
+            v-model="keyword"
+            clearable
+            maxlength="200"
+            placeholder="活动名称或提交人"
+            @clear="
+              appliedKeyword = '';
+              loadList(1);
+            "
+          />
+        </el-form-item>
+        <el-button native-type="submit">查询</el-button>
+      </el-form>
+      <el-alert
+        v-if="listError"
+        :title="listError"
+        type="error"
+        :closable="false"
+        show-icon
+      />
+      <el-table
+        v-loading="loading"
+        :data="rows"
+        row-key="settlementVersionId"
+        empty-text="暂无符合条件的结算记录"
+      >
+        <el-table-column label="活动" prop="activityTitle" min-width="180" />
+        <el-table-column label="版本" prop="version" width="80" />
+        <el-table-column label="状态" min-width="155">
+          <template #default="{ row }">{{ reviewStatus(row) }}</template>
+        </el-table-column>
+        <el-table-column label="提交人" min-width="125">
+          <template #default="{ row }">{{
+            row.submittedBy?.nickname || row.submittedBy?.username || "—"
+          }}</template>
+        </el-table-column>
+        <el-table-column label="提交时间" min-width="150">
+          <template #default="{ row }">{{
+            formatDate(row.submittedAt)
+          }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="100">
+          <template #default="{ row }">
+            <el-button type="primary" link @click="openDetail(row)"
+              >查看详情</el-button
+            >
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-pagination
+        v-if="total > pageSize"
+        class="mt-3"
+        layout="total, prev, pager, next"
+        :current-page="page"
+        :page-size="pageSize"
+        :total="total"
+        @current-change="loadList"
+      />
+    </el-card>
+
+    <el-drawer
+      v-model="drawerOpen"
+      title="结算审核详情"
+      size="min(880px, 100%)"
+    >
+      <div v-if="selected" v-loading="detailLoading">
+        <h2 class="mb-2 text-lg font-semibold">{{ selected.activityTitle }}</h2>
+        <p class="mb-3">版本 {{ selected.version }} · {{ displayStatus }}</p>
+        <el-button
+          :disabled="detailLoading || busy"
+          @click="loadDetail(selected)"
+          >刷新详情</el-button
+        >
+        <el-alert
+          v-if="detailError"
+          class="mt-3"
+          :title="detailError"
+          type="error"
+          :closable="false"
+          show-icon
+        />
+        <el-alert
+          v-if="receipt"
+          class="mt-3"
+          :title="receipt"
+          type="success"
+          :closable="false"
+          show-icon
+        />
+        <el-alert
+          v-if="decisionError && !dialogOpen"
+          class="mt-3"
+          :title="decisionError"
+          type="error"
+          :closable="false"
+          show-icon
+        />
+        <template v-if="detail">
+          <el-descriptions class="mt-4" :column="2" border>
+            <el-descriptions-item label="参与人数">{{
+              detail.version.personCount
+            }}</el-descriptions-item>
+            <el-descriptions-item label="场次参与人次">{{
+              detail.version.sessionParticipationCount
+            }}</el-descriptions-item>
+            <el-descriptions-item label="封场时间">{{
+              formatDate(
+                detail.sealRevisions.find(
+                  seal => seal.id === detail?.version.evidenceSealId
+                )?.sealedAt
+              )
+            }}</el-descriptions-item>
+            <el-descriptions-item
+              v-if="detail.version.priorVersionId"
+              label="较上次送审"
+            >
+              新增 {{ detail.diff.addedItemCount }} · 移除
+              {{ detail.diff.removedItemCount }} · 变更
+              {{ detail.diff.changedItemCount }}
+            </el-descriptions-item>
+            <el-descriptions-item
+              v-if="detail.version.returnReason"
+              label="退回原因"
+              :span="2"
+              >{{ detail.version.returnReason }}</el-descriptions-item
+            >
+          </el-descriptions>
+          <el-alert
+            v-if="detail.gaps.some(gap => gap.count > 0)"
+            class="mt-3"
+            title="还有需要核对的考勤记录"
+            type="warning"
+            :closable="false"
+            show-icon
+          />
+          <h3 class="mt-5 mb-2 text-base font-semibold">送审时的逐场次结果</h3>
+          <el-table
+            v-if="detail.results"
+            :data="detail.results.items"
+            row-key="id"
+            empty-text="这版没有逐场次结果"
+          >
+            <el-table-column label="队员" prop="member.label" min-width="130" />
+            <el-table-column label="场次" prop="session.name" min-width="130" />
+            <el-table-column label="认定时长" min-width="175">
+              <template #default="{ row }">
+                <span v-if="row.timeResultState === 'legacy'"
+                  >{{ row.recognizedServiceHours }} 小时</span
+                >
+                <div v-else-if="row.timeResultState === 'ready'">
+                  <div
+                    v-for="bucket in row.timeBuckets"
+                    :key="bucket.categoryCode"
+                  >
+                    {{ timeLabels[bucket.categoryCode] || bucket.categoryCode }}
+                    {{ bucket.recognizedSeconds }} 秒
+                  </div>
+                </div>
+                <span v-else>来源尚未准备</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="认定贡献" min-width="125">
+              <template #default="{ row }">
+                <span v-if="row.contributionResultState === 'legacy'"
+                  >{{ row.recognizedContributionPoints }} 分</span
+                >
+                <span
+                  v-else-if="row.nativeRecognizedContributionPoints !== null"
+                  >{{ row.nativeRecognizedContributionPoints }} 分</span
+                >
+                <span v-else>来源尚未准备</span>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-pagination
+            v-if="detail.results && detail.results.total > pageSize"
+            class="mt-3"
+            layout="total, prev, pager, next"
+            :current-page="detailPage"
+            :page-size="pageSize"
+            :total="detail.results.total"
+            @current-change="loadDetail(selected, $event)"
+          />
+          <p
+            v-if="
+              detail.version.statusCode === 'submitted' &&
+              !stage &&
+              !detailLoading
+            "
+            class="mt-3"
+          >
+            {{
+              !reviewerId
+                ? "未能确认当前账号，暂时只能查看。"
+                : selected.submittedBy?.id === reviewerId
+                  ? "这是你提交的版本，需要由其他人员审核。"
+                  : "当前账号只能查看这份版本。"
+            }}
+          </p>
+          <div v-if="stage" class="mt-4">
+            <el-button
+              :disabled="detailLoading"
+              @click="startDecision('return')"
+              >{{ stageName(stage) }}退回</el-button
+            >
+            <el-button
+              :disabled="detailLoading"
+              type="primary"
+              @click="startDecision('approve')"
+              >{{ stageName(stage) }}通过</el-button
+            >
+          </div>
+          <template v-if="detail.version.statusCode === 'approved'">
+            <h3 class="mt-5 mb-2 text-base font-semibold">账本入账</h3>
+            <el-alert
+              v-if="batchError"
+              :title="batchError"
+              type="warning"
+              :closable="false"
+              show-icon
+            />
+            <template v-if="batch">
+              <p class="mb-2">
+                {{ batch.effective ? "已正式入账" : "尚未正式入账" }} · 已准备
+                {{ batch.preparedCount }} / {{ batch.totalCount }} 笔 · 失败
+                {{ batch.failureCount }} 笔
+              </p>
+              <el-button
+                v-if="batch.effective"
+                :disabled="ledgerLoading"
+                @click="loadLedger()"
+                >查看正式工时</el-button
+              >
+            </template>
+            <template v-if="showLedger && batch?.effective">
+              <h4 class="mt-3 mb-2 font-semibold">本活动的正式工时分录</h4>
+              <el-alert
+                v-if="ledgerError"
+                :title="ledgerError"
+                type="error"
+                :closable="false"
+                show-icon
+              />
+              <el-table
+                v-else
+                v-loading="ledgerLoading"
+                :data="ledger"
+                row-key="entryKey"
+                empty-text="暂无已生效工时分录"
+              >
+                <el-table-column label="队员" min-width="125">
+                  <template #default="{ row }">
+                    {{
+                      reviewedMemberLabels.get(row.participationIdentityId) ||
+                      "—"
+                    }}
+                  </template>
+                </el-table-column>
+                <el-table-column label="日期" min-width="135">
+                  <template #default="{ row }">{{
+                    row.ledgerDate.slice(0, 10)
+                  }}</template>
+                </el-table-column>
+                <el-table-column
+                  label="工时增减（小时）"
+                  prop="serviceHoursDelta"
+                  min-width="140"
+                />
+                <el-table-column
+                  label="贡献增减（分）"
+                  prop="creditedPointsDelta"
+                  min-width="135"
+                />
+                <el-table-column label="本版分录" min-width="100">
+                  <template #default="{ row }">{{
+                    row.postingBatchId === batch.id ? "是" : "—"
+                  }}</template>
+                </el-table-column>
+              </el-table>
+              <el-pagination
+                v-if="ledgerTotal > pageSize"
+                class="mt-3"
+                layout="total, prev, pager, next"
+                :current-page="ledgerPage"
+                :page-size="pageSize"
+                :total="ledgerTotal"
+                @current-change="loadLedger"
+              />
+            </template>
+          </template>
+        </template>
+      </div>
+    </el-drawer>
+
+    <el-dialog
+      v-model="dialogOpen"
+      :title="dialog === 'return' ? '确认退回结算' : '确认通过结算'"
+      width="min(460px, 94vw)"
+      :close-on-click-modal="!busy && !pending"
+      :close-on-press-escape="!busy && !pending"
+      :show-close="!busy && !pending"
+    >
+      <p class="mb-3">
+        {{
+          dialog === "return"
+            ? "退回后，提交人可修改并重新送审。"
+            : stage === "first"
+              ? "通过后，这一版本交给终审人员。"
+              : "终审通过后会进入账本处理。"
+        }}
+      </p>
+      <el-form-item
+        :label="dialog === 'return' ? '退回原因' : '审核备注（选填）'"
+      >
+        <el-input
+          v-model="note"
+          type="textarea"
+          maxlength="500"
+          show-word-limit
+          :disabled="busy || !!pending"
+        />
+      </el-form-item>
+      <el-alert
+        v-if="decisionError"
+        class="mt-3"
+        :title="decisionError"
+        type="warning"
+        :closable="false"
+        show-icon
+      />
+      <template #footer>
+        <el-button v-if="!pending" :disabled="busy" @click="dialogOpen = false"
+          >取消</el-button
+        >
+        <el-button
+          type="primary"
+          :loading="busy"
+          :disabled="dialog === 'return' && !note.trim()"
+          @click="decide"
+        >
+          {{
+            pending
+              ? "查询本次回执"
+              : dialog === "return"
+                ? "确认退回"
+                : "确认通过"
+          }}
+        </el-button>
+      </template>
+    </el-dialog>
+  </section>
+</template>

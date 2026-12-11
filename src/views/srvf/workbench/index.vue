@@ -23,6 +23,7 @@ import { useWorkbenchDashboard } from "./utils/dashboard-hook";
 import AttendanceTrendChart from "./attendance-trend-chart.vue";
 import SetupProgressCard from "./setup-progress-card.vue";
 import PendingPublishReviews from "./publish-review/pending-list.vue";
+import SettlementReviews from "./settlement-review/index.vue";
 
 defineOptions({
   name: "SrvfWorkbench"
@@ -332,6 +333,7 @@ onMounted(() => {
       >
     </nav>
     <PendingPublishReviews v-if="activeQueue?.kind === 'publish'" />
+    <SettlementReviews v-else-if="activeQueue?.kind === 'settlements'" />
     <PureTableBar
       v-else-if="activeQueue?.kind === 'registrations'"
       :key="narrowApprovalQueue ? 'registration-compact' : 'registration-wide'"
