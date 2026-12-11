@@ -10,6 +10,8 @@ export interface DataInfo<T> {
   expires: T;
   /** 用于调用刷新accessToken的接口时所需的token */
   refreshToken: string;
+  /** 本次浏览器登录的代次，续签保留。它不参与服务端鉴权。 */
+  sessionGeneration?: string;
   /** refresh token family 绝对死期（ISO8601 UTC）；到点须重新登录（guide §3 gotcha B） */
   refreshExpiresAt?: string;
   /** 已由后台 /me 确认的系统账号 ID，仅用于最近访问 */
@@ -39,10 +41,28 @@ export const multipleTabsKey = "multiple-tabs";
 // A new session for the same account also invalidates outstanding search work.
 export const recentSessionEpoch = ref(0);
 let recentSessionSuspended = false;
+let anotherSessionReplacedThisTab = false;
 
 export function suspendRecentSession() {
   recentSessionSuspended = true;
   recentSessionEpoch.value++;
+}
+
+export function isCurrentSessionEpoch(epoch: number): boolean {
+  return !anotherSessionReplacedThisTab && epoch === recentSessionEpoch.value;
+}
+
+export async function getSessionGeneration(token: DataInfo<number>) {
+  if (token.sessionGeneration) return token.sessionGeneration;
+  if (!token.refreshToken || !globalThis.crypto?.subtle) return undefined;
+  // A pre-upgrade tab and its peer must derive the same anchor until the first rotation.
+  const bytes = new TextEncoder().encode(token.refreshToken);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  return `legacy:${Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function newSessionGeneration() {
+  return `session:${globalThis.crypto.getRandomValues(new Uint32Array(4)).join("-")}`;
 }
 
 export function getRecentAccountId(): string | undefined {
@@ -60,22 +80,37 @@ export function getRecentAccountId(): string | undefined {
 
 window.addEventListener("storage", event => {
   if (event.storageArea !== localStorage) return;
-  if (event.key === null) suspendRecentSession();
+  if (event.key === null) {
+    anotherSessionReplacedThisTab = true;
+    suspendRecentSession();
+  }
   if (event.key !== userKey) return;
   // Another tab's new session or grants aren't paired with this tab's menus.
   try {
     const before = JSON.parse(event.oldValue ?? "null");
     const after = JSON.parse(event.newValue ?? "null");
+    const beforeGeneration = before?.sessionGeneration;
+    const afterGeneration = after?.sessionGeneration;
+    const adoptedLegacy =
+      !beforeGeneration &&
+      typeof afterGeneration === "string" &&
+      afterGeneration.startsWith("legacy:");
+    const generationChanged =
+      beforeGeneration !== afterGeneration && !adoptedLegacy;
+    if ((before && !after) || (before && generationChanged)) {
+      anotherSessionReplacedThisTab = true;
+    }
     if (
-      !before?.recentAccountId ||
-      before.recentAccountId !== after?.recentAccountId ||
-      before.username !== after.username ||
-      JSON.stringify(before.roles) !== JSON.stringify(after.roles) ||
-      JSON.stringify(before.permissions) !== JSON.stringify(after.permissions)
+      generationChanged ||
+      before?.recentAccountId !== after?.recentAccountId ||
+      before?.username !== after?.username ||
+      JSON.stringify(before?.roles) !== JSON.stringify(after?.roles) ||
+      JSON.stringify(before?.permissions) !== JSON.stringify(after?.permissions)
     ) {
       suspendRecentSession();
     }
   } catch {
+    anotherSessionReplacedThisTab = true;
     suspendRecentSession();
   }
 });
@@ -98,12 +133,17 @@ export function setToken(
   data: DataInfo<Date | number>,
   refreshedFrom?: string
 ) {
-  if (
-    refreshedFrom !== undefined &&
-    refreshedFrom !== getToken()?.refreshToken
-  ) {
+  const previous = getToken();
+  if (refreshedFrom !== undefined && refreshedFrom !== previous?.refreshToken) {
     return false;
   }
+  if (!refreshedFrom) anotherSessionReplacedThisTab = false;
+  const sessionGeneration =
+    data.sessionGeneration ??
+    (previous?.refreshToken === data.refreshToken
+      ? previous?.sessionGeneration
+      : undefined) ??
+    newSessionGeneration();
   const confirmedAccountId =
     data.username && data.roles ? data.recentAccountId : undefined;
   const refreshedAccountId = refreshedFrom ? getRecentAccountId() : undefined;
@@ -123,6 +163,7 @@ export function setToken(
     accessToken,
     expires,
     refreshToken,
+    sessionGeneration,
     refreshExpiresAt: data.refreshExpiresAt
   });
 
@@ -151,6 +192,7 @@ export function setToken(
     storageLocal().setItem(userKey, {
       refreshToken,
       expires,
+      sessionGeneration,
       recentAccountId: confirmedAccountId ?? refreshedAccountId,
       avatar,
       username,
