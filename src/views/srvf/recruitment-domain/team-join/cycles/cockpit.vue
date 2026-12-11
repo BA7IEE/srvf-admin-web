@@ -153,6 +153,8 @@ const {
   canDoGate: appCanDoGate,
   canDoEvaluate: appCanDoEvaluate,
   canDoJoin: appCanDoJoin,
+  canWithdrawEvaluation: appCanWithdrawEvaluation,
+  openWithdrawEvaluation: appOpenWithdrawEvaluation,
   openDetail: appOpenDetail,
   openGateDialog: appOpenGateDialog,
   handleEvaluate: appHandleEvaluate,
@@ -293,6 +295,23 @@ onMounted(() => {
                       @click="appHandleEvaluate(row, false)"
                     >
                       淘汰
+                    </el-button>
+                    <el-button
+                      v-if="appCanWithdrawEvaluation(row)"
+                      class="reset-margin"
+                      link
+                      type="warning"
+                      :size="size"
+                      @click="
+                        appOpenWithdrawEvaluation(
+                          row,
+                          cycle?.openOrganizationIds ?? [],
+                          cycle?.maxTargetOrgs ??
+                            TJ_MAX_TARGET_ORGS_RANGE.default
+                        )
+                      "
+                    >
+                      撤回评定
                     </el-button>
                     <el-button
                       v-if="appCanDoJoin(row)"

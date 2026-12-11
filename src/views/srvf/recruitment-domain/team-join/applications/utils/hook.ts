@@ -14,6 +14,7 @@ import {
   getTeamJoinApplication,
   markGate,
   evaluateTeamJoinApplication,
+  withdrawTeamJoinEvaluation,
   joinTeam,
   teamJoinBizErrorMessage,
   TJ_APP_STATUS_LABEL,
@@ -23,6 +24,7 @@ import {
 } from "@/api/srvf-team-join";
 import GateForm, { type GateFormModel } from "../gate-form.vue";
 import JoinForm, { type JoinFormModel } from "../join-form.vue";
+import WithdrawForm, { type WithdrawFormModel } from "../withdraw-form.vue";
 
 /** 可标 gate 态(后端:joining/pending_evaluation) */
 const GATE_EDITABLE_STATUS = ["joining", "pending_evaluation"];
@@ -41,8 +43,10 @@ export function useTeamJoinApplications(cycleId: string) {
   const canMarkGate = hasPerms("team-join-application.mark.gate");
   const canEvaluate = hasPerms("team-join-application.evaluate.assessment");
   const canJoin = hasPerms("team-join-application.join.member");
+  const canReadOrganizations = hasPerms("org.read.node");
 
   const statusFilter = ref<string>("");
+  const withdrawFormRef = ref();
 
   const {
     dataList,
@@ -134,6 +138,10 @@ export function useTeamJoinApplications(cycleId: string) {
   }
   function canDoJoin(row: TeamJoinApplication) {
     return canJoin && JOIN_STATUS.includes(row.statusCode);
+  }
+
+  function canWithdrawEvaluation(row: TeamJoinApplication) {
+    return canEvaluate && row.statusCode === "approved";
   }
 
   /** 查看详情（drawer 内 gates 实况 + 贡献值 + 候选/选定部门） */
@@ -229,6 +237,7 @@ export function useTeamJoinApplications(cycleId: string) {
         try {
           await evaluateTeamJoinApplication(row.id, {
             approved,
+            expectedUpdatedAt: row.updatedAt,
             ...(value ? { note: value } : {})
           });
           message(approved ? "已评定通过" : "已淘汰", { type: "success" });
@@ -240,6 +249,57 @@ export function useTeamJoinApplications(cycleId: string) {
         }
       })
       .catch(() => {});
+  }
+
+  function openWithdrawEvaluation(
+    row: TeamJoinApplication,
+    openOrganizationIds: string[],
+    maxTargetOrgs: number
+  ) {
+    const form: WithdrawFormModel = {
+      reason: "",
+      replaceTargets: false,
+      targetOrganizationIds: []
+    };
+    addDialog({
+      title: `撤回评定 · ${rowSubject(row)}`,
+      width: "600px",
+      closeOnClickModal: false,
+      sureBtnLoading: true,
+      contentRenderer: () =>
+        h(WithdrawForm, {
+          ref: withdrawFormRef,
+          formInline: form,
+          canReadOrganizations,
+          openOrganizationIds,
+          maxTargetOrgs
+        }),
+      beforeSure: (done, { closeLoading }) => {
+        withdrawFormRef.value.getRef().validate(async (valid: boolean) => {
+          if (!valid) {
+            closeLoading();
+            return;
+          }
+          try {
+            await withdrawTeamJoinEvaluation(row.id, {
+              expectedUpdatedAt: row.updatedAt,
+              reason: form.reason.trim(),
+              ...(form.replaceTargets
+                ? { targetOrganizationIds: form.targetOrganizationIds }
+                : {})
+            });
+            message("已撤回评定，请核对后重新评定", { type: "success" });
+            done();
+            onSearch();
+          } catch (error: any) {
+            message(teamJoinBizErrorMessage(error, "撤回评定失败"), {
+              type: "error"
+            });
+            closeLoading();
+          }
+        });
+      }
+    });
   }
 
   /** 一键入队（approved；从候选部门选定单一 org → 设部门 + level-1 → joined） */
@@ -287,7 +347,10 @@ export function useTeamJoinApplications(cycleId: string) {
             return;
           }
           try {
-            await joinTeam(row.id, { organizationId: curData.organizationId });
+            await joinTeam(row.id, {
+              organizationId: curData.organizationId,
+              expectedUpdatedAt: row.updatedAt
+            });
             message("入队成功", { type: "success" });
             done();
             onSearch();
@@ -328,6 +391,8 @@ export function useTeamJoinApplications(cycleId: string) {
     canDoGate,
     canDoEvaluate,
     canDoJoin,
+    canWithdrawEvaluation,
+    openWithdrawEvaluation,
     openDetail,
     openGateDialog,
     handleEvaluate,

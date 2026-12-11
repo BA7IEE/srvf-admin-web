@@ -120,6 +120,7 @@ export type TeamJoinApplication = {
   eliminationStage: string | null;
   joinedAt: string | null;
   createdAt: string;
+  updatedAt: string;
 };
 
 export type TjApplicationListQuery = {
@@ -164,6 +165,7 @@ export const markGate = (id: string, body: MarkGateBody) =>
 /** 综合评估入参（后端 `EvaluateTeamJoinApplicationDto`）。 */
 export type EvaluateTjBody = {
   approved: boolean;
+  expectedUpdatedAt?: string;
   note?: string;
   evaluationExtendedUntil?: string;
 };
@@ -175,8 +177,27 @@ export const evaluateTeamJoinApplication = (id: string, body: EvaluateTjBody) =>
     { data: body }
   );
 
+export type WithdrawTjEvaluationBody = {
+  reason: string;
+  expectedUpdatedAt: string;
+  targetOrganizationIds?: string[];
+};
+
+export const withdrawTeamJoinEvaluation = (
+  id: string,
+  body: WithdrawTjEvaluationBody
+) =>
+  http.request<TjApplicationResult>(
+    "post",
+    `/api/admin/v1/team-join/applications/${id}/withdraw-evaluation`,
+    { data: body }
+  );
+
 /** 一键入队入参（后端 `JoinTeamJoinApplicationDto`；从候选部门选定单一 organizationId）。 */
-export type JoinTeamBody = { organizationId: string };
+export type JoinTeamBody = {
+  organizationId: string;
+  expectedUpdatedAt?: string;
+};
 /** 一键入队 `POST .../applications/{id}/join`（rbac: `team-join-application.join.member`；approved 态 → 单事务设部门+级别 level-1 → joined；专业队需对应 gate 过）。 */
 export const joinTeam = (id: string, body: JoinTeamBody) =>
   http.request<TjApplicationResult>(
@@ -262,6 +283,9 @@ export function teamJoinBizErrorMessage(
   if (code === 26031)
     return "这个人在入队当天没有有效保险（26031）：需要本人自购并已核验通过、或已被队内统一保单覆盖，且保障期要覆盖入队当天。请先到队员档案的保险页签确认，再回来办入队";
   if (code === 28242)
-    return "选的部门不在本轮开放清单里，或超过了本轮允许的部门数（28242）：请改选本轮开放的部门，数量也要在上限内";
+    return "所选部门已不符合本轮开放范围、申请候选或数量要求。请检查当前开放部门，必要时撤回评定并改选。";
+  if (code === 28244)
+    return "所选专业队的对应考核未通过或已过期。请撤回评定，补齐考核后重新评定。";
+  if (code === 28245) return "入队申请已经更新，请刷新列表并重新核对后再办理。";
   return data?.message ?? fallback;
 }
