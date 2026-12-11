@@ -16,6 +16,8 @@ const activity = computed(() =>
     : {}
 );
 const type = computed(() => {
+  if (props.review.activityTypeDisplayName)
+    return props.review.activityTypeDisplayName;
   const code = activity.value.activityTypeCode;
   return code === "training" || code === "volunteer"
     ? frozenValueLabels[code]

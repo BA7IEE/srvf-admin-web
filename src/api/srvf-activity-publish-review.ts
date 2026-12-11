@@ -1,6 +1,7 @@
 import { http } from "@/utils/http";
 import type { ApiEnvelope } from "./user";
 import type { ActivityMarkdownContent } from "./srvf-activity";
+import type { AdminActivityPublishReviewReadResponseDto } from "../../.generated/admin/types";
 
 /** Fixed ea4a3579 source contract; tests/fixtures/publish-review-contract.txt provenance. */
 export type PublishReviewStatus =
@@ -37,7 +38,7 @@ export type PublishReview = {
   frozenMetricSets?: Record<string, unknown>[];
   changeDiff?: Record<string, unknown>;
   affectedMemberCount?: number;
-};
+} & Pick<AdminActivityPublishReviewReadResponseDto, "activityTypeDisplayName">;
 export type ReviewAction = "approve" | "return";
 export type ApproveReviewBody = {
   operationKey: string;
