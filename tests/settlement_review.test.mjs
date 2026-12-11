@@ -4,6 +4,7 @@ import {
   reviewCommand,
   reviewStage,
   reviewStatus,
+  settlementReviewReceipt,
   stagePermission
 } from "../src/views/srvf/workbench/settlement-review/state.ts";
 
@@ -95,5 +96,50 @@ test("approval and posting both have to be confirmed before reporting ledger eff
   assert.equal(
     reviewStatus({ ...approved, postingBatchStatusCode: "committed" }),
     "已正式入账"
+  );
+});
+
+test("same-drawer approval receipt follows the authoritative posting batch", () => {
+  const finalApproval = { stage: "final", decision: "approve" };
+  const pending = { effective: false, statusCode: "preparing" };
+  assert.equal(
+    settlementReviewReceipt(finalApproval, pending, ""),
+    "终审通过，正在等待账本处理。"
+  );
+  assert.equal(
+    settlementReviewReceipt(
+      finalApproval,
+      { effective: true, statusCode: "committed" },
+      ""
+    ),
+    "终审通过，已正式入账。"
+  );
+  assert.equal(
+    settlementReviewReceipt(
+      finalApproval,
+      { effective: false, statusCode: "failed" },
+      ""
+    ),
+    "终审通过，本次账本入账失败。"
+  );
+  assert.equal(
+    settlementReviewReceipt(
+      finalApproval,
+      { effective: false, statusCode: "voided" },
+      ""
+    ),
+    "终审通过，入账批次已作废。"
+  );
+  assert.equal(
+    settlementReviewReceipt(finalApproval, pending, "读取失败"),
+    "终审通过，暂时无法确认账本状态。"
+  );
+  assert.equal(
+    settlementReviewReceipt({ stage: "first", decision: "approve" }, null, ""),
+    "首审通过，已交给终审人员。"
+  );
+  assert.match(
+    settlementReviewReceipt({ stage: "final", decision: "return" }, null, ""),
+    /^已退回。/u
   );
 });

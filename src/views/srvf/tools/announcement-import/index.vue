@@ -50,7 +50,9 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
         <strong>先预览（零写入）核对逐行状态，再执行</strong>。执行阶段人只认
         <code>memberNo</code>、组织只认
         <code>code</code
-        >，姓名（<code>displayName</code>）仅供预览辅助核对，绝不自动按姓名落库。
+        >，姓名（<code>realName</code>）仅供预览辅助核对。旧资料里的
+        <code>displayName</code> 会转换为
+        <code>realName</code>，任职和分管执行仍需填写对应的队员编号。
       </p>
       <p class="mt-2">
         若同一批次里任职 / 分管行引用了本批次新建的组织（<code>orgCode</code>
@@ -153,7 +155,7 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
             label="memberNo"
             min-width="110"
           />
-          <el-table-column prop="row.displayName" label="姓名" min-width="90" />
+          <el-table-column prop="row.realName" label="姓名" min-width="90" />
           <el-table-column prop="row.orgCode" label="orgCode" min-width="140" />
           <el-table-column
             prop="row.positionCode"
@@ -194,7 +196,7 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
             label="supervisorMemberNo"
             min-width="140"
           />
-          <el-table-column prop="row.displayName" label="姓名" min-width="90" />
+          <el-table-column prop="row.realName" label="姓名" min-width="90" />
           <el-table-column prop="row.orgCode" label="orgCode" min-width="140" />
           <el-table-column
             prop="row.scopeMode"

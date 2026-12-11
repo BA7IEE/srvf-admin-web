@@ -8,6 +8,7 @@ import {
   type AnnouncementImportRequest,
   type AnnouncementImportResult
 } from "@/api/srvf-announcement-import";
+import { normalizeAnnouncementImportNames } from "./payload";
 
 export const ANNOUNCEMENT_IMPORT_PLACEHOLDER = `{
   "organizations": [
@@ -16,7 +17,7 @@ export const ANNOUNCEMENT_IMPORT_PLACEHOLDER = `{
   "positions": [
     {
       "memberNo": "T0001",
-      "displayName": "张三",
+      "realName": "张三",
       "orgCode": "org-xx-brigade",
       "positionCode": "captain",
       "startedAt": "2026-01-01T00:00:00.000Z"
@@ -25,7 +26,7 @@ export const ANNOUNCEMENT_IMPORT_PLACEHOLDER = `{
   "supervisions": [
     {
       "supervisorMemberNo": "T0001",
-      "displayName": "张三",
+      "realName": "张三",
       "orgCode": "org-xx-brigade",
       "scopeMode": "TREE",
       "startedAt": "2026-01-01T00:00:00.000Z"
@@ -95,7 +96,15 @@ export function useAnnouncementImport() {
         "JSON 顶层必须是对象（{ organizations, positions, supervisions }）";
       return null;
     }
-    return parsed as AnnouncementImportRequest;
+    try {
+      return normalizeAnnouncementImportNames(
+        parsed as AnnouncementImportRequest
+      );
+    } catch (error: unknown) {
+      parseError.value =
+        error instanceof Error ? error.message : "无法核对姓名字段";
+      return null;
+    }
   }
 
   async function runPreview() {

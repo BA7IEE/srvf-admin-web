@@ -1,6 +1,7 @@
 import type {
   AdminAttendanceSettlementListItemDto,
   AdminSettlementApproveCommandDto,
+  AdminSettlementPostingBatchDto,
   AdminSettlementReviewDetailDto
 } from "../../../../../.generated/admin/types";
 
@@ -66,4 +67,23 @@ export function reviewStatus(row: AdminAttendanceSettlementListItemDto) {
       ? "已正式入账"
       : "终审通过，尚未入账";
   return "状态待核实";
+}
+
+export function settlementReviewReceipt(
+  receipt: { stage: SettlementStage; decision: SettlementDecision } | null,
+  batch: Pick<
+    AdminSettlementPostingBatchDto,
+    "effective" | "statusCode"
+  > | null,
+  batchError: string
+): string {
+  if (!receipt) return "";
+  if (receipt.decision === "return")
+    return "已退回。提交人可修改后重新提交，新版本会重新开始首审。";
+  if (receipt.stage === "first") return "首审通过，已交给终审人员。";
+  if (batch?.effective) return "终审通过，已正式入账。";
+  if (batchError) return "终审通过，暂时无法确认账本状态。";
+  if (batch?.statusCode === "failed") return "终审通过，本次账本入账失败。";
+  if (batch?.statusCode === "voided") return "终审通过，入账批次已作废。";
+  return "终审通过，正在等待账本处理。";
 }

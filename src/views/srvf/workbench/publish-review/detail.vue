@@ -60,7 +60,9 @@ const loading = ref(false),
 const error = ref("");
 const pending = ref<PendingDecision | null>(null),
   lastReceipt = ref<PendingDecision | null>(null);
-const dialog = ref<ReviewAction | null>(null),
+// Keep the confirmed action visible while the dialog's leave animation runs.
+const dialogOpen = ref(false),
+  dialog = ref<ReviewAction>("approve"),
   note = ref(""),
   confirmed = ref(false);
 const openedSections = ref<number[]>([]);
@@ -157,7 +159,7 @@ function hidePreviousIdentity() {
   review.value = null;
   pending.value = null;
   lastReceipt.value = null;
-  dialog.value = null;
+  dialogOpen.value = false;
   note.value = "";
   confirmed.value = false;
   permissions.value = [];
@@ -207,7 +209,7 @@ async function load() {
   error.value = "";
   review.value = null;
   openedSections.value = [];
-  dialog.value = null;
+  dialogOpen.value = false;
   confirmed.value = false;
   pending.value = null;
   lastReceipt.value = null;
@@ -249,13 +251,14 @@ async function load() {
 function open(action: ReviewAction) {
   if (action === "approve" ? !canApprove.value : !canReturn.value) return;
   dialog.value = action;
+  dialogOpen.value = true;
   note.value = "";
   confirmed.value = false;
   error.value = "";
 }
 function cancel() {
   if (!busy.value) {
-    dialog.value = null;
+    dialogOpen.value = false;
     confirmed.value = false;
   }
 }
@@ -288,7 +291,7 @@ async function transmit(original: PendingDecision, round: number) {
       error.value =
         "已收到成功回执，但本机归档失败。请保存回执后继续；不会发送新的决定。";
     }
-    dialog.value = null;
+    dialogOpen.value = false;
     try {
       review.value = await read(round);
     } catch {
@@ -299,7 +302,7 @@ async function transmit(original: PendingDecision, round: number) {
     if (round !== generation || disposed) return;
     const failure = decisionFailure(e);
     error.value = failure.message;
-    dialog.value = null;
+    dialogOpen.value = false;
     if (failure.code === 20143 && pending.value) {
       pending.value = { ...pending.value, keyConflict: true };
       try {
@@ -313,7 +316,7 @@ async function transmit(original: PendingDecision, round: number) {
 async function submit() {
   if (
     busy.value ||
-    !dialog.value ||
+    !dialogOpen.value ||
     !review.value ||
     !confirmed.value ||
     locked.value
@@ -350,7 +353,7 @@ async function submit() {
       review.value = latest;
       policyCoverage.value = latestPolicies;
       policyError.value = "";
-      dialog.value = null;
+      dialogOpen.value = false;
       confirmed.value = false;
       throw Error("申请内容或状态已变化，请重新核对后决定。本次尚未发送。");
     }
@@ -645,7 +648,7 @@ onBeforeUnmount(() => {
       </el-card>
     </template>
     <el-dialog
-      :model-value="!!dialog"
+      :model-value="dialogOpen"
       :title="dialog === 'approve' ? approveTitle : '退回修改'"
       width="600px"
       :close-on-click-modal="false"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef } from "vue";
+import { computed, onMounted, ref, shallowRef, watch } from "vue";
 import { dayjs } from "element-plus";
 import { bizErrorMessage } from "@/api/srvf-error";
 import {
@@ -19,6 +19,7 @@ import {
   reviewCommand,
   reviewStage,
   reviewStatus,
+  settlementReviewReceipt,
   stagePermission,
   type SettlementDecision,
   type SettlementStage
@@ -103,7 +104,12 @@ const dialog = ref<SettlementDecision | null>(null);
 const note = ref("");
 const busy = ref(false);
 const decisionError = ref("");
-const receipt = ref("");
+const receipt = shallowRef<Pick<PendingReview, "stage" | "decision"> | null>(
+  null
+);
+const receiptMessage = computed(() =>
+  settlementReviewReceipt(receipt.value, batch.value, batchError.value)
+);
 const pending = shallowRef<PendingReview | null>(null);
 const dialogOpen = computed({
   get: () => dialog.value !== null,
@@ -167,7 +173,8 @@ async function loadDetail(row: ReviewRow, nextPage = detailPage.value) {
   detailPage.value = nextPage;
   detailLoading.value = true;
   detailError.value = "";
-  batch.value = null;
+  if (batch.value?.settlementVersionId !== row.settlementVersionId)
+    batch.value = null;
   batchError.value = "";
   try {
     const result = await api.AdminAttendanceSettlementsControllerReviewDetail(
@@ -183,24 +190,8 @@ async function loadDetail(row: ReviewRow, nextPage = detailPage.value) {
       return;
     }
     detail.value = result.data;
-    if (result.data.version.statusCode === "approved") {
-      try {
-        const posting =
-          await api.AdminAttendanceSettlementsControllerPostingBatch(
-            row.settlementVersionId
-          );
-        if (request !== detailRequest) return;
-        if (
-          posting.code === 0 &&
-          posting.data?.settlementVersionId === row.settlementVersionId
-        )
-          batch.value = posting.data;
-        else batchError.value = "暂时无法确认入账进度，请刷新后再看。";
-      } catch (error) {
-        if (request === detailRequest)
-          batchError.value = bizErrorMessage(error, "入账进度读取失败");
-      }
-    }
+    if (result.data.version.statusCode === "approved")
+      await loadPostingBatch(row, request);
   } catch (error) {
     if (request === detailRequest)
       detailError.value = bizErrorMessage(error, "结算详情加载失败");
@@ -212,12 +203,58 @@ async function loadDetail(row: ReviewRow, nextPage = detailPage.value) {
   }
 }
 
+async function loadPostingBatch(row: ReviewRow, request: number) {
+  const stillSelected = () =>
+    request === detailRequest &&
+    drawerOpen.value &&
+    selected.value?.settlementVersionId === row.settlementVersionId;
+
+  try {
+    const posting = await api.AdminAttendanceSettlementsControllerPostingBatch(
+      row.settlementVersionId
+    );
+    if (!stillSelected()) return;
+    if (
+      posting.code === 0 &&
+      posting.data?.settlementVersionId === row.settlementVersionId
+    )
+      batch.value = posting.data;
+    else batchError.value = "暂时无法确认入账进度，请刷新后再看。";
+  } catch (error) {
+    if (stillSelected())
+      batchError.value = bizErrorMessage(error, "入账进度读取失败");
+  }
+}
+
+watch(
+  [drawerOpen, selected, batch, batchError, detailLoading, busy],
+  ([open, row, latest, error, loading, deciding], _, onCleanup) => {
+    if (
+      !open ||
+      !row ||
+      error ||
+      loading ||
+      deciding ||
+      latest?.settlementVersionId !== row.settlementVersionId ||
+      (latest.statusCode !== "preparing" && latest.statusCode !== "ready")
+    )
+      return;
+
+    const request = detailRequest;
+    const timer = window.setTimeout(
+      () => void loadPostingBatch(row, request),
+      1200
+    );
+    onCleanup(() => window.clearTimeout(timer));
+  }
+);
+
 function openDetail(row: ReviewRow) {
   selected.value = row;
   drawerOpen.value = true;
   detail.value = null;
   showLedger.value = false;
-  receipt.value = "";
+  receipt.value = null;
   decisionError.value = "";
   void loadDetail(row, 1);
 }
@@ -317,12 +354,7 @@ async function decide() {
     }
     pending.value = null;
     dialog.value = null;
-    receipt.value =
-      decision === "return"
-        ? "已退回。提交人可修改后重新提交，新版本会重新开始首审。"
-        : stage === "first"
-          ? "首审通过，已交给终审人员。"
-          : "终审通过，正在等待账本处理。";
+    receipt.value = { stage, decision };
     const updated: ReviewRow = {
       ...value,
       statusCode: result.data.versionStatusAfter,
@@ -462,9 +494,9 @@ onMounted(() => {
           show-icon
         />
         <el-alert
-          v-if="receipt"
+          v-if="receiptMessage"
           class="mt-3"
-          :title="receipt"
+          :title="receiptMessage"
           type="success"
           :closable="false"
           show-icon
