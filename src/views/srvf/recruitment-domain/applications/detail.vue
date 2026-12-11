@@ -61,7 +61,7 @@ function fmt(t?: string | null) {
   return t ? dayjs(t).format("YYYY-MM-DD HH:mm") : "—";
 }
 function marked(code: string) {
-  return props.app?.thresholdMarks?.[code] === true;
+  return Boolean(props.app?.thresholdMarks?.[code]);
 }
 /**
  * 模板里 `v-for` 出的是全部五项，类型上无法收窄到「可手标的三项」，

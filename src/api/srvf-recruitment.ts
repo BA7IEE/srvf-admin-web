@@ -132,8 +132,8 @@ export const getPublicityList = (id: string) =>
 
 /* ============================ 招新报名 application ============================ */
 
-/** 门槛标记（后端 inline object,键为 THRESHOLD_CODES,值 boolean；松类型防御取值）。 */
-export type ThresholdMarks = Record<string, boolean> | null;
+/** 已完成门槛的标记，保留后端返回的完成时间和操作人。 */
+export type ThresholdMarks = Record<string, { at: string; by: string }> | null;
 
 /** 招新报名（后端 `RecruitmentApplicationAdminDto`）。列表掩码身份证/手机,详情全显（读 PII 记审计）。 */
 export type RecruitmentApplication = {
