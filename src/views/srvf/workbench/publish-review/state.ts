@@ -79,6 +79,7 @@ export function projectReview(
   if (policies) result.issues.push(...policies.issues);
   if (
     review.snapshot.schemaVersion === 9 &&
+    !policies?.activityContributionOnlyInitial &&
     [review.snapshot, review.snapshot.base].some(
       value =>
         !objectValue(value) ||

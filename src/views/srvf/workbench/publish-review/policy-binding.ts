@@ -34,6 +34,7 @@ export type PolicyCoverage = {
   reviewId: string;
   activityId: string;
   snapshotHash: string;
+  activityContributionOnlyInitial: boolean;
   versions: PolicyVersionView[];
   facts: PolicyFacts;
   issues: string[];
@@ -261,6 +262,17 @@ export function bindReferencedPolicies(
     changeFacts(review) !== null;
   const before = review.snapshot.base;
   const after = review.snapshot;
+  const activityContributionOnlyInitial =
+    review.requestType === "initial" &&
+    review.directPublish === false &&
+    after.schemaVersion === 9 &&
+    after.timePolicySelectionExplicit === false &&
+    after.contributionPolicySelectionExplicit === true &&
+    object(before) &&
+    before.timePolicyPointers === null &&
+    after.timePolicyPointers === null &&
+    object(before.contributionPolicyPointers) &&
+    object(after.contributionPolicyPointers);
   if (
     review.requestType === "initial" &&
     object(before) &&
@@ -350,6 +362,7 @@ export function bindReferencedPolicies(
       const name = (v: PolicyVersionView) =>
         `政策 ${v.policyId} · 版本 ${v.version} · 版本标识 ${v.versionId}`;
       const items = Object.entries(selection.items);
+      let activityContributionKey: string | undefined;
       for (const [key, value] of items) {
         const item = row(value, ["scope", "selection"]),
           s = scope(item.scope);
@@ -358,12 +371,12 @@ export function bindReferencedPolicies(
         const chosen = row(item.selection, ["mode", "pointer"]);
         let display = "沿用上层设置";
         if (chosen.mode === "explicit") {
+          const selectedPointer = pointer(chosen.pointer, kind);
           display = name(
-            lookup(
-              pointer(chosen.pointer, kind),
-              `${prefix}·${label(s)}·显式选择`
-            )
+            lookup(selectedPointer, `${prefix}·${label(s)}·显式选择`)
           );
+          if (kind === "contribution" && s.layerCode === "activity")
+            activityContributionKey = pointerKey(selectedPointer);
         } else if (chosen.mode !== "inherit" || chosen.pointer !== null) fail();
         selected.push({
           label: label(s),
@@ -376,7 +389,11 @@ export function bindReferencedPolicies(
               (s.layerCode === "activity" && chosen.mode === "inherit")
             )) ||
           (kind === "contribution" &&
-            !(s.layerCode === "activity" && chosen.mode === "inherit"))
+            !(
+              s.layerCode === "activity" &&
+              chosen.mode ===
+                (activityContributionOnlyInitial ? "explicit" : "inherit")
+            ))
         )
           issues.push("存在活动、场次或岗位政策覆盖，本轮不支持通过。");
       }
@@ -470,8 +487,15 @@ export function bindReferencedPolicies(
               (v.effectiveUntil === null ? null : date(v.effectiveUntil))
           )
             fail();
-          if (x.sourceLayerCode !== "template")
+          if (activityContributionOnlyInitial) {
+            if (
+              x.sourceLayerCode !== "activity" ||
+              activityContributionKey !== pointerKey(x.pointer as Row)
+            )
+              fail();
+          } else if (x.sourceLayerCode !== "template") {
             issues.push("贡献政策含非模板默认来源，本轮不支持通过。");
+          }
         }
         resolved.push({
           label: label(s),
@@ -592,6 +616,7 @@ export function bindReferencedPolicies(
     reviewId: review.id,
     activityId: review.activityId,
     snapshotHash: String(data.snapshotHash),
+    activityContributionOnlyInitial,
     versions,
     facts,
     issues: [...new Set(issues)]
