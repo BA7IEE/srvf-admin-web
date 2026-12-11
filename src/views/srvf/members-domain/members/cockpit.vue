@@ -570,6 +570,9 @@ async function handleOffboard() {
         { confirmButtonText: "知道了", type: "success" }
       ).catch(() => {});
       fetchDetail();
+      msOnSearch();
+      paOnSearch();
+      ssOnSearch();
     }
   } catch (error: any) {
     message(memberOffboardBizErrorMessage(error, "离队失败"), {
