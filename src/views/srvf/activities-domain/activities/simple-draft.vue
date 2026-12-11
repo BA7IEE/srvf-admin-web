@@ -157,10 +157,12 @@ const rules: FormRules = {
           value !== null &&
           (!Number.isInteger(value) || value < 1 || value > 2147483647)
         )
-          callback(new Error("人数须为 1 至 2147483647 的整数，或明确不限"));
+          callback(
+            new Error("人数须为 1 至 2147483647 的整数，或勾选「不限人数」。")
+          );
         else callback();
       },
-      trigger: "change"
+      trigger: ["change", "blur"]
     }
   ]
 };
@@ -679,7 +681,6 @@ onBeforeUnmount(() => {
               v-if="fields.capacity !== null"
               v-model="fields.capacity"
               class="ml-3"
-              :min="1"
               :max="2147483647"
               :precision="0"
               aria-label="本次人数上限"
