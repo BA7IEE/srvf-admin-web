@@ -25,6 +25,7 @@ const props = withDefaults(
     orgOptions?: Option[];
     contentId?: string;
     ensureUploadContentId?: () => Promise<string>;
+    resolveImages?: (body: string) => Promise<Record<string, string>>;
   }>(),
   {
     formInline: () => ({
@@ -155,6 +156,7 @@ defineExpose({ getRef, flushBody });
         v-model="model.body"
         :upload-content-id="contentId"
         :ensure-upload-content-id="ensureUploadContentId"
+        :resolve-images="resolveImages"
       />
     </el-form-item>
     <el-form-item label="标签">

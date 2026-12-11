@@ -43,8 +43,11 @@ test("new-content image upload auto-saves a draft instead of only blocking", () 
   assert.match(hook, /contentId: persistedId/);
   assert.match(
     hook,
-    /if \(persistedId\) \{\s*const \{ contentTypeCode, \.\.\.otherChanges \} = payload;\s*await updateContent\(\s*persistedId,/
+    /if \(persistedId\) \{\s*const \{ contentTypeCode, body, \.\.\.otherChanges \} = payload;\s*await updateContent\(\s*persistedId,/
   );
   assert.match(hook, /请先填写标题和内容类型，系统会自动保存草稿并插入图片/);
+  assert.match(hook, /body !== savedBody \? \{ body \} : \{\}/);
+  assert.match(editor, /att\.ownerId !== contentId/);
+  assert.match(editor, /insertImage\(f, att\.id\)/);
   assert.doesNotMatch(hook, /contentId: isEdit && row \? row\.id : ""/);
 });

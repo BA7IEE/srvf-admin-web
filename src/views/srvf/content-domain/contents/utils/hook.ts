@@ -24,12 +24,31 @@ import {
   CONTENT_STATUS_LABEL,
   CONTENT_STATUS_TAG,
   VISIBILITY_LABEL,
+  type ContentDetail,
   type ContentListItem,
   type ContentListQuery
 } from "@/api/srvf-content";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 
 type Option = { label: string; value: string };
+
+function previewUrls(detail: ContentDetail): Record<string, string> {
+  const images = detail.attachments.filter(
+    attachment => attachment.kind === "image" && attachment.url !== null
+  );
+  return Object.fromEntries(
+    images.map(attachment => [attachment.id, attachment.url!])
+  );
+}
+
+function readEditorBody(detail: ContentDetail, images: Record<string, string>) {
+  if (typeof detail.rawBody === "string") return detail.rawBody;
+  // 兼容旧接口，只还原当前内容附件列表里确知的图片 URL。
+  let body = detail.body;
+  for (const [id, url] of Object.entries(images))
+    body = body.split(url).join(`attachment:${id}`);
+  return body;
+}
 
 export function useContents() {
   const dict = useSrvfDictStoreHook();
@@ -192,6 +211,7 @@ export function useContents() {
       ensureOrgOptions()
     ]);
     const isEdit = title === "编辑";
+    let images: Record<string, string> = {};
     let initial: ContentFormModel = {
       title: "",
       summary: "",
@@ -205,19 +225,19 @@ export function useContents() {
     if (isEdit && row) {
       try {
         const { code, data } = await getContent(row.id);
-        if (code === 0) {
-          initial = {
-            title: data.title,
-            summary: data.summary ?? "",
-            body: data.body,
-            contentTypeCode: data.contentTypeCode,
-            visibilityCode:
-              data.visibilityCode as ContentFormModel["visibilityCode"],
-            visibleOrganizationIds: data.visibleOrganizationIds ?? [],
-            tags: data.tags ?? [],
-            pinned: data.pinned
-          };
-        }
+        if (code !== 0) throw new Error("加载内容详情失败");
+        images = previewUrls(data);
+        initial = {
+          title: data.title,
+          summary: data.summary ?? "",
+          body: readEditorBody(data, images),
+          contentTypeCode: data.contentTypeCode,
+          visibilityCode:
+            data.visibilityCode as ContentFormModel["visibilityCode"],
+          visibleOrganizationIds: data.visibleOrganizationIds ?? [],
+          tags: data.tags ?? [],
+          pinned: data.pinned
+        };
       } catch (error: any) {
         message(bizErrorMessage(error, "加载内容详情失败"), {
           type: "error"
@@ -227,6 +247,7 @@ export function useContents() {
     }
     let persistedId = isEdit && row ? row.id : "";
     let savedType = initial.contentTypeCode;
+    let savedBody = initial.body;
     let ensureInFlight: Promise<string> | null = null;
 
     function buildPayload(curData: ContentFormModel, bodyOverride?: string) {
@@ -278,6 +299,7 @@ export function useContents() {
           }
           persistedId = data.id;
           savedType = payload.contentTypeCode;
+          savedBody = payload.body;
           dialogOptions.props = {
             ...dialogOptions.props,
             contentId: persistedId
@@ -312,7 +334,8 @@ export function useContents() {
         originalType: initial.contentTypeCode,
         orgOptions: orgOptions.value,
         contentId: persistedId,
-        ensureUploadContentId: ensureDraft
+        ensureUploadContentId: ensureDraft,
+        resolveImages: async () => images
       },
       contentRenderer: () => h(ContentForm, { ref: formRef }),
       beforeSure: (done, { options, closeLoading }) => {
@@ -327,11 +350,12 @@ export function useContents() {
           const payload = buildPayload(curData, curData.body);
           try {
             if (persistedId) {
-              const { contentTypeCode, ...otherChanges } = payload;
-              await updateContent(
-                persistedId,
-                contentTypeCode === savedType ? otherChanges : payload
-              );
+              const { contentTypeCode, body, ...otherChanges } = payload;
+              await updateContent(persistedId, {
+                ...otherChanges,
+                ...(contentTypeCode !== savedType ? { contentTypeCode } : {}),
+                ...(body !== savedBody ? { body } : {})
+              });
               message(isEdit ? "修改成功" : "新建草稿成功", {
                 type: "success"
               });
