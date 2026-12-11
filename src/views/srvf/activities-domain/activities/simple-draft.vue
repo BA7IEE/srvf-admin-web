@@ -166,6 +166,11 @@ const rules: FormRules = {
 };
 
 let generation = 0;
+function showRegistrationFormSaved() {
+  notice.value = "报名表已保存。";
+  void load();
+}
+
 async function load() {
   const round = ++generation;
   loading.value = true;
@@ -459,7 +464,14 @@ function preventClose(e: BeforeUnloadEvent) {
 }
 window.addEventListener("storage", accountChanged);
 window.addEventListener("beforeunload", preventClose);
-watch(id, load, { immediate: true });
+watch(
+  id,
+  () => {
+    notice.value = "";
+    void load();
+  },
+  { immediate: true }
+);
 onBeforeRouteLeave(confirmLeave);
 onBeforeRouteUpdate(confirmLeave);
 onBeforeUnmount(() => {
@@ -549,6 +561,7 @@ onBeforeUnmount(() => {
       type="success"
       :closable="false"
       :title="notice"
+      role="status"
     />
     <el-alert
       v-if="storageWarning"
@@ -618,7 +631,7 @@ onBeforeUnmount(() => {
         <ActivityRegistrationQuestions
           :key="id"
           :activity-id="id"
-          @saved="load"
+          @saved="showRegistrationFormSaved"
         />
       </el-card>
       <el-card v-if="editing" shadow="never" class="mb-3">
