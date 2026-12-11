@@ -511,13 +511,22 @@ onBeforeUnmount(() => {
             此详情链接可收藏，用本人账号重新打开；刷新和返回不依赖活动列表能否看到草稿。
           </p>
         </template>
-        <SessionLocationEditor
-          v-else-if="managedDraft && !accountInvalid"
-          :key="id"
-          :activity-id="id"
-          :allow-single-session="managedDraft.allowSingleSession"
-          status="draft"
-        />
+        <template v-else-if="managedDraft && !accountInvalid">
+          <p class="my-3 text-sm">
+            {{
+              managedDraft.allowSingleSession
+                ? "这份草稿使用抽签或资格排序。"
+                : "这份草稿包含多个场次。"
+            }}
+            这里可以修改场次地点。要编辑场次、岗位或报名规则，请在队员端打开「活动管理」，找到同一份草稿，再进入「活动设置」。
+          </p>
+          <SessionLocationEditor
+            :key="id"
+            :activity-id="id"
+            :allow-single-session="managedDraft.allowSingleSession"
+            status="draft"
+          />
+        </template>
       </template>
     </SrvfDetailShell>
     <el-alert
