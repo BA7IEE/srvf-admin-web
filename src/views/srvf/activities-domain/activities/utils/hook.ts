@@ -553,8 +553,14 @@ export function useActivities() {
                 row.statusCode === "terminated";
               try {
                 const body = buildUpdate(curData, original);
-                if (Object.keys(body).length)
+                if (Object.keys(body).length) {
+                  if (original.statusCode === "draft") {
+                    if (!detail?.updatedAt)
+                      throw new Error("无法核对草稿版本，请重新打开");
+                    body.expectedUpdatedAt = detail.updatedAt;
+                  }
                   await updateActivity(row.id, body);
+                }
               } catch (err: any) {
                 // 终态被拒时给准确成因,别让人以为是自己填错了哪一项
                 if (isTerminal && Number(err?.response?.data?.code) === 20030) {

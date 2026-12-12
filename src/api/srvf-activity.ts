@@ -186,7 +186,9 @@ export type CreateActivityBody = {
 };
 
 /** 只提交有变更的活动字段。 */
-export type UpdateActivityBody = Partial<CreateActivityBody>;
+export type UpdateActivityBody = Partial<CreateActivityBody> & {
+  expectedUpdatedAt?: string;
+};
 
 /** 取消活动入参（后端 `CancelActivityDto`；cancelReason 可选 ≤ 500）。 */
 export type CancelActivityBody = {
@@ -291,6 +293,9 @@ export function activityBizErrorMessage(
     error as { response?: { data?: { code?: unknown; message?: string } } }
   )?.response?.data;
   const code = Number(data?.code);
+  if (code === 20255)
+    return "草稿已被修改，本次没有保存。请复制要保留的内容，关闭后重新打开草稿再修改。";
+  if (code === 20032) return "活动已送审，暂时不能修改。你的输入仍在当前窗口。";
   if (code === 20030)
     return "活动当前状态不允许这个操作（20030）：可能已被他人发布/取消/完结，请刷新后按最新状态重试";
   if (code === 20122)
