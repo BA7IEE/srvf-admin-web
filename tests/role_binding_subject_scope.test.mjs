@@ -5,7 +5,8 @@ import {
   collectOrganizationNames,
   organizationScopeLabel,
   organizationScopeActionBlockReason,
-  canRevokeUnresolvedInactiveOrganization
+  canRevokeUnresolvedInactiveOrganization,
+  organizationOptionLabel
 } from "../src/views/srvf/org-hr/role-bindings/utils/role-binding-view.ts";
 
 test("主体搜索使用后端主体查询字段并剔除空白", () => {
@@ -163,4 +164,11 @@ test("仅对范围失效且名称无法读取的明确组织允许收回", () =>
       false
     );
   }
+});
+
+test("组织选择项按真实层级和唯一标识区分同名，缺树时不猜层级", () => {
+  const names = new Map([["a", "总队 / 合成队"], ["b", "总队 / 合成队"]]);
+  assert.equal(organizationOptionLabel("a", "合成队", names), "总队 / 合成队（组织标识：a）");
+  assert.equal(organizationOptionLabel("b", "合成队", names), "总队 / 合成队（组织标识：b）");
+  assert.equal(organizationOptionLabel("c", "合成队", names), "合成队（组织标识：c）");
 });

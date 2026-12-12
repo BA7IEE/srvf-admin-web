@@ -32,7 +32,8 @@ import {
   collectOrganizationNames,
   organizationScopeLabel,
   organizationScopeActionBlockReason,
-  canRevokeUnresolvedInactiveOrganization
+  canRevokeUnresolvedInactiveOrganization,
+  organizationOptionLabel
 } from "./role-binding-view";
 import {
   getActivities,
@@ -454,8 +455,20 @@ export function useRoleBindings() {
         })
         .catch(() => {}),
       getOrgOptions({ limit: 100 })
-        .then(({ code, data }) => {
-          if (isCurrentSession() && code === 0) orgOptions.value = data.items;
+        .then(async ({ code, data }) => {
+          if (!isCurrentSession() || code !== 0) return;
+          let names = new Map<string, string>();
+          try {
+            const tree = await getOrgTreeOptions();
+            if (tree.code === 0) names = collectOrganizationNames(tree.data);
+          } catch {
+            // 目录读取失败时保留既有选项名称及唯一标识，不猜测层级。
+          }
+          if (!isCurrentSession()) return;
+          orgOptions.value = data.items.map(item => ({
+            ...item,
+            label: organizationOptionLabel(item.id, item.label, names)
+          }));
         })
         .catch(() => {}),
       getActivityOptions({ limit: 100 })

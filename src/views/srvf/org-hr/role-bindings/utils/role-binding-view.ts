@@ -73,3 +73,12 @@ export function organizationScopeActionBlockReason(
   }
   return null;
 }
+
+/** 选择组织时同时显示可读层级和唯一标识，避免同名选项不可区分。 */
+export function organizationOptionLabel(
+  id: string,
+  fallback: string,
+  names: Map<string, string>
+): string {
+  return `${names.get(id) || fallback}（组织标识：${id}）`;
+}
