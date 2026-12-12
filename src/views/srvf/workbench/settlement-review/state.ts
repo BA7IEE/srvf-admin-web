@@ -31,6 +31,8 @@ export function reviewStage(
     version.evidenceSealId.length < 8 ||
     !version.contentHash ||
     !row.reviewStage ||
+    (row.reviewStage === "final" &&
+      detail.isCurrentUserFirstReviewer !== false) ||
     !hasPermission(stagePermission[row.reviewStage])
   )
     return null;

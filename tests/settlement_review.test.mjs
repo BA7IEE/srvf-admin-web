@@ -15,6 +15,7 @@ const row = {
   reviewStage: "first"
 };
 const detail = {
+  isCurrentUserFirstReviewer: false,
   version: {
     id: row.settlementVersionId,
     statusCode: "submitted",
@@ -63,6 +64,29 @@ test("stage buttons require the matching permission, exact version and a distinc
       first
     ),
     null
+  );
+});
+
+test("final actions require the server to confirm this account did not complete first review", () => {
+  const finalRow = { ...row, reviewStage: "final" };
+  const dual = permission => first(permission) || final(permission);
+
+  assert.equal(
+    reviewStage(
+      finalRow,
+      { ...detail, isCurrentUserFirstReviewer: true },
+      "dual-reviewer",
+      dual
+    ),
+    null
+  );
+  assert.equal(
+    reviewStage(finalRow, { version: detail.version }, "dual-reviewer", dual),
+    null
+  );
+  assert.equal(
+    reviewStage(finalRow, detail, "different-reviewer", final),
+    "final"
   );
 });
 

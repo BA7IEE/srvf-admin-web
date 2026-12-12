@@ -608,7 +608,10 @@ onMounted(() => {
                 ? "未能确认当前账号，暂时只能查看。"
                 : selected.submittedBy?.id === reviewerId
                   ? "这是你提交的版本，需要由其他人员审核。"
-                  : "当前账号只能查看这份版本。"
+                  : selected.reviewStage === "final" &&
+                      detail.isCurrentUserFirstReviewer === true
+                    ? "你已完成这份版本的首审，请由其他有权限的人员终审。"
+                    : "当前账号只能查看这份版本。"
             }}
           </p>
           <div v-if="stage" class="mt-4">
