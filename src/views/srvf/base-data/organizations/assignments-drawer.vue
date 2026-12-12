@@ -192,9 +192,15 @@ async function openAssignDialog() {
           onSearch();
           emit("assigned");
         } catch (error: any) {
-          message(bizErrorMessage(error, "任命失败"), {
-            type: "error"
-          });
+          const reason = bizErrorMessage(error, "任命失败");
+          if (error?.response?.status === 409) {
+            message(reason + "。请关闭弹窗，核对刷新后的在任职务再操作。", {
+              type: "error"
+            });
+            void onSearch();
+          } else {
+            message(reason, { type: "error" });
+          }
           closeLoading();
         }
       });
