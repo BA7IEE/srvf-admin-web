@@ -441,7 +441,12 @@ onMounted(async () => {
         <dl class="cockpit-facts" aria-label="活动摘要">
           <div>
             <dt>活动类型</dt>
-            <dd>{{ activityTypeText(detail.activityTypeCode) }}</dd>
+            <dd>
+              {{
+                detail.activityTypeDisplayName ||
+                activityTypeText(detail.activityTypeCode)
+              }}
+            </dd>
           </div>
           <div>
             <dt>地点</dt>

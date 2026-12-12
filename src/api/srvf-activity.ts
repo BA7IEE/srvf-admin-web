@@ -110,6 +110,8 @@ export const getActivityOptions = (params?: {
  * 在列表项基础上多出：报名补充说明 + 发布/取消审计字段 + 报名表/相册/正文 Json（本轮头部仅用基础字段）。
  */
 export type ActivityDetail = ActivityItem & {
+  /** 后端活动详情提供的已授权类型名称。 */
+  activityTypeDisplayName?: string | null;
   /** 报名补充说明（可空；≤ 500） */
   registrationNotes: string | null;
   /** 发布人 User.id（发布前为 null） */
