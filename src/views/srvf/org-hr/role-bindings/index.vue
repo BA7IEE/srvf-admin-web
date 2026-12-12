@@ -53,7 +53,8 @@ const {
   dataList,
   pagination,
   bindingScopeLabel,
-  isActivityLabelPending,
+  isScopeActionPending,
+  sessionChanged,
   onSearch,
   retryFailedLoad,
   onFilterChange,
@@ -67,13 +68,28 @@ const {
   handleCurrentChange
 } = useRoleBindings();
 
+function reloadAfterSessionChange() {
+  window.location.reload();
+}
+
 onMounted(() => {
   onSearch();
 });
 </script>
 
 <template>
+  <div v-if="sessionChanged" class="main">
+    <el-alert type="warning" :closable="false" show-icon>
+      <template #title>
+        <span>登录状态已在其他页面发生变化，请重新加载后继续。</span>
+        <el-button link type="primary" @click="reloadAfterSessionChange">
+          重新加载
+        </el-button>
+      </template>
+    </el-alert>
+  </div>
   <SrvfListPage
+    v-else
     :can-read="canRead"
     title="角色绑定"
     intro="角色绑定 = 把角色授予某个主体（用户 / 队员 / 任职）并限定生效范围；「系统管理 → 角色权限」定义的是角色本身有哪些权限，两者配合使用。范围授权已对队员轴与参与域生效；具体能读能写仍取决于角色带的动作码与这条绑定的资源范围。"
@@ -217,7 +233,7 @@ onMounted(() => {
         link
         :size="size"
         :icon="useRenderIcon(EditPen)"
-        :disabled="isActivityLabelPending(row)"
+        :disabled="isScopeActionPending(row)"
         @click="openEditDialog(row)"
       >
         备注
@@ -249,7 +265,7 @@ onMounted(() => {
         link
         :type="row.status === 'SUSPENDED' ? 'success' : 'warning'"
         :size="size"
-        :disabled="isActivityLabelPending(row)"
+        :disabled="isScopeActionPending(row)"
         @click="handleToggleSuspend(row)"
       >
         {{ row.status === "SUSPENDED" ? "恢复" : "暂停" }}
@@ -261,7 +277,7 @@ onMounted(() => {
         type="danger"
         :size="size"
         :icon="useRenderIcon(Delete)"
-        :disabled="isActivityLabelPending(row)"
+        :disabled="isScopeActionPending(row)"
         @click="handleDelete(row)"
       >
         收回
