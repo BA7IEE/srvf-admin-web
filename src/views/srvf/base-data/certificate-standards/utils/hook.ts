@@ -637,6 +637,7 @@ export function useCertificateStandards() {
     if (row.standardId !== selectedStandard.value?.id) return;
     const current = policyList.value.find(p => p.status === "ACTIVE");
     const lines = [
+      `证书标准：${selectedStandard.value.name}（${selectedStandard.value.code}）`,
       `· 版本 v${row.version} 将成为这个标准唯一生效的认定规则。`,
       current
         ? `· 当前生效的 v${current.version} 会在同一个事务里被退役。`
@@ -659,6 +660,12 @@ export function useCertificateStandards() {
     )
       .then(async () => {
         try {
+          if (row.standardId !== selectedStandard.value?.id) {
+            message("当前证书标准已改变，请重新核对后再操作。", {
+              type: "warning"
+            });
+            return;
+          }
           await activateRecognitionPolicy(row.id);
           message("已激活", { type: "success" });
           fetchPolicies();
@@ -675,7 +682,7 @@ export function useCertificateStandards() {
   function handleDeletePolicy(row: RecognitionPolicy) {
     if (row.standardId !== selectedStandard.value?.id) return;
     ElMessageBox.confirm(
-      `确定要删除草稿版本 v${row.version} 吗？只有草稿能删，删除后不影响任何已生效或已退役的版本。`,
+      `确定要删除「${selectedStandard.value.name}」（${selectedStandard.value.code}）的草稿版本 v${row.version} 吗？只有草稿能删，删除后不影响任何已生效或已退役的版本。`,
       "删除认定规则",
       {
         confirmButtonText: "确定删除",
@@ -685,6 +692,12 @@ export function useCertificateStandards() {
     )
       .then(async () => {
         try {
+          if (row.standardId !== selectedStandard.value?.id) {
+            message("当前证书标准已改变，请重新核对后再操作。", {
+              type: "warning"
+            });
+            return;
+          }
           await deleteRecognitionPolicy(row.id);
           message("删除成功", { type: "success" });
           fetchPolicies();
