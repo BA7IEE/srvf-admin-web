@@ -3,6 +3,7 @@ import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
 import { addDialog } from "@/components/ReDialog";
+import { publishReceiptMessage } from "./publish-receipt";
 import PublishConfirm, {
   type PublishConfirmModel
 } from "../publish-confirm.vue";
@@ -51,8 +52,9 @@ export function openPublishDialog(
     contentRenderer: () => h(PublishConfirm),
     beforeSure: async (done, { closeLoading }) => {
       try {
-        await publishActivity(target.id);
-        message("发布成功", { type: "success" });
+        const receipt = await publishActivity(target.id);
+        const feedback = publishReceiptMessage(target.id, receipt);
+        message(feedback.text, { type: feedback.type });
         done();
         onDone();
       } catch (error: unknown) {
