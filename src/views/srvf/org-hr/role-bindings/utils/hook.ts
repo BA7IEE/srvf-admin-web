@@ -30,7 +30,8 @@ import {
 import {
   principalSearch,
   collectOrganizationNames,
-  organizationScopeLabel
+  organizationScopeLabel,
+  organizationScopeActionBlockReason
 } from "./role-binding-view";
 import {
   getActivities,
@@ -164,12 +165,18 @@ export function useRoleBindings() {
     );
   }
 
-  function isScopeActionPending(row: RoleBindingItem) {
+  function organizationActionBlockReason(row: RoleBindingItem) {
+    return organizationScopeActionBlockReason(
+      row.scopeType,
+      row.scopeOrgId,
+      pendingOrganizationIds.value.has(row.scopeOrgId ?? ""),
+      visibleOrganizationNames.value
+    );
+  }
+
+  function isScopeActionBlocked(row: RoleBindingItem) {
     return (
-      isActivityLabelPending(row) ||
-      ((row.scopeType === "ORGANIZATION" ||
-        row.scopeType === "ORGANIZATION_TREE") &&
-        pendingOrganizationIds.value.has(row.scopeOrgId ?? ""))
+      isActivityLabelPending(row) || Boolean(organizationActionBlockReason(row))
     );
   }
 
@@ -636,7 +643,7 @@ export function useRoleBindings() {
 
   /** 编辑：仅状态/任期/备注可改。 */
   function openEditDialog(row: RoleBindingItem) {
-    if (sessionChanged.value || isScopeActionPending(row)) return;
+    if (sessionChanged.value || isScopeActionBlocked(row)) return;
     ElMessageBox.prompt(
       `绑定：${bindingIdentity(row)}。修改备注（可空）。`,
       `编辑绑定 · ${row.role?.displayName ?? row.roleId}`,
@@ -667,7 +674,7 @@ export function useRoleBindings() {
 
   /** 暂停/恢复（status 在 ACTIVE/SUSPENDED 间切换）。 */
   function handleToggleSuspend(row: RoleBindingItem) {
-    if (sessionChanged.value || isScopeActionPending(row)) return;
+    if (sessionChanged.value || isScopeActionBlocked(row)) return;
     const next: BindingStatus =
       row.status === "SUSPENDED" ? "ACTIVE" : "SUSPENDED";
     const action = next === "SUSPENDED" ? "暂停" : "恢复";
@@ -704,7 +711,7 @@ export function useRoleBindings() {
 
   /** 软删（status→ENDED，保历史）。 */
   function handleDelete(row: RoleBindingItem) {
-    if (sessionChanged.value || isScopeActionPending(row)) return;
+    if (sessionChanged.value || isScopeActionBlocked(row)) return;
     ElMessageBox.confirm(
       `${bindingIdentity(row)}。收回后，此绑定不再授予权限，绑定记录标记为结束并保留历史。`,
       "收回角色绑定",
@@ -754,7 +761,8 @@ export function useRoleBindings() {
     dataList,
     pagination,
     bindingScopeLabel,
-    isScopeActionPending,
+    isScopeActionBlocked,
+    organizationActionBlockReason,
     sessionChanged,
     statusMeta,
     effectiveMeta,

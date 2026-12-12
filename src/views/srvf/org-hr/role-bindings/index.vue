@@ -53,7 +53,8 @@ const {
   dataList,
   pagination,
   bindingScopeLabel,
-  isScopeActionPending,
+  isScopeActionBlocked,
+  organizationActionBlockReason,
   sessionChanged,
   onSearch,
   retryFailedLoad,
@@ -210,6 +211,9 @@ onMounted(() => {
     </template>
     <template #scopeType="{ row }">
       <span>{{ bindingScopeLabel(row) }}</span>
+      <div v-if="organizationActionBlockReason(row)">
+        {{ organizationActionBlockReason(row) }}
+      </div>
     </template>
     <template #status="{ row }">
       <SrvfStatusTag
@@ -233,7 +237,7 @@ onMounted(() => {
         link
         :size="size"
         :icon="useRenderIcon(EditPen)"
-        :disabled="isScopeActionPending(row)"
+        :disabled="isScopeActionBlocked(row)"
         @click="openEditDialog(row)"
       >
         备注
@@ -265,7 +269,7 @@ onMounted(() => {
         link
         :type="row.status === 'SUSPENDED' ? 'success' : 'warning'"
         :size="size"
-        :disabled="isScopeActionPending(row)"
+        :disabled="isScopeActionBlocked(row)"
         @click="handleToggleSuspend(row)"
       >
         {{ row.status === "SUSPENDED" ? "恢复" : "暂停" }}
@@ -277,7 +281,7 @@ onMounted(() => {
         type="danger"
         :size="size"
         :icon="useRenderIcon(Delete)"
-        :disabled="isScopeActionPending(row)"
+        :disabled="isScopeActionBlocked(row)"
         @click="handleDelete(row)"
       >
         收回

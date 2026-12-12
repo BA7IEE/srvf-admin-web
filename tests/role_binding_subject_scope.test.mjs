@@ -3,12 +3,46 @@ import assert from "node:assert/strict";
 import {
   principalSearch,
   collectOrganizationNames,
-  organizationScopeLabel
+  organizationScopeLabel,
+  organizationScopeActionBlockReason
 } from "../src/views/srvf/org-hr/role-bindings/utils/role-binding-view.ts";
 
 test("主体搜索使用后端主体查询字段并剔除空白", () => {
   assert.deepEqual(principalSearch("  23074  "), { principalQ: "23074" });
   assert.deepEqual(principalSearch("   "), {});
+});
+
+test("组织名称未知时阻止操作，名称可读时恢复；非组织范围不受影响", () => {
+  const names = new Map([
+    ["visible", "一队"],
+    ["inactive", "已停用组织"]
+  ]);
+  assert.match(
+    organizationScopeActionBlockReason("ORGANIZATION", "visible", true, names),
+    /读取中.*不可操作/
+  );
+  for (const scope of ["ORGANIZATION", "ORGANIZATION_TREE"]) {
+    for (const missing of [null, "", "deleted", "not-authorized"]) {
+      assert.match(
+        organizationScopeActionBlockReason(scope, missing, false, names),
+        /无法确认组织范围.*不可操作/
+      );
+    }
+    assert.equal(
+      organizationScopeActionBlockReason(scope, "visible", false, names),
+      null
+    );
+    assert.equal(
+      organizationScopeActionBlockReason(scope, "inactive", false, names),
+      null
+    );
+  }
+  for (const scope of ["GLOBAL", "ACTIVITY", "RESOURCE"]) {
+    assert.equal(
+      organizationScopeActionBlockReason(scope, null, false, names),
+      null
+    );
+  }
 });
 
 test("组织范围显示真实树内名称，不受前 100 个选项限制", () => {

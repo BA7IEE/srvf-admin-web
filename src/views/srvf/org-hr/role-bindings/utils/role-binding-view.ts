@@ -36,3 +36,17 @@ export function organizationScopeLabel(
   const name = names.get(organizationId);
   return name ? `${type}：${name}` : `${type}：组织名称不可用`;
 }
+
+export function organizationScopeActionBlockReason(
+  scope: string,
+  organizationId: string | null,
+  pending: boolean,
+  names: Map<string, string>
+): string | null {
+  if (scope !== "ORGANIZATION" && scope !== "ORGANIZATION_TREE") return null;
+  if (pending) return "组织名称读取中，暂不可操作。";
+  if (!organizationId?.trim() || !names.get(organizationId)?.trim()) {
+    return "无法确认组织范围，暂不可操作；请检查组织是否存在及读取权限后刷新。";
+  }
+  return null;
+}
