@@ -592,7 +592,7 @@ onMounted(() => {
         </template>
       </div>
       <el-empty
-        v-else-if="!summaryLoading"
+        v-else-if="!summaryLoading && !summaryError"
         description="当前账号暂无可展示的工作台摘要块"
       />
       <div v-if="recentItems.length" class="recent-row">
