@@ -42,7 +42,7 @@ export const SCOPE_TYPE_LABEL: Record<string, string> = {
 
 /** 绑定状态 → 中文（契约闭集 enum）。 */
 export const BINDING_STATUS_LABEL: Record<string, string> = {
-  ACTIVE: "生效中",
+  ACTIVE: "已启用",
   ENDED: "已结束",
   SUSPENDED: "已暂停"
 };

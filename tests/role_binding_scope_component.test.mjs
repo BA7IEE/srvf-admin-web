@@ -315,3 +315,27 @@ test("组件：已失效组织仍可按原权限收回，但暂停状态不能�
   );
   f.app.unmount();
 });
+
+test("已启用的绑定不等于当前生效，任期外与失效组织分别提示", () => {
+  const binding = {};
+  const code = compile(file("../src/api/srvf-role-binding.ts"));
+  new Function("exports", "require", code)(binding, name => {
+    assert.equal(name, "@/utils/http");
+    return {};
+  });
+  const now = new Date("2026-12-12T04:00:00Z");
+  const active = { status: "ACTIVE", startedAt: null, endedAt: null };
+  assert.equal(binding.BINDING_STATUS_LABEL.ACTIVE, "已启用");
+  assert.equal(binding.roleBindingEffectiveState(active, now), "effective");
+  for (const [change, label] of [
+    [{ startedAt: "2026-12-13" }, "未生效"],
+    [{ endedAt: "2026-12-11" }, "已过期"],
+    [{ scopeInactive: true }, "范围已失效"]
+  ]) {
+    const state = binding.roleBindingEffectiveState(
+      { ...active, ...change },
+      now
+    );
+    assert.equal(binding.ROLE_BINDING_EFFECTIVE_META[state].text, label);
+  }
+});
