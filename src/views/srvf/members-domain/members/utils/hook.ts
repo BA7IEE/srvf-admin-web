@@ -1,6 +1,6 @@
 import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
 import { bizErrorMessage } from "@/api/srvf-error";
-import { computed, h, ref, reactive, watch } from "vue";
+import { computed, h, ref, reactive, toRaw, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { listPageNumber } from "../../../activities-domain/activities/utils/list-context";
 import {
@@ -9,11 +9,14 @@ import {
   memberListScope
 } from "./list-context";
 import dayjs from "dayjs";
-import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
-import { addDialog } from "@/components/ReDialog";
+import {
+  addDialog,
+  dialogStore,
+  type DialogOptions
+} from "@/components/ReDialog";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import { useSrvfList } from "@/srvf-kit";
 import MemberForm, {
@@ -48,6 +51,7 @@ export function useMembers() {
   const router = useRouter();
   const route = useRoute();
   const scope = memberListScope();
+  const sessionChanged = ref(false);
   const saved = window.history.state?.srvfMemberList;
   const publicFilters = memberListQuery(route.query);
   /** 共享字典标签解析器：等级 code → 中文（member_grade 字典） */
@@ -61,6 +65,19 @@ export function useMembers() {
   let gradeResolved = false;
   let gradeOptionsRequest: Promise<void> | undefined;
   let preparingDialog = false;
+  const memberDialogs = new Set<DialogOptions>();
+  const sessionIsCurrent = () =>
+    !sessionChanged.value && scope === memberListScope();
+  function addMemberDialog(options: DialogOptions) {
+    memberDialogs.add(options);
+    options.closeCallBack = () => memberDialogs.delete(options);
+    addDialog(options);
+  }
+  function closeMemberDialogs() {
+    for (const dialog of dialogStore.value) {
+      if (memberDialogs.has(toRaw(dialog))) dialog.visible = false;
+    }
+  }
 
   /** 读权限（后端真实 RBAC 码）；无权限不请求、不渲染表格 */
   const canRead = hasPerms("member.read.record");
@@ -149,16 +166,17 @@ export function useMembers() {
       : [])
   ];
 
-  const { dataList, loading, pagination, onSearch, loadFailed } = useSrvfList<
-    MemberItem,
-    MemberListQuery
-  >({
+  const {
+    dataList,
+    loading,
+    pagination,
+    onSearch,
+    loadFailed,
+    retryFailedLoad
+  } = useSrvfList<MemberItem, MemberListQuery>({
     fetch: params => {
       if (scope === memberListScope()) return getMembers(params);
-      return Promise.resolve({
-        code: 0,
-        data: { items: [], total: 0, page: 1, pageSize: params.pageSize ?? 10 }
-      });
+      return Promise.reject(new Error("登录状态已变化，请重新加载页面"));
     },
     clearRowsOnLoad: true,
     buildParams: () => ({
@@ -197,6 +215,8 @@ export function useMembers() {
     memberListScope,
     current => {
       if (current === scope) return;
+      sessionChanged.value = true;
+      closeMemberDialogs();
       searchForm.q = appliedFilters.q = "";
       selectedRows.value = [];
       onSearch();
@@ -296,7 +316,7 @@ export function useMembers() {
 
   /** 新建 / 编辑弹窗（编辑时 memberNo 置灰只读，仅提交后端白名单 realName / nickname / gradeCode） */
   async function openDialog(title: "新建" | "编辑", row?: MemberItem) {
-    if (preparingDialog) return;
+    if (preparingDialog || !sessionIsCurrent()) return;
     preparingDialog = true;
     const isEdit = title === "编辑";
     try {
@@ -307,7 +327,8 @@ export function useMembers() {
     } finally {
       preparingDialog = false;
     }
-    addDialog({
+    if (!sessionIsCurrent()) return;
+    addMemberDialog({
       title: `${title}队员`,
       width: "600px",
       draggable: true,
@@ -329,9 +350,17 @@ export function useMembers() {
       },
       contentRenderer: () => h(MemberForm, { ref: formRef }),
       beforeSure: (done, { options, closeLoading }) => {
+        if (!sessionIsCurrent()) {
+          closeLoading();
+          return;
+        }
         const formComp = formRef.value;
         const curData = options.props.formInline as MemberFormModel;
         formComp.getRef().validate(async (valid: boolean) => {
+          if (!sessionIsCurrent()) {
+            closeLoading();
+            return;
+          }
           if (!valid) {
             closeLoading();
             return;
@@ -346,6 +375,7 @@ export function useMembers() {
                   : {}),
                 ...(curData.gradeCode ? { gradeCode: curData.gradeCode } : {})
               });
+              if (!sessionIsCurrent()) return;
               message("修改成功", { type: "success" });
             } else {
               const nickname = curData.nickname.trim();
@@ -357,17 +387,56 @@ export function useMembers() {
                 memberOriginCode: curData.memberOriginCode,
                 ...(curData.gradeCode ? { gradeCode: curData.gradeCode } : {})
               });
+              if (!sessionIsCurrent()) return;
               message("新建成功", { type: "success" });
             }
             done();
             onSearch();
           } catch (error: any) {
+            if (!sessionIsCurrent()) return;
             message(bizErrorMessage(error, "保存失败"), {
               type: "error"
             });
             closeLoading();
           }
         });
+      }
+    });
+  }
+
+  /** 仅管理本页确认框，切换账号时不影响其他页面的弹窗。 */
+  function confirmMemberAction(
+    title: string,
+    text: string,
+    confirmText: string,
+    action: () => Promise<unknown>,
+    successText: string,
+    failureText: string
+  ) {
+    if (!sessionIsCurrent()) return;
+    addMemberDialog({
+      title,
+      width: "420px",
+      closeOnClickModal: false,
+      sureBtnLoading: true,
+      confirmButtonText: confirmText,
+      contentRenderer: () => h("p", text),
+      beforeSure: async (done, { closeLoading }) => {
+        if (!sessionIsCurrent()) {
+          closeLoading();
+          return;
+        }
+        try {
+          await action();
+          if (!sessionIsCurrent()) return;
+          message(successText, { type: "success" });
+          done();
+          onSearch();
+        } catch (error: any) {
+          if (!sessionIsCurrent()) return;
+          message(bizErrorMessage(error, failureText), { type: "error" });
+          done();
+        }
       }
     });
   }
@@ -380,52 +449,26 @@ export function useMembers() {
       next === "ACTIVE"
         ? "原组织归属、任职、授权和账号状态需要另行处理。"
         : "在有效期内的组织归属、任职和授权将结束，关联的队员账号将停用。";
-    ElMessageBox.confirm(
-      `确认对「${formatVisibleMember(row)}」办理「${action}」？${effect}`,
+    confirmMemberAction(
       action,
-      {
-        confirmButtonText: `确认${action}`,
-        cancelButtonText: "取消",
-        type: "warning"
-      }
-    )
-      .then(async () => {
-        try {
-          await updateMemberStatus(row.id, next);
-          message(`${action}成功`, { type: "success" });
-          onSearch();
-        } catch (error: any) {
-          message(bizErrorMessage(error, `${action}失败`), {
-            type: "error"
-          });
-        }
-      })
-      .catch(() => {});
+      `确认对「${formatVisibleMember(row)}」办理「${action}」？${effect}`,
+      `确认${action}`,
+      () => updateMemberStatus(row.id, next),
+      `${action}成功`,
+      `${action}失败`
+    );
   }
 
   /** 删除（删前 confirm；后端软删，有 active 部门 / 绑定 user 会拒绝并回传 message） */
   function handleDelete(row: MemberItem) {
-    ElMessageBox.confirm(
-      `删除后，「${formatVisibleMember(row)}」将从队员列表移除。`,
+    confirmMemberAction(
       "删除队员档案",
-      {
-        confirmButtonText: "删除档案",
-        cancelButtonText: "取消",
-        type: "warning"
-      }
-    )
-      .then(async () => {
-        try {
-          await deleteMember(row.id);
-          message("删除成功", { type: "success" });
-          onSearch();
-        } catch (error: any) {
-          message(bizErrorMessage(error, "删除失败"), {
-            type: "error"
-          });
-        }
-      })
-      .catch(() => {});
+      `删除后，「${formatVisibleMember(row)}」将从队员列表移除。`,
+      "删除档案",
+      () => deleteMember(row.id),
+      "删除成功",
+      "删除失败"
+    );
   }
 
   /**
@@ -433,6 +476,7 @@ export function useMembers() {
    * 勾选中若含已开通队员，直接提示让用户先取消勾选——不替他们静默剔除，避免"怎么少了几个"的困惑。
    */
   function openBulkGrantDialog() {
+    if (!sessionIsCurrent()) return;
     if (!selectedRows.value.length) {
       message("请先在列表左侧勾选要开通账号的队员", { type: "warning" });
       return;
@@ -451,7 +495,7 @@ export function useMembers() {
       displayName: formatVisibleMember(r),
       phone: ""
     }));
-    addDialog({
+    addMemberDialog({
       title: `批量开通账号（${rows.length} 人）`,
       width: "960px",
       draggable: true,
@@ -461,6 +505,10 @@ export function useMembers() {
       props: { formInline: { rows } as BulkGrantFormModel },
       contentRenderer: () => h(BulkGrantForm, { ref: bulkFormRef }),
       beforeSure: (done, { options, closeLoading }) => {
+        if (!sessionIsCurrent()) {
+          closeLoading();
+          return;
+        }
         const cur = options.props.formInline as BulkGrantFormModel;
         const invalid = cur.rows.filter(r => !/^1[3-9]\d{9}$/.test(r.phone));
         if (invalid.length) {
@@ -476,6 +524,7 @@ export function useMembers() {
             const { data } = await bulkGrantMemberAccounts(
               cur.rows.map(r => ({ memberId: r.memberId, phone: r.phone }))
             );
+            if (!sessionIsCurrent()) return;
             const blockedDetail = data.items
               .filter(i => i.status === "blocked")
               .map(i => i.reason)
@@ -494,6 +543,7 @@ export function useMembers() {
             selectedRows.value = [];
             onSearch();
           } catch (error: any) {
+            if (!sessionIsCurrent()) return;
             message(bizErrorMessage(error, "批量开通失败"), { type: "error" });
             closeLoading();
           }
@@ -531,6 +581,8 @@ export function useMembers() {
     dataList,
     pagination: tablePagination,
     loadFailed,
+    retryFailedLoad,
+    sessionChanged,
     searchForm,
     gradeOptions,
     ensureGradeOptions,
