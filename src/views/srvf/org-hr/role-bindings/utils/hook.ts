@@ -31,7 +31,8 @@ import {
   principalSearch,
   collectOrganizationNames,
   organizationScopeLabel,
-  organizationScopeActionBlockReason
+  organizationScopeActionBlockReason,
+  canRevokeUnresolvedInactiveOrganization
 } from "./role-binding-view";
 import {
   getActivities,
@@ -166,6 +167,9 @@ export function useRoleBindings() {
   }
 
   function organizationActionBlockReason(row: RoleBindingItem) {
+    if (canRevokeUnknownOrganization(row)) {
+      return "组织范围已失效，名称不可用；核对组织标识后可收回，其他操作暂不可用。";
+    }
     return organizationScopeActionBlockReason(
       row.scopeType,
       row.scopeOrgId,
@@ -176,8 +180,30 @@ export function useRoleBindings() {
 
   function isScopeActionBlocked(row: RoleBindingItem) {
     return (
-      isActivityLabelPending(row) || Boolean(organizationActionBlockReason(row))
+      isActivityLabelPending(row) ||
+      Boolean(
+        organizationScopeActionBlockReason(
+          row.scopeType,
+          row.scopeOrgId,
+          pendingOrganizationIds.value.has(row.scopeOrgId ?? ""),
+          visibleOrganizationNames.value
+        )
+      )
     );
+  }
+
+  function canRevokeUnknownOrganization(row: RoleBindingItem) {
+    return canRevokeUnresolvedInactiveOrganization(
+      row.scopeType,
+      row.scopeOrgId,
+      pendingOrganizationIds.value.has(row.scopeOrgId ?? ""),
+      row.scopeInactive,
+      visibleOrganizationNames.value
+    );
+  }
+
+  function isRevokeBlocked(row: RoleBindingItem) {
+    return isScopeActionBlocked(row) && !canRevokeUnknownOrganization(row);
   }
 
   function bindingScopeLabel(row: RoleBindingItem) {
@@ -711,7 +737,7 @@ export function useRoleBindings() {
 
   /** 软删（status→ENDED，保历史）。 */
   function handleDelete(row: RoleBindingItem) {
-    if (sessionChanged.value || isScopeActionBlocked(row)) return;
+    if (sessionChanged.value || isRevokeBlocked(row)) return;
     ElMessageBox.confirm(
       `${bindingIdentity(row)}。收回后，此绑定不再授予权限，绑定记录标记为结束并保留历史。`,
       "收回角色绑定",
@@ -762,6 +788,7 @@ export function useRoleBindings() {
     pagination,
     bindingScopeLabel,
     isScopeActionBlocked,
+    isRevokeBlocked,
     organizationActionBlockReason,
     sessionChanged,
     statusMeta,

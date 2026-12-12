@@ -4,7 +4,8 @@ import {
   principalSearch,
   collectOrganizationNames,
   organizationScopeLabel,
-  organizationScopeActionBlockReason
+  organizationScopeActionBlockReason,
+  canRevokeUnresolvedInactiveOrganization
 } from "../src/views/srvf/org-hr/role-bindings/utils/role-binding-view.ts";
 
 test("主体搜索使用后端主体查询字段并剔除空白", () => {
@@ -56,11 +57,11 @@ test("组织范围显示真实树内名称，不受前 100 个选项限制", () 
   ]);
   assert.equal(
     organizationScopeLabel("ORGANIZATION", "org-119", false, names),
-    "指定组织：组织119"
+    "指定组织：总队 / 组织119（组织标识：org-119）"
   );
   assert.equal(
     organizationScopeLabel("ORGANIZATION_TREE", "root", false, names),
-    "组织+下级：总队"
+    "组织+下级：总队（组织标识：root）"
   );
 });
 
@@ -72,11 +73,94 @@ test("组织不可读取或无名称时明确提示，不冒用其他组织", ()
   );
   assert.equal(
     organizationScopeLabel("ORGANIZATION", "unknown", false, names),
-    "指定组织：组织名称不可用"
+    "指定组织：组织名称不可用（组织标识：unknown）"
   );
   assert.equal(
     organizationScopeLabel("ORGANIZATION", null, false, names),
     "指定组织：未提供组织"
   );
   assert.equal(organizationScopeLabel("ACTIVITY", "org-1", false, names), null);
+});
+
+test("同名组织保留完整层级和不可混淆的组织标识", () => {
+  const names = collectOrganizationNames([
+    {
+      id: "root",
+      label: "总队",
+      children: [
+        { id: "a", label: "一队", children: [] },
+        { id: "b", label: "一队", children: [] }
+      ]
+    }
+  ]);
+  assert.equal(
+    organizationScopeLabel("ORGANIZATION", "a", false, names),
+    "指定组织：总队 / 一队（组织标识：a）"
+  );
+  assert.equal(
+    organizationScopeLabel("ORGANIZATION", "b", false, names),
+    "指定组织：总队 / 一队（组织标识：b）"
+  );
+});
+
+test("仅对范围失效且名称无法读取的明确组织允许收回", () => {
+  const names = new Map([["inactive-readable", "总队 / 已停用组织"]]);
+  for (const scope of ["ORGANIZATION", "ORGANIZATION_TREE"]) {
+    assert.equal(
+      canRevokeUnresolvedInactiveOrganization(
+        scope,
+        "deleted",
+        false,
+        true,
+        names
+      ),
+      true
+    );
+    assert.equal(
+      canRevokeUnresolvedInactiveOrganization(
+        scope,
+        "not-authorized",
+        false,
+        false,
+        names
+      ),
+      false
+    );
+    assert.equal(
+      canRevokeUnresolvedInactiveOrganization(
+        scope,
+        "deleted",
+        true,
+        true,
+        names
+      ),
+      false
+    );
+    assert.equal(
+      canRevokeUnresolvedInactiveOrganization(scope, null, false, true, names),
+      false
+    );
+    assert.equal(
+      canRevokeUnresolvedInactiveOrganization(
+        scope,
+        "inactive-readable",
+        false,
+        true,
+        names
+      ),
+      false
+    );
+  }
+  for (const scope of ["GLOBAL", "ACTIVITY", "RESOURCE"]) {
+    assert.equal(
+      canRevokeUnresolvedInactiveOrganization(
+        scope,
+        "deleted",
+        false,
+        true,
+        names
+      ),
+      false
+    );
+  }
 });

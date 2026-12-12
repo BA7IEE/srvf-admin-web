@@ -54,6 +54,7 @@ const {
   pagination,
   bindingScopeLabel,
   isScopeActionBlocked,
+  isRevokeBlocked,
   organizationActionBlockReason,
   sessionChanged,
   onSearch,
@@ -281,7 +282,7 @@ onMounted(() => {
         type="danger"
         :size="size"
         :icon="useRenderIcon(Delete)"
-        :disabled="isScopeActionBlocked(row)"
+        :disabled="isRevokeBlocked(row)"
         @click="handleDelete(row)"
       >
         收回

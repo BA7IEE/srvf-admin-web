@@ -9,11 +9,15 @@ export function collectOrganizationNames(
   tree: OrgTreeOption[]
 ): Map<string, string> {
   const names = new Map<string, string>();
-  const queue = [...tree];
+  const queue = tree.map(node => ({ node, ancestors: [] as string[] }));
   while (queue.length) {
-    const item = queue.pop()!;
-    names.set(item.id, item.label.trim());
-    queue.push(...item.children);
+    const { node, ancestors } = queue.pop()!;
+    const name = node.label.trim();
+    const path = [...ancestors, name || `名称不可用（组织标识：${node.id}）`];
+    if (name) names.set(node.id, path.join(" / "));
+    queue.push(
+      ...node.children.map(child => ({ node: child, ancestors: path }))
+    );
   }
   return names;
 }
@@ -34,7 +38,26 @@ export function organizationScopeLabel(
   if (!organizationId?.trim()) return `${type}：未提供组织`;
   if (pending) return `${type}：正在读取组织名称`;
   const name = names.get(organizationId);
-  return name ? `${type}：${name}` : `${type}：组织名称不可用`;
+  return name
+    ? `${type}：${name}（组织标识：${organizationId}）`
+    : `${type}：组织名称不可用（组织标识：${organizationId}）`;
+}
+
+/** 无法取得名称时，只为后端已判失效且标识明确的组织范围保留收回入口。 */
+export function canRevokeUnresolvedInactiveOrganization(
+  scope: string,
+  organizationId: string | null,
+  pending: boolean,
+  scopeInactive: boolean,
+  names: Map<string, string>
+): boolean {
+  return (
+    (scope === "ORGANIZATION" || scope === "ORGANIZATION_TREE") &&
+    Boolean(organizationId?.trim()) &&
+    !pending &&
+    scopeInactive === true &&
+    !names.get(organizationId!)?.trim()
+  );
 }
 
 export function organizationScopeActionBlockReason(
