@@ -43,34 +43,36 @@ export function organizationScopeLabel(
     : `${type}：组织名称不可用（组织标识：${organizationId}）`;
 }
 
-/** 无法取得名称时，只为后端已判失效且标识明确的组织范围保留收回入口。 */
-export function canRevokeUnresolvedInactiveOrganization(
+export function organizationScopeActionBlockReason(
   scope: string,
   organizationId: string | null,
-  pending: boolean,
-  scopeInactive: boolean,
-  names: Map<string, string>
-): boolean {
-  return (
-    (scope === "ORGANIZATION" || scope === "ORGANIZATION_TREE") &&
-    Boolean(organizationId?.trim()) &&
-    !pending &&
-    scopeInactive === true &&
-    !names.get(organizationId!)?.trim()
-  );
+  pending: boolean
+): string | null {
+  if (scope !== "ORGANIZATION" && scope !== "ORGANIZATION_TREE") return null;
+  if (pending) return "组织名称读取中，暂不可操作。";
+  if (!organizationId?.trim())
+    return "缺少组织标识，无法确认范围，暂不可操作。";
+  return null;
 }
 
-export function organizationScopeActionBlockReason(
+export function organizationScopeNotice(
   scope: string,
   organizationId: string | null,
   pending: boolean,
   names: Map<string, string>
 ): string | null {
-  if (scope !== "ORGANIZATION" && scope !== "ORGANIZATION_TREE") return null;
-  if (pending) return "组织名称读取中，暂不可操作。";
-  if (!organizationId?.trim() || !names.get(organizationId)?.trim()) {
-    return "无法确认组织范围，暂不可操作；请检查组织是否存在及读取权限后刷新。";
-  }
+  const reason = organizationScopeActionBlockReason(
+    scope,
+    organizationId,
+    pending
+  );
+  if (reason) return reason;
+  if (
+    (scope === "ORGANIZATION" || scope === "ORGANIZATION_TREE") &&
+    organizationId &&
+    !names.get(organizationId)?.trim()
+  )
+    return "组织名称不可用，请核对完整组织标识后操作。";
   return null;
 }
 

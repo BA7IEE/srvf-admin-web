@@ -5,7 +5,7 @@ import {
   collectOrganizationNames,
   organizationScopeLabel,
   organizationScopeActionBlockReason,
-  canRevokeUnresolvedInactiveOrganization,
+  organizationScopeNotice,
   organizationOptionLabel
 } from "../src/views/srvf/org-hr/role-bindings/utils/role-binding-view.ts";
 
@@ -14,36 +14,43 @@ test("主体搜索使用后端主体查询字段并剔除空白", () => {
   assert.deepEqual(principalSearch("   "), {});
 });
 
-test("组织名称未知时阻止操作，名称可读时恢复；非组织范围不受影响", () => {
+test("仅组织标识缺失或名称读取中阻止操作，名称不可读时提示核对标识", () => {
   const names = new Map([
     ["visible", "一队"],
     ["inactive", "已停用组织"]
   ]);
   assert.match(
-    organizationScopeActionBlockReason("ORGANIZATION", "visible", true, names),
+    organizationScopeActionBlockReason("ORGANIZATION", "visible", true),
     /读取中.*不可操作/
   );
   for (const scope of ["ORGANIZATION", "ORGANIZATION_TREE"]) {
-    for (const missing of [null, "", "deleted", "not-authorized"]) {
+    for (const missing of [null, "", " "]) {
       assert.match(
-        organizationScopeActionBlockReason(scope, missing, false, names),
-        /无法确认组织范围.*不可操作/
+        organizationScopeActionBlockReason(scope, missing, false),
+        /缺少组织标识.*不可操作/
+      );
+    }
+    for (const unknown of ["deleted", "not-authorized"]) {
+      assert.equal(
+        organizationScopeActionBlockReason(scope, unknown, false),
+        null
+      );
+      assert.match(
+        organizationScopeNotice(scope, unknown, false, names),
+        /核对完整组织标识/
       );
     }
     assert.equal(
-      organizationScopeActionBlockReason(scope, "visible", false, names),
+      organizationScopeActionBlockReason(scope, "visible", false),
       null
     );
     assert.equal(
-      organizationScopeActionBlockReason(scope, "inactive", false, names),
+      organizationScopeActionBlockReason(scope, "inactive", false),
       null
     );
   }
   for (const scope of ["GLOBAL", "ACTIVITY", "RESOURCE"]) {
-    assert.equal(
-      organizationScopeActionBlockReason(scope, null, false, names),
-      null
-    );
+    assert.equal(organizationScopeActionBlockReason(scope, null, false), null);
   }
 });
 
@@ -104,71 +111,21 @@ test("同名组织保留完整层级和不可混淆的组织标识", () => {
   );
 });
 
-test("仅对范围失效且名称无法读取的明确组织允许收回", () => {
-  const names = new Map([["inactive-readable", "总队 / 已停用组织"]]);
-  for (const scope of ["ORGANIZATION", "ORGANIZATION_TREE"]) {
-    assert.equal(
-      canRevokeUnresolvedInactiveOrganization(
-        scope,
-        "deleted",
-        false,
-        true,
-        names
-      ),
-      true
-    );
-    assert.equal(
-      canRevokeUnresolvedInactiveOrganization(
-        scope,
-        "not-authorized",
-        false,
-        false,
-        names
-      ),
-      false
-    );
-    assert.equal(
-      canRevokeUnresolvedInactiveOrganization(
-        scope,
-        "deleted",
-        true,
-        true,
-        names
-      ),
-      false
-    );
-    assert.equal(
-      canRevokeUnresolvedInactiveOrganization(scope, null, false, true, names),
-      false
-    );
-    assert.equal(
-      canRevokeUnresolvedInactiveOrganization(
-        scope,
-        "inactive-readable",
-        false,
-        true,
-        names
-      ),
-      false
-    );
-  }
-  for (const scope of ["GLOBAL", "ACTIVITY", "RESOURCE"]) {
-    assert.equal(
-      canRevokeUnresolvedInactiveOrganization(
-        scope,
-        "deleted",
-        false,
-        true,
-        names
-      ),
-      false
-    );
-  }
-});
-
 test("组织选择项按真实层级和唯一标识区分同名，缺树时不猜层级", () => {
-  const names = new Map([["a", "总队 / 合成队"], ["b", "总队 / 合成队"]]);
-  assert.equal(organizationOptionLabel("a", "合成队", names), "总队 / 合成队（组织标识：a）");
-  assert.equal(organizationOptionLabel("b", "合成队", names), "总队 / 合成队（组织标识：b）");
-  assert.equal(organizationOptionLabel("c", "合成队", names), "合成队（组织标识：c）");
+  const names = new Map([
+    ["a", "总队 / 合成队"],
+    ["b", "总队 / 合成队"]
+  ]);
+  assert.equal(
+    organizationOptionLabel("a", "合成队", names),
+    "总队 / 合成队（组织标识：a）"
+  );
+  assert.equal(
+    organizationOptionLabel("b", "合成队", names),
+    "总队 / 合成队（组织标识：b）"
+  );
+  assert.equal(
+    organizationOptionLabel("c", "合成队", names),
+    "合成队（组织标识：c）"
+  );
 });

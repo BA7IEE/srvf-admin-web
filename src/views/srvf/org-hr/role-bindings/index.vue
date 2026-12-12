@@ -54,8 +54,7 @@ const {
   pagination,
   bindingScopeLabel,
   isScopeActionBlocked,
-  isRevokeBlocked,
-  organizationActionBlockReason,
+  organizationActionNotice,
   sessionChanged,
   onSearch,
   retryFailedLoad,
@@ -212,8 +211,8 @@ onMounted(() => {
     </template>
     <template #scopeType="{ row }">
       <span>{{ bindingScopeLabel(row) }}</span>
-      <div v-if="organizationActionBlockReason(row)">
-        {{ organizationActionBlockReason(row) }}
+      <div v-if="organizationActionNotice(row)">
+        {{ organizationActionNotice(row) }}
       </div>
     </template>
     <template #status="{ row }">
@@ -282,7 +281,7 @@ onMounted(() => {
         type="danger"
         :size="size"
         :icon="useRenderIcon(Delete)"
-        :disabled="isRevokeBlocked(row)"
+        :disabled="isScopeActionBlocked(row)"
         @click="handleDelete(row)"
       >
         收回
