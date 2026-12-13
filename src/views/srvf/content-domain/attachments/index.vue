@@ -19,6 +19,12 @@ const {
   uploadTypes,
   clearLibrary,
   reloadLibrary,
+  canPreview,
+  openPreview,
+  closePreview,
+  previewRow,
+  previewUrl,
+  previewFailed,
   libraryAccess,
   accessLevelLabel,
   accessLevelTag,
@@ -105,25 +111,30 @@ onBeforeUnmount(leave);
         </el-tag>
       </template>
       <template #operation="{ row }">
+        <el-button
+          v-if="canPreview(row)"
+          type="primary"
+          link
+          size="small"
+          @click="openPreview(row)"
+          >预览</el-button
+        >
         <el-link
           v-if="row.accessUrl"
           :href="row.accessUrl"
           target="_blank"
+          rel="noopener noreferrer"
           type="primary"
           size="small"
-          class="mr-2"
+          class="mx-2"
         >
-          预览
+          下载
         </el-link>
-        <!--
-        accessUrl 为空 = 签名短链已过期或存储不可用，不是「没有这个文件」。
-        给出明确文案而不是让这一格空着——空着会被当成加载失败。
-      -->
         <el-tooltip
           v-else
-          content="预览链接已过期，刷新列表可重新获取；仍为空说明存储服务不可用"
+          content="请刷新列表重新获取链接，若仍不可用请联系管理员"
         >
-          <span class="mr-2 expired-hint">链接已过期</span>
+          <span class="mx-2 expired-hint">下载暂不可用</span>
         </el-tooltip>
         <el-button
           v-if="canUpdate(row.ownerType)"
@@ -144,6 +155,37 @@ onBeforeUnmount(leave);
         </el-button>
       </template>
     </SrvfListPage>
+
+    <el-dialog
+      :model-value="!!previewRow"
+      title="图片预览"
+      width="min(720px, 94vw)"
+      destroy-on-close
+      @close="closePreview"
+    >
+      <template v-if="previewRow">
+        <p class="preview-name">{{ previewRow.originalName }}</p>
+        <div v-if="previewFailed" role="alert">
+          图片暂时无法预览，请重新获取链接或核对查看权限。
+          <el-button link type="primary" @click="openPreview(previewRow)"
+            >重新获取</el-button
+          >
+        </div>
+        <img
+          v-else-if="previewUrl"
+          :key="previewUrl"
+          class="preview-image"
+          :src="previewUrl"
+          :alt="previewRow.originalName"
+          referrerpolicy="no-referrer"
+          @error="previewFailed = true"
+        />
+        <p v-else role="status">正在读取图片…</p>
+      </template>
+      <template #footer>
+        <el-button @click="closePreview">关闭</el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog
       v-model="uploadVisible"
@@ -245,6 +287,19 @@ onBeforeUnmount(leave);
 </template>
 
 <style scoped lang="scss">
+.preview-name {
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+
+.preview-image {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  margin: auto;
+  object-fit: contain;
+}
+
 .expired-hint {
   font-size: 12px;
   color: var(--el-text-color-secondary);

@@ -17,7 +17,8 @@ const compile = src =>
 
 function setup(
   codes,
-  readPermissions = async () => ({ code: 0, data: { permissions: codes } })
+  readPermissions = async () => ({ code: 0, data: { permissions: codes } }),
+  overrides = {}
 ) {
   let configReads = 0;
   const modules = {
@@ -55,6 +56,7 @@ function setup(
       }
     }
   };
+  Object.assign(modules, overrides);
   const load = name => {
     const exp = {};
     new Function("exports", "require", compile(read(name)))(
@@ -146,4 +148,108 @@ test("An appointment-only permission does not grant global attachment access", a
   }));
   await ui.view.libraryAccess.refresh();
   assert.equal(ui.canView(), false);
+});
+
+const image = {
+  id: "proof",
+  ownerType: "certificate",
+  ownerId: "cert",
+  mime: "image/png",
+  accessUrl: "previous"
+};
+
+async function viewer(getAttachmentById) {
+  const { view } = setup(["attachment.view.certificate.self"], undefined, {
+    "@/api/srvf-attachment": { getAttachmentById }
+  });
+  await view.libraryAccess.refresh();
+  view.dataList.value = [image];
+  return view;
+}
+
+test("Preview reads a current scoped link and only opens supported raster images", async () => {
+  const calls = [];
+  const view = await viewer(async id => {
+    calls.push(id);
+    return { code: 0, data: { ...image, accessUrl: "fresh" } };
+  });
+  await view.openPreview({ ...image, mime: "application/pdf" });
+  await view.openPreview({ ...image, mime: "image/svg+xml" });
+  await view.openPreview({ ...image, id: "missing" });
+  assert.deepEqual(calls, []);
+  await view.openPreview(image);
+  assert.deepEqual(calls, ["proof"]);
+  assert.equal(view.previewUrl.value, "fresh");
+  view.closePreview();
+  assert.equal(view.previewUrl.value, "");
+  assert.equal(view.previewRow.value, null);
+});
+test("A late preview reply cannot survive a library reset or a newer selection", async () => {
+  const pending = [];
+  const view = await viewer(
+    () => new Promise(resolve => pending.push(resolve))
+  );
+  const other = { ...image, id: "second" };
+  view.dataList.value.push(other);
+  const first = view.openPreview(image),
+    second = view.openPreview(other);
+  pending[1]({ code: 0, data: { ...other, accessUrl: "second-current" } });
+  await second;
+  pending[0]({ code: 0, data: image });
+  await first;
+  assert.equal(view.previewUrl.value, "second-current");
+  const last = view.openPreview(image);
+  view.clearLibrary();
+  pending[2]({ code: 0, data: image });
+  await last;
+  assert.equal(view.previewUrl.value, "");
+  assert.equal(view.previewRow.value, null);
+  await view.openPreview(image);
+  assert.equal(pending.length, 3);
+});
+test("Wrong owner, missing link, unreadable file or unavailable preview never reuses a signed link", async () => {
+  const view = await viewer(async () => {
+    const data = responses.shift();
+    if (!data) throw new Error("unavailable");
+    return { code: 0, data };
+  });
+  const responses = [
+    image,
+    { ...image, ownerId: "different" },
+    { ...image, accessUrl: null },
+    { ...image, mime: "application/pdf" },
+    null
+  ];
+  await view.openPreview(image);
+  assert.equal(view.previewUrl.value, image.accessUrl);
+  while (responses.length) {
+    await view.openPreview(image);
+    assert.equal(view.previewUrl.value, "");
+    assert.equal(view.previewFailed.value, true);
+  }
+});
+test("Content state guidance applies only to content deletion, preserving reference errors", async () => {
+  const messages = [];
+  let code = 29030;
+  const { view } = setup(["attachment.delete.content-image"], undefined, {
+    "element-plus": { ElMessageBox: { confirm: async () => true } },
+    "@/api/srvf-attachment": {
+      deleteAttachment: async () => {
+        throw { response: { data: { code } } };
+      }
+    },
+    "@/utils/message": { message: text => messages.push(text) },
+    "@/api/srvf-content": {
+      contentBizErrorMessage: () => (code === 29031 ? "请移除引用" : "原始提示")
+    }
+  });
+  const content = { ...image, ownerType: "content-image" };
+  await view.handleDelete(content);
+  await view.handleDelete({ ...content, ownerType: "content-file" });
+  await view.handleDelete(image);
+  code = 29031;
+  await view.handleDelete(content);
+  assert.match(messages[0], /撤回/);
+  assert.match(messages[1], /归档/);
+  assert.deepEqual(messages.slice(2), ["原始提示", "请移除引用"]);
 });

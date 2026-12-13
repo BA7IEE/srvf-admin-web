@@ -7,6 +7,7 @@ import type { PaginationProps } from "@pureadmin/table";
 import { message } from "@/utils/message";
 import { useLibraryAccess } from "./access";
 import {
+  getAttachmentById,
   getAttachments,
   getAttachmentsByOwner,
   updateAttachment,
@@ -136,7 +137,7 @@ export function useAttachments() {
           ? dayjs(row.uploadedAt).format("YYYY-MM-DD HH:mm:ss")
           : "—"
     },
-    { label: "操作", fixed: "right", width: 200, slot: "operation" }
+    { label: "操作", fixed: "right", width: 236, slot: "operation" }
   ];
 
   function accessLevelLabel(level: AttachmentAccessLevel | null) {
@@ -151,9 +152,52 @@ export function useAttachments() {
   const uploadTypes = computed(() =>
     typeConfigs.value.filter(type => canUpload(type.code))
   );
+
+  const previewRow = ref<Attachment | null>(null);
+  const previewUrl = ref("");
+  const previewFailed = ref(false);
+  let previewVersion = 0;
+  function canPreview(row: Attachment) {
+    return /^image\/(png|jpeg|gif|webp)$/i.test(row.mime);
+  }
+  function closePreview() {
+    ++previewVersion;
+    previewRow.value = null;
+    previewUrl.value = "";
+    previewFailed.value = false;
+  }
+  async function openPreview(row: Attachment) {
+    if (!libraryAccess.allowed.value || !canPreview(row)) return;
+    const current = dataList.value.find(item => item.id === row.id);
+    if (!current || !canPreview(current)) return;
+    closePreview();
+    const version = previewVersion;
+    previewRow.value = current;
+    try {
+      // 列表可能已经打开很久。按当前身份重新取临时链接，直接在图片元素内展示。
+      const { code, data } = await getAttachmentById(current.id);
+      if (version !== previewVersion) return;
+      if (
+        code === 0 &&
+        data?.id === current.id &&
+        data.ownerType === current.ownerType &&
+        data.ownerId === current.ownerId &&
+        canPreview(data) &&
+        data.accessUrl
+      ) {
+        previewUrl.value = data.accessUrl;
+        current.accessUrl = data.accessUrl;
+      } else {
+        previewFailed.value = true;
+      }
+    } catch {
+      if (version === previewVersion) previewFailed.value = true;
+    }
+  }
   let configVersion = 0;
   function clearLibrary() {
     ++configVersion;
+    closePreview();
     ++searchVersion;
     libraryAccess.clear();
     dataList.value = [];
@@ -194,6 +238,7 @@ export function useAttachments() {
 
   async function onSearch() {
     if (!libraryAccess.allowed.value) return;
+    closePreview();
     const search = ++searchVersion;
     const { ownerType, ownerId, uploadedBy, mime, accessLevel } =
       appliedFilters;
@@ -382,10 +427,19 @@ export function useAttachments() {
       }
     } catch (error: any) {
       // 29031：附件正被封面/正文引用——后端不自动清引用,必须说清「先移除引用」
-      message(contentBizErrorMessage(error, "删除失败"), {
-        type: "error",
-        duration: 8000
-      });
+      const stateLocked =
+        (row.ownerType === "content-image" ||
+          row.ownerType === "content-file") &&
+        Number(error?.response?.data?.code) === 29030;
+      message(
+        stateLocked
+          ? "当前内容状态不允许删除附件。已发布的内容请先撤回并移除引用，已归档的内容不能删除附件。"
+          : contentBizErrorMessage(error, "删除失败"),
+        {
+          type: "error",
+          duration: 8000
+        }
+      );
     }
   }
 
@@ -397,6 +451,12 @@ export function useAttachments() {
     pagination,
     typeConfigs,
     uploadTypes,
+    canPreview,
+    openPreview,
+    closePreview,
+    previewRow,
+    previewUrl,
+    previewFailed,
     libraryAccess,
     clearLibrary,
     reloadLibrary,
