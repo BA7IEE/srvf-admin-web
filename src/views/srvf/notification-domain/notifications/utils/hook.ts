@@ -7,7 +7,6 @@ import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { addDialog, closeDialog } from "@/components/ReDialog";
 import { useSrvfList } from "@/srvf-kit";
-import { getDictTypes, getDictItems } from "@/api/srvf-dict";
 import { getOrganizations } from "@/api/srvf-organization";
 import { getSmsSettings } from "@/api/srvf-system-settings";
 import NotificationForm, { type NotificationFormModel } from "../form.vue";
@@ -28,7 +27,7 @@ import {
   VISIBILITY_LABEL,
   CHANNEL_LABEL,
   type NotificationListItem,
-  type WechatTemplate,
+  type WechatTemplateListItem,
   type NotificationListQuery
 } from "@/api/srvf-notification";
 
@@ -70,6 +69,7 @@ export function useNotifications() {
 
   /** notification_type 字典下拉(过滤 + 表单)+ 可见部门下拉(懒加载;空 → 退化) */
   const typeOptions = ref<Option[]>([]);
+  const templates = ref<WechatTemplateListItem[]>();
   const orgOptions = ref<Option[]>([]);
   const typeStatus = ref<"idle" | "loading" | "ready" | "failed">("idle");
   let orgResolved = false;
@@ -151,31 +151,28 @@ export function useNotifications() {
   }
 
   async function ensureTypeOptions() {
-    if (typeStatus.value === "loading" || typeStatus.value === "ready") return;
+    if (!canRead || typeStatus.value === "loading") return;
     typeStatus.value = "loading";
+    templates.value = undefined;
     try {
-      const { code, data } = await getDictTypes({
-        status: "ACTIVE",
-        pageSize: 100
-      });
-      if (code !== 0) throw new Error("通知类型读取失败");
-      const t = data.items.find(x => x.code === "notification_type");
-      if (!t) throw new Error("未找到通知类型字典");
-      const res = await getDictItems({
-        typeId: t.id,
-        status: "ACTIVE",
-        pageSize: 100
-      });
-      if (res.code === 0) {
-        typeOptions.value = res.data.items.map(i => ({
-          label: i.label,
-          value: i.code
-        }));
-        typeStatus.value = "ready";
-      } else {
-        typeStatus.value = "failed";
-      }
+      const { code, data } = await getWechatTemplates();
+      if (code !== 0 || !Array.isArray(data))
+        throw new Error("通知类型读取失败");
+      templates.value = data;
+      typeOptions.value = data.flatMap(row =>
+        row.notificationTypeLabel == null
+          ? []
+          : [
+              {
+                label:
+                  row.notificationTypeLabel.trim() || row.notificationTypeCode,
+                value: row.notificationTypeCode
+              }
+            ]
+      );
+      typeStatus.value = "ready";
     } catch {
+      typeOptions.value = [];
       typeStatus.value = "failed";
     }
   }
@@ -204,18 +201,10 @@ export function useNotifications() {
     title: "新建" | "编辑",
     row?: NotificationListItem
   ) {
-    if (typeStatus.value === "idle") void ensureTypeOptions();
+    void ensureTypeOptions();
     void ensureOrgOptions();
-    const templates = ref<WechatTemplate[]>();
     const wecomStatus = ref("开关状态未知");
     const smsStatus = ref("通道状态未知");
-    if (canRead) {
-      void getWechatTemplates()
-        .then(({ code, data }) => {
-          if (code === 0 && Array.isArray(data)) templates.value = data;
-        })
-        .catch(() => {});
-    }
     if (hasPerms("wecom-setting.read.singleton")) {
       void getWecomNotificationSwitches()
         .then(({ code, data }) => {

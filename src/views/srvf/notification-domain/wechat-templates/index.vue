@@ -48,7 +48,7 @@ onMounted(() => {
             </template>
             <template #operation="{ row }">
               <el-button
-                v-if="canUpdate"
+                v-if="canUpdate && row.notificationTypeLabel != null"
                 class="reset-margin"
                 link
                 :size="size"
