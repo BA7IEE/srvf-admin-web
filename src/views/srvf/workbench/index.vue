@@ -7,6 +7,7 @@ import { dayjs } from "element-plus";
 import { useMediaQuery } from "@vueuse/core";
 import { PureTableBar } from "@/components/RePureTableBar";
 import { hasPerms } from "@/utils/auth";
+import { useMemberCreateAccess } from "../members-domain/members/utils/create-access";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import {
   useSrvfRecentsStoreHook,
@@ -74,25 +75,32 @@ function calendarDayLabel(day: string) {
  * 快捷发起（工作台 v2,UX 升级蓝图 §4.4）：按创建权限显隐;
  * 带 ?create=1 跳目标列表页,目标页 onMounted 直开新建弹窗。
  */
-const quickActions = [
-  {
-    label: "新建活动",
-    path: "/srvf/activities-domain/activities",
-    perm: "activity.create.record"
-  },
-  {
-    label: "发通知",
-    path: "/srvf/notification-domain/notifications",
-    perm: "notification.create.record"
-  },
-  {
-    label: "录队员",
-    path: "/srvf/members-domain/members",
-    perm: "member.create.record"
-  }
-].filter(action => hasPerms(action.perm));
+const { canCreate: canCreateMember } = useMemberCreateAccess();
+const quickActions = computed(() =>
+  [
+    {
+      label: "新建活动",
+      path: "/srvf/activities-domain/activities",
+      perm: "activity.create.record"
+    },
+    {
+      label: "发通知",
+      path: "/srvf/notification-domain/notifications",
+      perm: "notification.create.record"
+    },
+    {
+      label: "录队员",
+      path: "/srvf/members-domain/members",
+      perm: "member.create.record"
+    }
+  ].filter(action =>
+    action.perm === "member.create.record"
+      ? canCreateMember.value
+      : hasPerms(action.perm)
+  )
+);
 
-function quickCreate(action: (typeof quickActions)[number]) {
+function quickCreate(action: { path: string }) {
   router.push({ path: action.path, query: { create: "1" } });
 }
 

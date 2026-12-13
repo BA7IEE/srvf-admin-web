@@ -6,6 +6,7 @@ import {
   SrvfStatusTag,
   SrvfRemoteSelect
 } from "@/srvf-kit";
+import StandardSelect from "../certificates/standard-select.vue";
 import { useCertificateWorkbench, STATS_CARDS } from "./utils/hook";
 
 defineOptions({
@@ -133,9 +134,11 @@ const advancedCount = computed(
             </el-checkbox>
           </el-form-item>
           <el-form-item label="证书标准">
-            <SrvfRemoteSelect
+            <StandardSelect
               v-model="searchForm.standardCode"
-              :options="standardOptions"
+              :initial="standardOptions"
+              class="w-full!"
+              by-code
               placeholder="全部标准"
               @change="onFilterApply"
             />

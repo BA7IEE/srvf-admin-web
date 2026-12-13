@@ -171,12 +171,13 @@ export const resetRealnameCredentials = (body: {
 /* ============================ 短信日志(只读) ============================ */
 
 /** 短信发送日志（后端 `SmsSendLogResponseDto`；手机号掩码 138****1234）。 */
+export type SmsSendStatus = "SENT" | "FAILED";
 export type SmsSendLog = {
   id: string;
   phone: string;
   templateKey: string;
   providerType: string;
-  status: string;
+  status: SmsSendStatus;
   providerMsgId: string | null;
   errCode: string | null;
   errMsg: string | null;
@@ -186,7 +187,7 @@ export type SmsSendLog = {
 export type SmsSendLogListQuery = {
   page?: number;
   pageSize?: number;
-  status?: string;
+  status?: SmsSendStatus;
   phone?: string;
 };
 export const getSmsSendLogs = (params?: SmsSendLogListQuery) =>
@@ -196,23 +197,14 @@ export const getSmsSendLogs = (params?: SmsSendLogListQuery) =>
     { params }
   );
 
-/** 发送状态 code → tag 展示色(冗余键做历史数据兜底,未知码回退 info) */
-export const SMS_STATUS_TAG: Record<
-  string,
-  "primary" | "success" | "info" | "warning" | "danger"
-> = {
+/** 对应 SmsSendLogQueryDto.status。提交成功不代表接收人收到或已读。 */
+export const SMS_STATUS_TAG: Record<SmsSendStatus, "success" | "danger"> = {
   SENT: "success",
-  SUCCESS: "success",
-  FAILED: "danger",
-  PENDING: "warning"
+  FAILED: "danger"
 };
-
-/** 发送状态 → 中文(契约 v0.37.0 已固化 enum ['SENT','FAILED'];未知码回退原文) */
-export const SMS_STATUS_LABEL: Record<string, string> = {
-  SENT: "已发送",
-  SUCCESS: "已发送",
-  FAILED: "发送失败",
-  PENDING: "发送中"
+export const SMS_STATUS_LABEL: Record<SmsSendStatus, string> = {
+  SENT: "已提交通道",
+  FAILED: "发送失败"
 };
 
 /** 凭证状态 code → 中文(sms/wecom/storage/wechat 共用契约 enum: configured / missing / invalid) */

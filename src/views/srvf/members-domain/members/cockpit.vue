@@ -40,6 +40,7 @@ import { getUserAccount } from "@/api/srvf-user";
 import AccountBindForm, {
   type AccountBindFormModel
 } from "./account-bind-form.vue";
+import StandardSelect from "../certificates/standard-select.vue";
 import { useCertificates } from "../certificates/utils/hook";
 import { useMemberInsurances } from "../insurances/utils/hook";
 import { useEmergencyContacts } from "../emergency-contacts/utils/hook";
@@ -397,6 +398,9 @@ const {
   qualCheckType,
   qualCheckCode,
   qualCriterionOptions,
+  qualStandards,
+  selectCriterion,
+  canLoadStandards,
   qualCheckLoading,
   qualCheckFailed,
   qualCheckResult,
@@ -419,6 +423,7 @@ const {
   canReviewRow: insCanReviewRow,
   handleReview: insHandleReview,
   loading: insLoading,
+  loadFailed: insLoadFailed,
   onSearch: insOnSearch
 } = useMemberInsurances(memberId);
 
@@ -598,8 +603,7 @@ const {
   handleDelete: ecHandleDelete
 } = useEmergencyContacts(memberId);
 
-/* --------------- Tab：组织归属（memberships 多归属，含新增/编辑/结束/迁移写操作;
-   旧「部门」tab（deprecated 单值端点 /department）已于 C 档摘除,handoff:「新面一律用 memberships」 --------------- */
+/* 组织归属统一使用 memberships，迁移时保留已结束的任期。 */
 const {
   canRead: msCanRead,
   canSet: msCanSet,
@@ -1190,17 +1194,25 @@ onMounted(() => {
                   <el-option label="按证书类别" value="category" />
                   <el-option label="按具体标准" value="standard" />
                 </el-select>
+                <StandardSelect
+                  v-if="qualCheckType === 'standard'"
+                  :model-value="qualCheckCode"
+                  :initial="qualStandards"
+                  by-code
+                  aria-label="选择要核查的证书类别或标准"
+                  :disabled="qualCheckLoading || !canLoadStandards"
+                  placeholder="选择证书标准"
+                  class="qual-check-criterion"
+                  @change="selectCriterion"
+                />
                 <el-select
+                  v-else
                   v-model="qualCheckCode"
                   aria-label="选择要核查的证书类别或标准"
                   filterable
                   clearable
                   :disabled="qualCheckLoading"
-                  :placeholder="
-                    qualCheckType === 'category'
-                      ? '选择证书类别'
-                      : '选择证书标准'
-                  "
+                  placeholder="选择证书类别"
                   no-data-text="暂无可选项"
                   class="qual-check-criterion"
                 >
@@ -1342,7 +1354,18 @@ onMounted(() => {
           label="保险"
           name="insurances"
         >
-          <template v-if="insCanRead">
+          <el-alert
+            v-if="insCanRead && insLoadFailed"
+            type="warning"
+            title="未能加载最新保险记录"
+            :closable="false"
+          >
+            <p>请重新加载后再核对审核结果。</p>
+            <el-button class="mt-2" :loading="insLoading" @click="insOnSearch">
+              重新加载保险
+            </el-button>
+          </el-alert>
+          <template v-else-if="insCanRead">
             <el-card v-loading="insLoading" shadow="never" class="mb-4">
               <template #header>
                 <div class="ins-head">
@@ -1487,8 +1510,8 @@ onMounted(() => {
               </template>
             </PureTableBar>
             <div class="ins-note mt-2">
-              队内统一投保这一块是只读投影：这里不显示保单号与备注，也没有审核动作。
-              保单明细与覆盖名单请到「队员 → 队保单」维护。
+              队内统一投保由团队集中管理。 保单明细与覆盖名单请到「队员 →
+              队保单」维护。
             </div>
           </template>
           <SrvfPermEmpty

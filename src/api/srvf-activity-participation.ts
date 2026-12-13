@@ -29,7 +29,7 @@ export type ActivityFeedbackSummary = {
   /** 固定 1~5 星五桶分布 */
   ratingDistribution: ActivityFeedbackRatingBucket[];
   /**
-   * 评价率 = 评价人数 / (当前 approved 考勤 distinct member ∪ 已提交评价 member) 去重数。
+   * 评价率 = 评价人数 / (有有效或早退归零服务时段的队员 ∪ 已提交评价 member) 去重数。
    * 0~1 四位小数；分母为 0 时为 0。
    * 注意分母**不是**报名人数,而是「实际到过场的人 ∪ 评过的人」。
    */
@@ -75,7 +75,7 @@ export type ActivityRegistrationCounts = {
   waitlisted: number;
 };
 
-/** approved 记录按时长分的固定四桶（后端 `DurationHistogramDto`）。 */
+/** 按每人的正式时长分四组统计人数（后端 `DurationHistogramDto`）。 */
 export type DurationHistogram = {
   under2Hours: number;
   from2To4Hours: number;
@@ -91,7 +91,7 @@ export type ActivityParticipationSummary = {
   activityId: string;
   activityStatusCode: string;
   registrationCounts: ActivityRegistrationCounts;
-  /** 有任意未软删考勤记录的 distinct 队员数 */
+  /** 有有效或早退归零服务时段的去重人数 */
   attendeeCount: number;
   /** pass 报名且有考勤记录的人数 */
   registeredAttendeeCount: number;
@@ -101,9 +101,9 @@ export type ActivityParticipationSummary = {
   noShowCount: number;
   /** 到场率 = 有记录的 pass 人数 / pass 人数，0~1 四位小数 */
   attendanceRate: number;
-  /** approved 单据内 serviceHours 合计（字符串，后端按 Decimal 返回，前端不做数值运算） */
+  /** 当前正式服务时长合计，含生效更正（字符串，后端按 Decimal 返回，前端不做数值运算） */
   totalServiceHours: string;
-  /** approved 单据内 contributionPoints 原始合计（同上，字符串） */
+  /** 已入账贡献净额（同上，字符串） */
   totalContributionPoints: string;
   durationHistogram: DurationHistogram;
   /** 评价数与两位平均星级（avgRating 无评价时为 null） */

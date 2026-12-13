@@ -12,6 +12,7 @@ import dayjs from "dayjs";
 import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
+import { useMemberCreateAccess } from "./create-access";
 import {
   addDialog,
   dialogStore,
@@ -82,7 +83,7 @@ export function useMembers() {
   /** 读权限（后端真实 RBAC 码）；无权限不请求、不渲染表格 */
   const canRead = hasPerms("member.read.record");
   /** 写权限（按钮级显隐；SUPER_ADMIN 拥有全部码故全部可见） */
-  const canCreate = hasPerms("member.create.record");
+  const { canCreate, refreshCreateAccess } = useMemberCreateAccess();
   const canUpdate = hasPerms("member.update.record");
   const canDelete = hasPerms("member.delete.record");
   const canUpdateStatus = hasPerms("member.update.status");
@@ -320,6 +321,8 @@ export function useMembers() {
     preparingDialog = true;
     const isEdit = title === "编辑";
     try {
+      if (!isEdit && (!(await refreshCreateAccess()) || !sessionIsCurrent()))
+        return;
       await Promise.all([
         ensureGradeOptions(),
         isEdit ? undefined : dict.ensureType("join_source")
@@ -572,6 +575,7 @@ export function useMembers() {
   return {
     canRead,
     canCreate,
+    refreshCreateAccess,
     canUpdate,
     canDelete,
     canUpdateStatus,

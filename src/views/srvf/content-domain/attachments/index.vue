@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
-import { useAttachments, canViewAttachmentLibrary } from "./utils/hook";
+import { onMounted, onActivated, onDeactivated, onBeforeUnmount } from "vue";
+import { useAttachments } from "./utils/hook";
 import { ACCESS_LEVEL_LABEL } from "@/api/srvf-attachment";
 import { SrvfListPage } from "@/srvf-kit";
 import AttachmentFilters from "./filters.vue";
@@ -9,8 +9,6 @@ defineOptions({
   name: "SrvfAttachments"
 });
 
-const canView = canViewAttachmentLibrary();
-
 const {
   filters,
   columns,
@@ -18,16 +16,17 @@ const {
   loading,
   pagination,
   typeConfigs,
-  loadTypeConfigs,
+  uploadTypes,
+  clearLibrary,
+  reloadLibrary,
+  libraryAccess,
   accessLevelLabel,
   accessLevelTag,
-  onSearch,
   onFilterChange,
   resetFilters,
   handleSizeChange,
   handleCurrentChange,
   canView: canViewOwner,
-  canUpload,
   canUpdate,
   canDelete,
   uploadVisible,
@@ -47,16 +46,31 @@ const accessLevelOptions = Object.entries(ACCESS_LEVEL_LABEL).map(
   ([value, label]) => ({ value, label })
 );
 
-onMounted(() => {
-  if (!canView) return;
-  loadTypeConfigs();
-  onSearch();
-});
+const { allowed: canView, pending, failed } = libraryAccess;
+let active = false;
+function enter() {
+  if (active) return;
+  active = true;
+  reloadLibrary();
+}
+function leave() {
+  active = false;
+  clearLibrary();
+}
+onMounted(enter);
+onActivated(enter);
+onDeactivated(leave);
+onBeforeUnmount(leave);
 </script>
 
 <template>
   <div>
+    <p v-if="pending" role="status">正在核对附件权限…</p>
+    <el-empty v-else-if="failed" description="附件权限读取失败，请重试">
+      <el-button @click="reloadLibrary">重试</el-button>
+    </el-empty>
     <SrvfListPage
+      v-else
       :can-read="canView"
       title="附件库"
       :columns="columns"
@@ -67,7 +81,7 @@ onMounted(() => {
       compact-empty
       content-align="left"
       empty-action="查看附件库"
-      @refresh="onSearch"
+      @refresh="reloadLibrary"
       @page-size-change="handleSizeChange"
       @page-current-change="handleCurrentChange"
     >
@@ -81,7 +95,9 @@ onMounted(() => {
         />
       </template>
       <template #buttons>
-        <el-button type="success" @click="openUpload">上传附件</el-button>
+        <el-button v-if="uploadTypes.length" type="success" @click="openUpload"
+          >上传附件</el-button
+        >
       </template>
       <template #accessLevel="{ row }">
         <el-tag :type="accessLevelTag(row.accessLevel)" size="small">
@@ -139,11 +155,11 @@ onMounted(() => {
         <el-form-item label="归属类型" required>
           <el-select
             v-model="uploadForm.ownerType"
-            placeholder="选择归属类型（走后端白名单）"
+            placeholder="选择归属类型"
             class="w-full"
           >
             <el-option
-              v-for="tc in typeConfigs"
+              v-for="tc in uploadTypes"
               :key="tc.code"
               :label="`${tc.displayName}（${tc.code}）`"
               :value="tc.code"

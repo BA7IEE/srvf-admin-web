@@ -14,6 +14,7 @@ import {
   verifyMemberCertificate,
   rejectMemberCertificate,
   getCertificateStandardOptions,
+  type CertificateStandardOption,
   CERT_STATUS_TAG,
   CERT_STATUS_FALLBACK,
   certificateCategoryLabel,
@@ -109,7 +110,7 @@ export function useCertificateWorkbench() {
   const orgSelectOptions = computed(() =>
     orgOptions.value.map(o => ({ label: o.label, value: o.id }))
   );
-  const standardOptions = ref<Array<{ label: string; value: string }>>([]);
+  const standardOptions = ref<CertificateStandardOption[]>([]);
   const categoryOptions = computed(() => dict.options("cert_type"));
   const levelOptions = computed(() => dict.options("cert_sub_type"));
 
@@ -130,10 +131,7 @@ export function useCertificateWorkbench() {
         limit: 200
       });
       if (code === 0) {
-        standardOptions.value = data.items.map(i => ({
-          label: `${i.name}（${i.code}）`,
-          value: i.code
-        }));
+        standardOptions.value = data.items;
       }
     } catch {
       standardOptions.value = [];

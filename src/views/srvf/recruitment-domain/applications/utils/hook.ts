@@ -50,7 +50,10 @@ const UPDATE_LOCKED_STATUS = ["promoted", "rejected", "withdrawn"];
 /**
  * @param cycleId 招新轮次 id（来自招新作战室路由参数）。报名按 cycleId 过滤,无页内轮次下拉。
  */
-export function useRecruitmentApplications(cycleId: string) {
+export function useRecruitmentApplications(
+  cycleId: string,
+  refreshSummary: (issued: boolean) => void
+) {
   const router = useRouter();
 
   const canRead = hasPerms("recruitment-application.read.record");
@@ -89,6 +92,8 @@ export function useRecruitmentApplications(cycleId: string) {
     loading,
     pagination,
     onSearch,
+    loadFailed,
+    retryFailedLoad,
     onFilterChange,
     handleSizeChange,
     handleCurrentChange
@@ -100,8 +105,14 @@ export function useRecruitmentApplications(cycleId: string) {
       ...(riskFilter.value ? { riskLevel: riskFilter.value } : {})
     }),
     errorMessage: "加载报名列表失败",
+    clearRowsOnLoad: true,
     canRead: canRead && Boolean(cycleId)
   });
+
+  function refreshAfterWrite(issued = false) {
+    void onSearch();
+    refreshSummary(issued);
+  }
 
   /** 页内再按人工原因过滤（见 `reasonFilter` 的说明：后端不支持该 query）。 */
   const visibleList = computed(() =>
@@ -332,8 +343,8 @@ export function useRecruitmentApplications(cycleId: string) {
           const res = await updateRecruitmentApplication(full.id, body);
           if (res.code === 0) {
             message("已保存", { type: "success" });
-            if (detailData.value?.id === full.id) detailData.value = res.data;
-            onSearch();
+            updateVisibleDetail(full.id, res.data);
+            refreshAfterWrite();
             done();
           }
         } catch (error: any) {
@@ -410,7 +421,7 @@ export function useRecruitmentApplications(cycleId: string) {
           "建档结果",
           { confirmButtonText: "知道了", type: "success" }
         ).catch(() => {});
-        onSearch();
+        refreshAfterWrite(true);
         afterDone?.();
       }
     } catch (error: any) {
@@ -461,8 +472,18 @@ export function useRecruitmentApplications(cycleId: string) {
     }
   }
 
+  function updateVisibleDetail(id: string, updated: RecruitmentApplication) {
+    if (!detailVisible.value || detailId.value !== id) return;
+    const reloadNote = !!detailData.value?.reviewNote;
+    ++detailRequest;
+    detailLoading.value = false;
+    detailData.value = updated;
+    // 写回结果没有敏感说明。只对原来有说明的详情重新核权读取。
+    if (reloadNote) void loadDetail(id);
+  }
+
   function refreshAfterCertificateChange(applicationId: string) {
-    onSearch();
+    refreshAfterWrite();
     if (detailVisible.value && detailId.value === applicationId)
       return loadDetail(applicationId);
   }
@@ -480,10 +501,9 @@ export function useRecruitmentApplications(cycleId: string) {
         completed
       });
       if (res.code === 0) {
-        if (detailVisible.value && detailId.value === app.id)
-          detailData.value = res.data;
+        updateVisibleDetail(app.id, res.data);
         message(completed ? "已标记完成" : "已清除", { type: "success" });
-        onSearch();
+        refreshAfterWrite();
       }
     } catch (error: any) {
       message(bizErrorMessage(error, "门槛标记失败"), {
@@ -522,7 +542,7 @@ export function useRecruitmentApplications(cycleId: string) {
             ...(value ? { note: value } : {})
           });
           message(approved ? "已评定通过" : "已淘汰", { type: "success" });
-          onSearch();
+          refreshAfterWrite();
         } catch (error: any) {
           message(bizErrorMessage(error, `${title}失败`), {
             type: "error"
@@ -562,7 +582,7 @@ export function useRecruitmentApplications(cycleId: string) {
             ...(value ? { reviewNote: value } : {})
           });
           message("处理成功", { type: "success" });
-          onSearch();
+          refreshAfterWrite();
         } catch (error: any) {
           message(bizErrorMessage(error, "处理失败"), {
             type: "error"
@@ -635,6 +655,8 @@ export function useRecruitmentApplications(cycleId: string) {
     detailLoading,
     detailData,
     onSearch,
+    loadFailed,
+    retryFailedLoad,
     onFilterChange,
     canDoThreshold,
     canDoEvaluate,

@@ -173,6 +173,8 @@ export type RecruitmentApplication = {
   hasIdCardImage: boolean;
   thresholdMarks: ThresholdMarks;
   thresholdsComplete: boolean;
+  /** 仅有敏感查看权的单条详情可读。 */
+  reviewNote?: string | null;
   evaluationNote: string | null;
   promotedMemberId: string | null;
   needsManualBuild: boolean;

@@ -21,7 +21,6 @@ import {
  * 队员保险（队员 360「保险」tab）。
  *
  * 主数据源是**统一保险概览**：上半「个人自购」可审核，下半「队内统一覆盖」只读。
- * 旧的自购列表端点仍保留在 api 层供兼容，但不再作为本 tab 的数据源。
  *
  * @param externalMemberId 保险隶属队员 id（必传，来自队员作战室路由参数）。
  *   作战室是唯一消费方（不开独立保险菜单页 / 不放队员下拉），故固定该队员、无页内下拉。
@@ -32,6 +31,8 @@ export function useMemberInsurances(externalMemberId: string) {
   const canReview = hasPerms("member-insurance.review.record");
 
   const loading = ref(false);
+  const loadFailed = ref(false);
+  let lastRead = 0;
   const overview = ref<MemberInsuranceOverview | null>(null);
   /** 保险隶属队员 id：由作战室经路由参数注入并固定 */
   const memberId = ref<string>(externalMemberId);
@@ -70,7 +71,16 @@ export function useMemberInsurances(externalMemberId: string) {
 
   /** 只有待核验的行才给审核按钮——其余状态后端也只会返 26012 */
   function canReviewRow(row: MemberInsuranceOverviewSelfItem) {
-    return canReview && row.reviewStatusCode === "pending";
+    return (
+      canReview &&
+      row.reviewStatusCode === "pending" &&
+      selfPurchased.value.some(
+        current =>
+          current.id === row.id &&
+          current.version === row.version &&
+          current.reviewStatusCode === "pending"
+      )
+    );
   }
 
   const selfColumns: TableColumnList = [
@@ -148,20 +158,29 @@ export function useMemberInsurances(externalMemberId: string) {
   ];
 
   async function onSearch() {
+    const read = ++lastRead;
     if (!canRead || !memberId.value) {
       overview.value = null;
+      loadFailed.value = false;
+      loading.value = false;
       return;
     }
     loading.value = true;
     try {
       const { code, data } = await getMemberInsuranceOverview(memberId.value);
-      if (code === 0) overview.value = data;
-    } catch (error: any) {
+      if (read !== lastRead) return;
+      if (code !== 0 || !data) throw new Error("保险概览未返回有效记录");
+      overview.value = data;
+      loadFailed.value = false;
+    } catch (error) {
+      if (read !== lastRead) return;
+      overview.value = null;
+      loadFailed.value = true;
       message(memberInsuranceBizErrorMessage(error, "加载保险概览失败"), {
         type: "error"
       });
     } finally {
-      loading.value = false;
+      if (read === lastRead) loading.value = false;
     }
   }
 
@@ -178,7 +197,13 @@ export function useMemberInsurances(externalMemberId: string) {
     row: MemberInsuranceOverviewSelfItem,
     decision: "verified" | "rejected"
   ) {
-    if (!canReviewRow(row) || !memberId.value) return;
+    if (
+      reviewingId.value ||
+      loading.value ||
+      !canReviewRow(row) ||
+      !memberId.value
+    )
+      return;
     const actionText = decision === "verified" ? "核验通过" : "驳回";
     try {
       await ElMessageBox.confirm(
@@ -192,12 +217,12 @@ export function useMemberInsurances(externalMemberId: string) {
             { class: "mt-2 text-xs" },
             decision === "verified"
               ? "核验通过后，这条保险会计入该队员「已确认的保险来源」。"
-              : "驳回后这条保险不计入已确认来源；队员可以在小程序里修改后重新提交。"
+              : "驳回后这份保单不计入已确认来源。队员可在队员端的「我的保险」修改后重新提交。"
           ),
           h(
             "p",
             { class: "mt-1 text-xs" },
-            "系统不提供审核备注——这是接口约定，如需说明请另行沟通。"
+            "如需说明审核原因，请直接联系队员。"
           )
         ]),
         `${actionText}保险`,
@@ -211,6 +236,10 @@ export function useMemberInsurances(externalMemberId: string) {
       return;
     }
 
+    if (reviewingId.value || loading.value || !canReviewRow(row)) {
+      message("保单状态已变化，请核对后再决定", { type: "warning" });
+      return;
+    }
     reviewingId.value = row.id;
     try {
       await reviewMemberInsurance(memberId.value, row.id, {
@@ -236,6 +265,7 @@ export function useMemberInsurances(externalMemberId: string) {
     canRead,
     canReview,
     loading,
+    loadFailed,
     overview,
     summary,
     asOfDate,

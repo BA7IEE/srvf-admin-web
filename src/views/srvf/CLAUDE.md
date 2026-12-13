@@ -9,7 +9,7 @@ SRVF 业务页只允许这两种形状。**范式 A 是默认**；当一个实�
 ### 范式 A · CRUD 资源列表（现状默认）
 
 - 形状：`PureTableBar` + `pure-table` + `utils/hook.ts`(+ `form.vue`)，挂为侧栏菜单项（`src/router/modules/srvf-*.ts` 的可见 child）。
-- 适用：一种资源的增删改查 / 审批。已有实例：字典 / 组织 / 队员 / 活动 / 报名 / 考勤 / 证书。
+- 适用：一种资源的增删改查 / 审批。已有实例：字典 / 组织 / 队员 / 活动 / 报名 / 证书。
 - 列表是数据，不是终点——若该资源还要"钻进某一行做下一步"，配一个范式 B 入口，别再拆并列菜单。
 
 ### 范式 B · 实体详情 / 任务作战室页（连线，不是新岛）
@@ -21,7 +21,7 @@ SRVF 业务页只允许这两种形状。**范式 A 是默认**；当一个实�
 - **收 id**：经**路由参数** `useRoute().params.id` 取实体 id（不传 query 也行；该路由不入 `keepAlive` → 每次进来重新挂载，`params.id` 在 setup 取一次即可靠）。
 - **复用既有 hook，不重写**：内嵌既有的 list `utils/hook.ts`——把"父实体 id 的来源"从页内**下拉**换成**路由参数**即可；审批 / CRUD handler 一行不改、不复制，直接调同一个 hook 暴露的它们。为此 hook 接受**可选外部 id**（`useXxx(externalId?)`：传了 → 固定该 id、不渲染/不加载下拉；不传 → 维持独立菜单页现状）。**改造 hook 必须向后兼容**：独立菜单页（无参调用）回归不破是硬指标。
 - **承载**：实体头部信息 + 头部级动作（如发布/取消，复用既有 API + `hasPerms` 码门）+ 多 `el-tabs` 跨子资源（报名 / 考勤…），各 tab 复用对应 list hook。
-- 已落地实例：活动作战室 `activities/cockpit.vue`（头部 `getActivity` + 报名/考勤两 tab 复用 `useRegistrations`/`useAttendances`）。
+- 活动详情使用 activities-domain/activities/cockpit.vue 核对报名、实到和打卡记录；结算按场次处理。
 
 两种范式均沿用静态路由和 `Re*` 组件。框架文件权限按根 `AGENTS.md` §3 执行。
 

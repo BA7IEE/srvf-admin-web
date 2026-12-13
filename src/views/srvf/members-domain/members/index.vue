@@ -57,6 +57,7 @@ onBeforeRouteUpdate(saveScroll);
 const {
   canRead,
   canCreate,
+  refreshCreateAccess,
   canUpdate,
   canDelete,
   canUpdateStatus,
@@ -118,7 +119,7 @@ onMounted(() => {
       { ...history, srvfMemberQuickCreate: false },
       ""
     );
-    if (canCreate) openDialog("新建");
+    void openDialog("新建");
   }
   if (scope) scrollKey = memberScrollEntry(scope);
   // 等级筛选下拉的数据源（member_grade 字典；无权限/失败时静默为空）
@@ -129,6 +130,7 @@ onMounted(() => {
 watch(
   loading,
   pending => {
+    if (!pending && loadFailed.value) void refreshCreateAccess();
     if (pending || loadFailed.value || ready) return;
     requestAnimationFrame(() => {
       if (

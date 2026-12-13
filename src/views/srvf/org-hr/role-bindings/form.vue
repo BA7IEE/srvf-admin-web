@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import type { FormRules } from "element-plus";
 import { SrvfRemoteSelect } from "@/srvf-kit";
+import { RESOURCE_TYPE_LABEL } from "@/api/srvf-authz";
 import type { RoleOptionItem } from "@/api/srvf-role";
 import type { UserOptionItem } from "@/api/srvf-user";
 import MemberSearchSelect from "@/views/srvf/components/member-search-select.vue";
@@ -29,23 +30,9 @@ export type RoleBindingFormModel = {
   note: string;
 };
 
-/** RESOURCE scope 的资源类型（同 authz explain 的 11 类白名单）。 */
-const RESOURCE_TYPE_OPTIONS = [
-  { value: "activity", label: "活动 activity" },
-  { value: "attendance_sheet", label: "考勤单 attendance_sheet" },
-  { value: "attendance_record", label: "考勤记录 attendance_record" },
-  { value: "activity_registration", label: "报名 activity_registration" },
-  { value: "member", label: "队员 member" },
-  { value: "member_profile", label: "队员档案 member_profile" },
-  { value: "certificate", label: "证书 certificate" },
-  { value: "team_join_application", label: "入队申请 team_join_application" },
-  {
-    value: "recruitment_application",
-    label: "招新申请 recruitment_application"
-  },
-  { value: "notification", label: "通知 notification" },
-  { value: "attachment", label: "附件 attachment" }
-];
+const RESOURCE_TYPE_OPTIONS = Object.entries(RESOURCE_TYPE_LABEL).map(
+  ([value, label]) => ({ value, label: label + " " + value })
+);
 
 const props = withDefaults(
   defineProps<{
@@ -359,7 +346,7 @@ defineExpose({ getRef });
             v-model="form.startedAt"
             type="date"
             value-format="YYYY-MM-DD"
-            placeholder="可空，默认后端当前时间"
+            placeholder="不填则从保存时起生效"
             class="w-full!"
           />
         </el-form-item>

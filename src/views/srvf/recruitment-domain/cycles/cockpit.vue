@@ -172,7 +172,10 @@ const {
   exportLoading,
   exportFilterOptions,
   handleExport
-} = useRecruitmentTools(cycleId);
+} = useRecruitmentTools(cycleId, () => {
+  void appOnSearch();
+  void loadStats();
+});
 
 /** 发号预检确认后才真正调用 promote,并刷新轮次 + 报名列表 + stats */
 function handlePromoteConfirmed() {
@@ -225,6 +228,8 @@ const {
   refreshAfterCertificateChange: appRefreshAfterCertificateChange,
   canMarkThreshold: appCanMarkThreshold,
   onSearch: appOnSearch,
+  loadFailed: appLoadFailed,
+  retryFailedLoad: appRetryFailedLoad,
   onFilterChange: appOnFilterChange,
   canDoEvaluate: appCanDoEvaluate,
   canDoResolve: appCanDoResolve,
@@ -243,12 +248,10 @@ const {
   goMember: appGoMember,
   handleSizeChange: appHandleSizeChange,
   handleCurrentChange: appHandleCurrentChange
-} = useRecruitmentApplications(cycleId);
-
-function handleCertificateChanged(applicationId: string) {
-  appRefreshAfterCertificateChange(applicationId);
-  loadStats();
-}
+} = useRecruitmentApplications(cycleId, issued => {
+  if (issued) void fetchCycle();
+  void loadStats();
+});
 
 onMounted(() => {
   fetchCycle();
@@ -406,7 +409,12 @@ onMounted(() => {
             </div>
           </details>
         </template>
-        <p v-else-if="!statsLoading" class="m-0 text-sm">暂未取得轮次统计</p>
+        <p v-else-if="!statsLoading" class="m-0 text-sm">
+          暂未取得轮次统计
+          <el-button link type="primary" @click="loadStats"
+            >重新读取统计</el-button
+          >
+        </p>
       </el-card>
 
       <template v-if="appCanRead">
@@ -487,7 +495,21 @@ onMounted(() => {
             </el-dropdown>
           </template>
           <template v-slot="{ size, dynamicColumns }">
+            <el-alert
+              v-if="appLoadFailed"
+              type="error"
+              :closable="false"
+              show-icon
+            >
+              <template #title
+                >报名列表读取失败
+                <el-button link type="primary" @click="appRetryFailedLoad"
+                  >重新读取报名</el-button
+                ></template
+              >
+            </el-alert>
             <pure-table
+              v-else
               row-key="id"
               adaptive
               class="srvf-adaptive-table"
@@ -642,7 +664,7 @@ onMounted(() => {
           :can-mark="appCanMarkThreshold"
           show-certificate-claims
           @mark="appHandleMarkThreshold"
-          @certificate-changed="handleCertificateChanged"
+          @certificate-changed="appRefreshAfterCertificateChange"
         />
       </div>
     </el-drawer>
@@ -872,8 +894,6 @@ onMounted(() => {
                         row.realName ?? row.applicationId,
                         () => {
                           openPrecheck();
-                          fetchCycle();
-                          loadStats();
                         }
                       )
                     "

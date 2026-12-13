@@ -1,11 +1,11 @@
 import { bizErrorMessage } from "@/api/srvf-error";
 import { contentBizErrorMessage } from "@/api/srvf-content";
-import { reactive, ref } from "vue";
+import { computed, reactive, ref } from "vue";
 import dayjs from "dayjs";
 import { ElMessageBox } from "element-plus";
 import type { PaginationProps } from "@pureadmin/table";
 import { message } from "@/utils/message";
-import { hasPerms } from "@/utils/auth";
+import { useLibraryAccess } from "./access";
 import {
   getAttachments,
   getAttachmentsByOwner,
@@ -23,66 +23,6 @@ import {
   getTypeConfigs,
   type AttachmentTypeConfig
 } from "@/api/srvf-attachment-config";
-
-/**
- * ownerType 权限拆分不统一（member/certificate 拆 self/other，activity 不拆，
- * content-image/content-file 只有 upload/delete 没有 view/update——内容附件走
- * `content.read.record` 内嵌读取，不走本页）。未在此登记的 ownerType 不在前端拦，
- * 交给后端 403 兜底——不为假设中的未来 ownerType 编码猜测权限码。
- */
-const OWNER_TYPE_PERM: Record<
-  string,
-  { view?: string[]; upload?: string[]; update?: string[]; delete?: string[] }
-> = {
-  member: {
-    view: ["attachment.view.member.other", "attachment.view.member.self"],
-    upload: ["attachment.upload.member.other", "attachment.upload.member.self"],
-    update: ["attachment.update.member.other", "attachment.update.member.self"],
-    delete: ["attachment.delete.member.other", "attachment.delete.member.self"]
-  },
-  certificate: {
-    view: [
-      "attachment.view.certificate.other",
-      "attachment.view.certificate.self"
-    ],
-    upload: [
-      "attachment.upload.certificate.other",
-      "attachment.upload.certificate.self"
-    ],
-    update: [
-      "attachment.update.certificate.other",
-      "attachment.update.certificate.self"
-    ],
-    delete: [
-      "attachment.delete.certificate.other",
-      "attachment.delete.certificate.self"
-    ]
-  },
-  activity: {
-    view: ["attachment.view.activity"],
-    upload: ["attachment.upload.activity"],
-    update: ["attachment.update.activity"],
-    delete: ["attachment.delete.activity"]
-  },
-  "content-image": {
-    upload: ["attachment.upload.content-image"],
-    delete: ["attachment.delete.content-image"]
-  },
-  "content-file": {
-    upload: ["attachment.upload.content-file"],
-    delete: ["attachment.delete.content-file"]
-  }
-};
-
-function checkAny(codes: string[] | undefined) {
-  if (!codes) return true; // 未登记的 action/ownerType 组合：不在前端拦，交后端兜底
-  return codes.some(code => hasPerms(code));
-}
-
-/** 页面级总门：任一已知 ownerType 的 view 权限命中即可看到本页。 */
-export function canViewAttachmentLibrary() {
-  return Object.values(OWNER_TYPE_PERM).some(entry => checkAny(entry.view));
-}
 
 /** 字节数 → 人类可读（本页专用，未见既有共享工具）。 */
 export function formatBytes(bytes: number) {
@@ -206,20 +146,54 @@ export function useAttachments() {
     return level ? ACCESS_LEVEL_TAG[level] : "info";
   }
 
+  const libraryAccess = useLibraryAccess();
   const typeConfigs = ref<AttachmentTypeConfig[]>([]);
+  const uploadTypes = computed(() =>
+    typeConfigs.value.filter(type => canUpload(type.code))
+  );
+  let configVersion = 0;
+  function clearLibrary() {
+    ++configVersion;
+    ++searchVersion;
+    libraryAccess.clear();
+    dataList.value = [];
+    typeConfigs.value = [];
+    pagination.total = 0;
+    uploadVisible.value = false;
+    editVisible.value = false;
+    editTarget.value = null;
+    loading.value = false;
+  }
+  async function reloadLibrary() {
+    clearLibrary();
+    if (!(await libraryAccess.refresh())) return;
+    if (appliedFilters.ownerType && !canView(appliedFilters.ownerType)) {
+      Object.assign(filters, emptyFilters());
+      appliedFilters = emptyFilters();
+      pagination.currentPage = 1;
+    }
+    await Promise.all([loadTypeConfigs(), onSearch()]);
+  }
   async function loadTypeConfigs() {
+    if (
+      !libraryAccess.allowed.value ||
+      !libraryAccess.has("attachment-config.read.type")
+    )
+      return;
+    const seq = ++configVersion;
     try {
       const { code, data } = await getTypeConfigs({
         pageSize: 50,
         status: "ACTIVE"
       });
-      if (code === 0) typeConfigs.value = data.items;
+      if (seq === configVersion && code === 0) typeConfigs.value = data.items;
     } catch {
       // 类型配置仅用于填充上传对话框的下拉，取不到不影响列表主功能
     }
   }
 
   async function onSearch() {
+    if (!libraryAccess.allowed.value) return;
     const search = ++searchVersion;
     const { ownerType, ownerId, uploadedBy, mime, accessLevel } =
       appliedFilters;
@@ -286,16 +260,16 @@ export function useAttachments() {
   }
 
   function canView(ownerType: string) {
-    return checkAny(OWNER_TYPE_PERM[ownerType]?.view);
+    return libraryAccess.check(ownerType, "view");
   }
   function canUpload(ownerType: string) {
-    return checkAny(OWNER_TYPE_PERM[ownerType]?.upload);
+    return libraryAccess.check(ownerType, "upload");
   }
   function canUpdate(ownerType: string) {
-    return checkAny(OWNER_TYPE_PERM[ownerType]?.update);
+    return libraryAccess.check(ownerType, "update");
   }
   function canDelete(ownerType: string) {
-    return checkAny(OWNER_TYPE_PERM[ownerType]?.delete);
+    return libraryAccess.check(ownerType, "delete");
   }
 
   /* -------------------- 上传：先填归属，再拖拽/选文件即传（镜像 content-media.vue 的 http-request 直传） -------------------- */
@@ -304,6 +278,7 @@ export function useAttachments() {
   const uploadForm = reactive({ ownerType: "", ownerId: "" });
 
   function openUpload() {
+    if (!uploadTypes.value.length) return;
     uploadForm.ownerType = "";
     uploadForm.ownerId = "";
     uploadVisible.value = true;
@@ -312,6 +287,10 @@ export function useAttachments() {
   async function customUpload(opt: { file: File }) {
     if (!uploadForm.ownerType || !uploadForm.ownerId) {
       message("请先选择归属类型并填写归属对象 id", { type: "warning" });
+      return;
+    }
+    if (!uploadTypes.value.some(type => type.code === uploadForm.ownerType)) {
+      message("当前无法上传这类附件，请刷新后重试", { type: "warning" });
       return;
     }
     uploading.value = true;
@@ -381,11 +360,10 @@ export function useAttachments() {
     }
   }
 
-  /* -------------------- 删除（物理删，不查跨表引用） -------------------- */
   async function handleDelete(row: Attachment) {
     try {
       await ElMessageBox.confirm(
-        `即将物理删除「${row.originalName}」。此操作不检查其它记录（如内容封面）是否仍引用该附件，删除后无法恢复。确定继续？`,
+        `确定删除「${row.originalName}」吗？删除后无法恢复。若封面或正文仍在使用此文件，请先移除引用。`,
         "删除确认",
         {
           type: "warning",
@@ -418,6 +396,10 @@ export function useAttachments() {
     loading,
     pagination,
     typeConfigs,
+    uploadTypes,
+    libraryAccess,
+    clearLibrary,
+    reloadLibrary,
     loadTypeConfigs,
     accessLevelLabel,
     accessLevelTag,

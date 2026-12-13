@@ -244,6 +244,18 @@ function structuralReview(mixed = false) {
   return r;
 }
 
+test('不能通过取消全部有效场次的申请，仍允许退回和核对差异', () => {
+  const r = record();
+  r.requestType = 'change';
+  for (const scope of [r.snapshot, r.snapshot.resolvedConfig]) {
+    scope.sessions[0].statusCode = 'cancelled';
+  }
+  const { issues } = state.projectReview(r);
+  assert(issues.includes('变更后至少需要保留一个有效场次。请退回修改。'));
+  assert(!state.canDecide(r, 'reviewer-a', permissions, 'approve'));
+  assert(state.canDecide(r, 'reviewer-a', permissions, 'return'));
+});
+
 test('structural-only and mixed proposals show frozen session and position differences and permit independent approval', () => {
   for (const mixed of [false,true]) {
     const r = structuralReview(mixed);

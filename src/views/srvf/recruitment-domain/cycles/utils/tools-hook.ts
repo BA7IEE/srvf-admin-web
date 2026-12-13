@@ -42,7 +42,10 @@ async function blobErrorMessage(error: any, fallback: string) {
  * 跨条目/工作台级操作，供招新作战室 cockpit.vue 引入。
  * @param cycleId 招新轮次 id（来自路由参数）。
  */
-export function useRecruitmentTools(cycleId: string) {
+export function useRecruitmentTools(
+  cycleId: string,
+  onBatchMarked: () => void
+) {
   const canReadStats = hasPerms("recruitment-application.read.record");
   const canPromote = hasPerms("recruitment-application.promote.member");
   const canMarkThreshold = hasPerms("recruitment-application.mark.threshold");
@@ -52,18 +55,22 @@ export function useRecruitmentTools(cycleId: string) {
   const stats = ref<RecruitmentCycleStats | null>(null);
   const statsLoading = ref(false);
 
+  let statsRequest = 0;
   async function loadStats() {
     if (!canReadStats || !cycleId) return;
+    const request = ++statsRequest;
     statsLoading.value = true;
     try {
       const { code, data } = await getCycleStats(cycleId);
-      if (code === 0) stats.value = data;
+      if (request === statsRequest) stats.value = code === 0 ? data : null;
     } catch (error: any) {
+      if (request !== statsRequest) return;
+      stats.value = null;
       message(bizErrorMessage(error, "加载工作台数据失败"), {
         type: "error"
       });
     } finally {
-      statsLoading.value = false;
+      if (request === statsRequest) statsLoading.value = false;
     }
   }
 
@@ -165,6 +172,7 @@ export function useRecruitmentTools(cycleId: string) {
       message("请至少输入一行匹配数据", { type: "warning" });
       return;
     }
+    batchMarkResult.value = null;
     batchMarkSubmitting.value = true;
     try {
       const { code, data } = await batchMarkThreshold({
@@ -175,6 +183,7 @@ export function useRecruitmentTools(cycleId: string) {
       });
       if (code === 0) {
         batchMarkResult.value = data;
+        onBatchMarked();
         message(
           `已标记 ${data.marked} / 共 ${data.total} 条（不匹配 ${data.unmatched}，失败 ${data.failed}）`,
           { type: data.failed || data.unmatched ? "warning" : "success" }

@@ -42,15 +42,6 @@ function previewUrls(detail: ContentDetail): Record<string, string> {
   );
 }
 
-function readEditorBody(detail: ContentDetail, images: Record<string, string>) {
-  if (typeof detail.rawBody === "string") return detail.rawBody;
-  // 兼容旧接口，只还原当前内容附件列表里确知的图片 URL。
-  let body = detail.body;
-  for (const [id, url] of Object.entries(images))
-    body = body.split(url).join(`attachment:${id}`);
-  return body;
-}
-
 export function useContents() {
   const dict = useSrvfDictStoreHook();
   dict.ensureTypes(["content_type"]);
@@ -234,11 +225,15 @@ export function useContents() {
       try {
         const { code, data } = await getContent(row.id);
         if (code !== 0) throw new Error("加载内容详情失败");
+        if (typeof data.rawBody !== "string") {
+          message("未取得正文原文，请重试后再编辑", { type: "error" });
+          return;
+        }
         images = previewUrls(data);
         initial = {
           title: data.title,
           summary: data.summary ?? "",
-          body: readEditorBody(data, images),
+          body: data.rawBody,
           contentTypeCode: data.contentTypeCode,
           visibilityCode:
             data.visibilityCode as ContentFormModel["visibilityCode"],

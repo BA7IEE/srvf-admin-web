@@ -981,7 +981,7 @@ onMounted(async () => {
                 aria-labelledby="approved-duration-heading"
               >
                 <div class="duration-summary__heading">
-                  <h3 id="approved-duration-heading">已终审考勤时长</h3>
+                  <h3 id="approved-duration-heading">正式服务时长</h3>
                   <span>合计 {{ recSummary.totalServiceHours }} 小时</span>
                   <span>贡献值 {{ recSummary.totalContributionPoints }}</span>
                 </div>
@@ -991,15 +991,13 @@ onMounted(async () => {
                 >
                   <div v-for="bucket in durationBuckets" :key="bucket.label">
                     <dt>{{ bucket.label }}</dt>
-                    <dd>{{ bucket.count }} 条</dd>
+                    <dd>{{ bucket.count }} 人</dd>
                     <div class="duration-summary__track" aria-hidden="true">
                       <span :style="{ width: bucket.share + '%' }" />
                     </div>
                   </div>
                 </dl>
-                <p v-else class="duration-summary__empty">
-                  暂无已终审考勤记录。
-                </p>
+                <p v-else class="duration-summary__empty">暂无已认定时长。</p>
               </section>
               <div v-else-if="!recLoading" class="rec-retry" role="status">
                 <span>暂时读不到参与合计。</span>

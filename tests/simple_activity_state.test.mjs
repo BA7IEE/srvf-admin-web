@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { simpleChangeChildren } from "../src/views/srvf/activities-domain/activities/simple/published-layout.ts";
 import {
   beijingInput, beijingIso, timeProblem, fieldsFromDraft, saveBody,
-  matchesTarget, recoveryStore, canEditTextPlace, reviewLabel
+  matchesTarget, recoveryStore, canEditTextPlace, policyLine, reviewLabel
 } from "../src/views/srvf/activities-domain/activities/simple/state.ts";
 
 const draft = {
@@ -136,4 +136,13 @@ test("relayed live subset has the exact digest and all recursive references reso
   check(doc);
   assert.equal(doc.components.schemas.AdminSimpleDraftResponseDto.properties.review.nullable, true);
   assert.deepEqual(doc.components.schemas.AdminSimpleDraftResponseDto.properties.allocationModeCode.enum, ["first_come"]);
+});
+
+test("simple draft policy display distinguishes inherited settings and named versions", () => {
+  const policy = { kind: "time", layerCode: "activity", mode: "inherit", name: null, version: null };
+  assert.equal(policyLine(policy), "活动时长：沿用模板设置");
+  assert.equal(policyLine({ ...policy, kind: "contribution" }), "活动贡献：沿用模板设置");
+  assert.equal(policyLine({ ...policy, layerCode: "position" }), "岗位时长：沿用上级设置");
+  assert.equal(policyLine({ ...policy, mode: "explicit", layerCode: "template", name: "日常", version: 2 }), "模板时长：日常（第 2 版）");
+  assert.equal(policyLine({ ...policy, mode: "explicit" }), "活动时长：未提供政策名称");
 });

@@ -132,7 +132,7 @@ export const updateAttachment = (id: string, body: UpdateAttachmentBody) =>
     { data: body }
   );
 
-/** 物理删除附件 `DELETE .../attachments/{id}`——不查跨表引用，删除后其它记录（如内容封面）可能出现悬空引用。`[rbac: attachment.delete.*]` */
+/** 删除附件 `DELETE .../attachments/{id}`。内容封面或正文仍在引用时会拒绝删除。`[rbac: attachment.delete.*]` */
 export const deleteAttachment = (id: string) =>
   http.request<Envelope<unknown>>("delete", `/api/admin/v1/attachments/${id}`);
 

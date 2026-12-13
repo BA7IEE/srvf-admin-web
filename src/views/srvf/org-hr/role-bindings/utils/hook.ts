@@ -561,7 +561,8 @@ export function useRoleBindings() {
       scopeActivityId: "",
       scopeResourceType: "",
       scopeResourceId: "",
-      startedAt: dayjs().format("YYYY-MM-DD"),
+      // 留空按建立时刻生效。预填本地日期会被解析为 UTC 零点。
+      startedAt: "",
       endedAt: "",
       note: ""
     };

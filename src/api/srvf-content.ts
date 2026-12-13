@@ -40,7 +40,7 @@ export type ContentListItem = {
 export type ContentDetail = ContentListItem & {
   body: string;
   /** 持久 Markdown 原文，包含本内容附件的稳定占位引用。 */
-  rawBody?: string;
+  rawBody: string;
   visibleOrganizationIds: string[];
   coverAttachmentId: string | null;
   attachments: ContentAttachment[];

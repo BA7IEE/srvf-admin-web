@@ -114,6 +114,13 @@ function onToggle(code: string, val: boolean) {
       <el-descriptions-item label="淘汰阶段">
         {{ app.eliminationStage ?? "—" }}
       </el-descriptions-item>
+      <el-descriptions-item
+        v-if="app.reviewNote"
+        label="人工复核说明"
+        :span="2"
+      >
+        {{ app.reviewNote }}
+      </el-descriptions-item>
       <el-descriptions-item label="评定备注" :span="2">
         {{ app.evaluationNote ?? "—" }}
       </el-descriptions-item>

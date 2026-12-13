@@ -42,6 +42,7 @@ import {
   fieldsFromDraft,
   matchesTarget,
   recoveryStore,
+  policyLine,
   reviewLabel,
   roleLabels,
   saveBody,
@@ -866,11 +867,7 @@ onBeforeUnmount(() => {
               v-for="policy in draft.policies"
               :key="`${policy.kind}:${policy.layerCode}`"
             >
-              {{ policy.kind === "time" ? "时长" : "贡献" }}：{{
-                policy.name || "未选择命名政策"
-              }}<span v-if="policy.version !== null"
-                >（第 {{ policy.version }} 版）</span
-              >
+              {{ policyLine(policy) }}
             </p></el-descriptions-item
           >
         </el-descriptions>

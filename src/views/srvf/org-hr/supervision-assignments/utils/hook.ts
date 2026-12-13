@@ -75,7 +75,10 @@ export function useSupervisionAssignments() {
     { value: "", label: "全部（含历史）" },
     ...Object.keys(SUPERVISION_STATUS_LABEL).map(code => ({
       value: code,
-      label: SUPERVISION_STATUS_LABEL[code]
+      label:
+        code === "ACTIVE"
+          ? "在册（含未生效及过期）"
+          : SUPERVISION_STATUS_LABEL[code]
     }))
   ];
 

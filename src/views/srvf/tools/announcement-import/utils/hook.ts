@@ -51,7 +51,9 @@ export function useAnnouncementImport() {
   let previewRequest = 0;
   const previewing = ref(false);
   const executing = ref(false);
-  const result = ref<AnnouncementImportResult | null>(null);
+  const result = ref<
+    (AnnouncementImportResult & { phase: "preview" | "executed" }) | null
+  >(null);
 
   const readyToExecute = computed(
     () =>
@@ -120,9 +122,8 @@ export function useAnnouncementImport() {
       const { code, data } = await previewAnnouncementImport(payload);
       if (request !== previewRequest) return;
       if (code === 0) {
-        result.value = data;
+        result.value = { ...data, phase: "preview" };
         previewed.value = { text, payload };
-        message("预览完成，请核对逐行状态后再执行", { type: "success" });
       }
     } catch (error: any) {
       if (request === previewRequest) {
@@ -140,11 +141,13 @@ export function useAnnouncementImport() {
     try {
       const { code, data } = await executeAnnouncementImport(confirmed.payload);
       if (code === 0) {
+        // 编辑后即使又改回原文，也不能把上一次的回执算作当前预览。
+        const samePreview = previewed.value === confirmed;
         previewed.value = null;
-        if (confirmed.text === rawText.value.trim()) result.value = data;
+        if (samePreview) result.value = { ...data, phase: "executed" };
         const { ok, alreadyExists, blocked, needsManual } = data.summary;
         message(
-          `执行完成：成功 ${ok} · 已存在（跳过） ${alreadyExists} · 受阻 ${blocked} · 待人工 ${needsManual}`,
+          `${samePreview ? "执行完成" : "上一份内容已执行"}：成功 ${ok} · 已存在（跳过） ${alreadyExists} · 受阻 ${blocked} · 待人工 ${needsManual}`,
           { type: blocked || needsManual ? "warning" : "success" }
         );
       }

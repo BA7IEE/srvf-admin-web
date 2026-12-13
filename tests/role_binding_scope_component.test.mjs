@@ -93,7 +93,8 @@ function fixture(
     pending = false
   } = {}
 ) {
-  const messages = [],
+  const dialogs = [],
+    messages = [],
     writes = [];
   const epoch = vue.ref(1);
   const treeRequest = () =>
@@ -127,6 +128,7 @@ function fixture(
           "main",
           props.dataList?.length
             ? [
+                slots.buttons?.(),
                 slots.scopeType?.({ row: props.dataList[0] }),
                 slots.operation?.({ row: props.dataList[0], size: "default" })
               ]
@@ -178,7 +180,12 @@ function fixture(
     "@pureadmin/utils": { deviceDetection: () => false },
     "@/utils/message": { message() {} },
     "@/utils/auth": auth,
-    "@/components/ReDialog": { addDialog() {}, dialogStore: vue.ref([]) },
+    "@/components/ReDialog": {
+      addDialog(options) {
+        dialogs.push(options);
+      },
+      dialogStore: vue.ref([])
+    },
     "@/srvf-kit": {
       useSrvfList: fakeList,
       SrvfListPage: ListPage,
@@ -238,7 +245,7 @@ function fixture(
   app.mount(root);
   const button = name =>
     flatten(root).find(n => n.type === "button" && text(n).trim() === name);
-  return { root, button, messages, writes, app };
+  return { root, button, messages, writes, app, dialogs };
 }
 
 const row = {
@@ -337,5 +344,23 @@ test("已启用的绑定不等于当前生效，任期外与失效组织分别�
       now
     );
     assert.equal(binding.ROLE_BINDING_EFFECTIVE_META[state].text, label);
+  }
+});
+
+test("新建绑定不预填会推迟生效的日期，留空由服务端按创建时刻起算", async () => {
+  const f = fixture(row, {
+    permissions: ["role-binding.read.record", "role-binding.create.record"]
+  });
+  try {
+    await tick();
+    await f.button("新建绑定").props.onClick();
+    await tick();
+    assert.equal(f.dialogs.length, 1);
+    const form = f.dialogs[0].props.formInline;
+    assert.equal(form.startedAt, "");
+    assert.equal(form.endedAt, "");
+    assert.deepEqual(f.writes, []);
+  } finally {
+    f.app.unmount();
   }
 });

@@ -51,3 +51,11 @@ test("new-content image upload auto-saves a draft instead of only blocking", () 
   assert.match(editor, /insertImage\(f, att\.id\)/);
   assert.doesNotMatch(hook, /contentId: isEdit && row \? row\.id : ""/);
 });
+
+test("content editor requires original Markdown, never reconstructed preview addresses", () => {
+  const api = readFileSync(resolve(root, "src/api/srvf-content.ts"), "utf8");
+  assert.match(api, /\brawBody:\s*string;/);
+  assert.match(hook, /typeof data\.rawBody !== "string"/);
+  assert.match(hook, /body:\s*data\.rawBody,/);
+  assert.doesNotMatch(hook, /\bdetail\.body\b|\bdata\.body\b/);
+});

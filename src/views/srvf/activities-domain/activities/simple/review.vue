@@ -9,6 +9,7 @@ import {
 } from "@/api/srvf-simple-activity";
 import {
   displayTime,
+  policyLine,
   reviewLabel,
   roleLabels,
   visibilityOptions
@@ -563,12 +564,7 @@ onBeforeUnmount(() => {
                 v-for="policy in preview.policies"
                 :key="`${policy.kind}:${policy.layerCode}`"
               >
-                {{ policy.kind === "time" ? "时长" : "贡献" }}：{{
-                  policy.name || "未返回命名政策"
-                }}
-                <span v-if="policy.version !== null"
-                  >（第 {{ policy.version }} 版）</span
-                >
+                {{ policyLine(policy) }}
               </p>
             </el-descriptions-item>
           </el-descriptions>
