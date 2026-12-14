@@ -576,20 +576,27 @@ onMounted(() => {
             </el-table-column>
             <el-table-column label="认定贡献" min-width="170">
               <template #default="{ row }">
-                <div v-if="row.contributionResultState === 'legacy'">
-                  {{ row.recognizedContributionPoints }} 分
+                <div
+                  v-if="
+                    row.contributionResultState === 'legacy' ||
+                    (row.contributionResultState === 'ready' &&
+                      row.nativeRecognizedContributionPoints !== null)
+                  "
+                >
+                  {{
+                    row.contributionResultState === "legacy"
+                      ? row.recognizedContributionPoints
+                      : row.nativeRecognizedContributionPoints
+                  }}
+                  分
                   <div
                     v-if="contributionAdjustment(row) !== null"
                     class="text-xs"
                   >
                     人工调整 · 系统建议
-                    {{ row.calculatedContributionPoints }} 分
+                    {{ contributionAdjustment(row) }} 分
                   </div>
                 </div>
-                <span
-                  v-else-if="row.nativeRecognizedContributionPoints !== null"
-                  >{{ row.nativeRecognizedContributionPoints }} 分</span
-                >
                 <span v-else>来源尚未准备</span>
               </template>
             </el-table-column>

@@ -19,11 +19,19 @@ export type SettlementDecision = "approve" | "return";
 export function contributionAdjustment(
   row: AdminSettlementFrozenResultDto
 ): string | null {
-  return row.contributionResultState === "legacy" &&
-    row.hasAdjustment &&
-    Number(row.calculatedContributionPoints) !==
-      Number(row.recognizedContributionPoints)
-    ? row.calculatedContributionPoints
+  if (!row.hasAdjustment || row.contributionResultState === "pending")
+    return null;
+  const ready = row.contributionResultState === "ready";
+  const suggested = ready
+    ? row.nativeCalculatedContributionPoints
+    : row.calculatedContributionPoints;
+  const reviewed = ready
+    ? row.nativeRecognizedContributionPoints
+    : row.recognizedContributionPoints;
+  return suggested != null &&
+    reviewed != null &&
+    Number(suggested) !== Number(reviewed)
+    ? suggested
     : null;
 }
 

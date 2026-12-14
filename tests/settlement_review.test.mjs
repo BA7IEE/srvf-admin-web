@@ -198,3 +198,44 @@ test("认定分改动时给审核人对照建议分，时长或格式变化不�
     null
   );
 });
+
+test("新版审核只对照该次政策建议和人工核定分，保留人工零分", () => {
+  const row = {
+    contributionResultState: "ready",
+    hasAdjustment: true,
+    nativeCalculatedContributionPoints: "1.00",
+    nativeRecognizedContributionPoints: "2.25",
+    calculatedContributionPoints: "99.00",
+    recognizedContributionPoints: "99.00"
+  };
+  assert.equal(contributionAdjustment(row), "1.00");
+  assert.equal(
+    contributionAdjustment({
+      ...row,
+      nativeRecognizedContributionPoints: "0.00"
+    }),
+    "1.00"
+  );
+  assert.equal(
+    contributionAdjustment({
+      ...row,
+      nativeCalculatedContributionPoints: "0.00"
+    }),
+    "0.00"
+  );
+  assert.equal(
+    contributionAdjustment({ ...row, nativeRecognizedContributionPoints: "1" }),
+    null
+  );
+  assert.equal(
+    contributionAdjustment({
+      ...row,
+      nativeRecognizedContributionPoints: null
+    }),
+    null
+  );
+  assert.equal(
+    contributionAdjustment({ ...row, contributionResultState: "pending" }),
+    null
+  );
+});
