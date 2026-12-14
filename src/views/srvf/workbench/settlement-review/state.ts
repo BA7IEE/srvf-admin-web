@@ -1,6 +1,7 @@
 import type {
   AdminAttendanceSettlementListItemDto,
   AdminSettlementApproveCommandDto,
+  AdminSettlementFrozenResultDto,
   AdminSettlementPostingBatchDto,
   AdminSettlementReviewDetailDto
 } from "../../../../../.generated/admin/types";
@@ -13,6 +14,18 @@ export const stagePermission = {
 
 export type SettlementStage = keyof typeof stagePermission;
 export type SettlementDecision = "approve" | "return";
+
+// 仅对比本次送审的同一来源。单独调整时长也会带有 hasAdjustment。
+export function contributionAdjustment(
+  row: AdminSettlementFrozenResultDto
+): string | null {
+  return row.contributionResultState === "legacy" &&
+    row.hasAdjustment &&
+    Number(row.calculatedContributionPoints) !==
+      Number(row.recognizedContributionPoints)
+    ? row.calculatedContributionPoints
+    : null;
+}
 
 export function reviewStage(
   row: AdminAttendanceSettlementListItemDto,

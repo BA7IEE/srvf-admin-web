@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  contributionAdjustment,
   reviewCommand,
   reviewStage,
   reviewStatus,
@@ -165,5 +166,35 @@ test("same-drawer approval receipt follows the authoritative posting batch", () 
   assert.match(
     settlementReviewReceipt({ stage: "final", decision: "return" }, null, ""),
     /^已退回。/u
+  );
+});
+
+test("认定分改动时给审核人对照建议分，时长或格式变化不误报调分", () => {
+  const frozen = {
+    contributionResultState: "legacy",
+    calculatedContributionPoints: "2.00",
+    recognizedContributionPoints: "1.50",
+    hasAdjustment: true
+  };
+  assert.equal(contributionAdjustment(frozen), "2.00");
+  assert.equal(
+    contributionAdjustment({ ...frozen, recognizedContributionPoints: "0.00" }),
+    "2.00"
+  );
+  assert.equal(
+    contributionAdjustment({ ...frozen, recognizedContributionPoints: "2" }),
+    null
+  );
+  assert.equal(
+    contributionAdjustment({ ...frozen, hasAdjustment: false }),
+    null
+  );
+  assert.equal(
+    contributionAdjustment({ ...frozen, contributionResultState: "pending" }),
+    null
+  );
+  assert.equal(
+    contributionAdjustment({ ...frozen, contributionResultState: "ready" }),
+    null
   );
 });

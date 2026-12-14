@@ -16,6 +16,7 @@ import type {
   AdminSettlementReviewDetailDto
 } from "../../../../../.generated/admin/types";
 import {
+  contributionAdjustment,
   reviewCommand,
   reviewStage,
   reviewStatus,
@@ -573,11 +574,18 @@ onMounted(() => {
                 <span v-else>来源尚未准备</span>
               </template>
             </el-table-column>
-            <el-table-column label="认定贡献" min-width="125">
+            <el-table-column label="认定贡献" min-width="170">
               <template #default="{ row }">
-                <span v-if="row.contributionResultState === 'legacy'"
-                  >{{ row.recognizedContributionPoints }} 分</span
-                >
+                <div v-if="row.contributionResultState === 'legacy'">
+                  {{ row.recognizedContributionPoints }} 分
+                  <div
+                    v-if="contributionAdjustment(row) !== null"
+                    class="text-xs"
+                  >
+                    人工调整 · 系统建议
+                    {{ row.calculatedContributionPoints }} 分
+                  </div>
+                </div>
                 <span
                   v-else-if="row.nativeRecognizedContributionPoints !== null"
                   >{{ row.nativeRecognizedContributionPoints }} 分</span
