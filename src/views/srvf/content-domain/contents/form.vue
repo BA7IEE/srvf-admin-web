@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
+import ReCol from "@/components/ReCol";
 import { VISIBILITY_OPTIONS, type ContentVisibility } from "@/api/srvf-content";
 import MarkdownEditor from "./markdown-editor.vue";
 
@@ -78,98 +79,123 @@ defineExpose({ getRef, flushBody });
 </script>
 
 <template>
-  <el-form ref="formRef" :model="model" :rules="rules" label-width="96px">
-    <el-form-item label="标题" prop="title">
-      <el-input v-model="model.title" maxlength="200" />
-    </el-form-item>
-    <el-form-item label="内容类型" prop="contentTypeCode">
-      <el-select
-        v-model="model.contentTypeCode"
-        filterable
-        :allow-create="!typeOptionsComplete"
-        default-first-option
-        :disabled="typeOptionsComplete && !typeOptions.length"
-        :placeholder="
-          typeOptions.length || typeOptionsComplete
-            ? '选择内容类型'
-            : '输入已有的内容类型编码'
-        "
-        class="w-full!"
-      >
-        <el-option
-          v-if="showOriginalType"
-          :value="originalType"
-          label="沿用原类型"
-        />
-        <el-option
-          v-for="o in typeOptions"
-          :key="o.value"
-          :label="o.label"
-          :value="o.value"
-        />
-      </el-select>
-      <p v-if="!typeOptionsComplete" class="mt-1 text-xs">
-        未能读取完整的内容类型。如已获得类型编码，可直接输入。
-      </p>
-      <p v-else-if="!typeOptions.length" class="mt-1 text-xs">
-        暂无可用类型，请联系管理员启用后再选择。
-      </p>
-    </el-form-item>
-    <el-form-item label="可见性" prop="visibilityCode">
-      <el-select v-model="model.visibilityCode" class="w-full!">
-        <el-option
-          v-for="o in VISIBILITY_OPTIONS"
-          :key="o.value"
-          :label="o.label"
-          :value="o.value"
-        />
-      </el-select>
-    </el-form-item>
-    <el-form-item v-if="isDept" label="可见部门">
-      <el-select
-        v-model="model.visibleOrganizationIds"
-        multiple
-        filterable
-        placeholder="指定可见部门"
-        class="w-full!"
-      >
-        <el-option
-          v-for="o in orgOptions"
-          :key="o.value"
-          :label="o.label"
-          :value="o.value"
-        />
-      </el-select>
-    </el-form-item>
-    <el-form-item label="摘要">
-      <el-input
-        v-model="model.summary"
-        type="textarea"
-        :rows="2"
-        maxlength="500"
-      />
-    </el-form-item>
-    <el-form-item label="正文" prop="body">
-      <MarkdownEditor
-        ref="editorRef"
-        v-model="model.body"
-        :upload-content-id="contentId"
-        :ensure-upload-content-id="ensureUploadContentId"
-      />
-    </el-form-item>
-    <el-form-item label="标签">
-      <el-select
-        v-model="model.tags"
-        multiple
-        filterable
-        allow-create
-        default-first-option
-        placeholder="输入标签后回车添加"
-        class="w-full!"
-      />
-    </el-form-item>
-    <el-form-item label="置顶">
-      <el-switch v-model="model.pinned" />
-    </el-form-item>
+  <el-form ref="formRef" :model="model" :rules="rules" label-position="top">
+    <el-row :gutter="16">
+      <re-col>
+        <el-form-item label="标题" prop="title">
+          <el-input v-model="model.title" maxlength="200" show-word-limit />
+        </el-form-item>
+      </re-col>
+      <re-col :value="10" :xs="24" :sm="12">
+        <el-form-item label="内容类型" prop="contentTypeCode">
+          <el-select
+            v-model="model.contentTypeCode"
+            filterable
+            :allow-create="!typeOptionsComplete"
+            default-first-option
+            :disabled="typeOptionsComplete && !typeOptions.length"
+            :placeholder="
+              typeOptions.length || typeOptionsComplete
+                ? '选择内容类型'
+                : '输入已有的内容类型编码'
+            "
+            class="w-full!"
+          >
+            <el-option
+              v-if="showOriginalType"
+              :value="originalType"
+              label="沿用原类型"
+            />
+            <el-option
+              v-for="o in typeOptions"
+              :key="o.value"
+              :label="o.label"
+              :value="o.value"
+            />
+          </el-select>
+          <p
+            v-if="!typeOptionsComplete"
+            class="mt-1 text-xs text-(--el-text-color-secondary)"
+          >
+            未能读取完整的内容类型。如已获得类型编码，可直接输入。
+          </p>
+          <p
+            v-else-if="!typeOptions.length"
+            class="mt-1 text-xs text-(--el-color-warning-dark-2)"
+          >
+            暂无可用类型，请联系管理员启用后再选择。
+          </p>
+        </el-form-item>
+      </re-col>
+      <re-col :value="10" :xs="24" :sm="12">
+        <el-form-item label="可见性" prop="visibilityCode">
+          <el-select v-model="model.visibilityCode" class="w-full!">
+            <el-option
+              v-for="o in VISIBILITY_OPTIONS"
+              :key="o.value"
+              :label="o.label"
+              :value="o.value"
+            />
+          </el-select>
+        </el-form-item>
+      </re-col>
+      <re-col :value="4" :xs="24" :sm="24">
+        <el-form-item label="置顶">
+          <el-switch v-model="model.pinned" />
+        </el-form-item>
+      </re-col>
+      <re-col v-if="isDept">
+        <el-form-item label="可见部门">
+          <el-select
+            v-model="model.visibleOrganizationIds"
+            multiple
+            filterable
+            placeholder="指定可见部门"
+            class="w-full!"
+          >
+            <el-option
+              v-for="o in orgOptions"
+              :key="o.value"
+              :label="o.label"
+              :value="o.value"
+            />
+          </el-select>
+        </el-form-item>
+      </re-col>
+      <re-col :value="14" :xs="24">
+        <el-form-item label="摘要">
+          <el-input
+            v-model="model.summary"
+            type="textarea"
+            :rows="2"
+            maxlength="500"
+            show-word-limit
+          />
+        </el-form-item>
+      </re-col>
+      <re-col :value="10" :xs="24">
+        <el-form-item label="标签">
+          <el-select
+            v-model="model.tags"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            placeholder="输入标签后回车添加"
+            class="w-full!"
+          />
+        </el-form-item>
+      </re-col>
+      <re-col>
+        <el-form-item label="正文" prop="body">
+          <MarkdownEditor
+            ref="editorRef"
+            v-model="model.body"
+            :upload-content-id="contentId"
+            :ensure-upload-content-id="ensureUploadContentId"
+          />
+        </el-form-item>
+      </re-col>
+    </el-row>
   </el-form>
 </template>

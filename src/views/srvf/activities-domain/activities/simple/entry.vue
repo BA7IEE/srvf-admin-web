@@ -143,8 +143,10 @@ function openCreate() {
   const form = ref<InstanceType<typeof CreateForm>>();
   addDialog({
     title: "筹备单场次活动",
-    width: "600px",
+    width: "min(1040px, calc(100vw - 32px))",
     top: "5vh",
+    class: "srvf-form-dialog",
+    fullscreenIcon: true,
     hideFooter: true,
     closeOnClickModal: false,
     closeOnPressEscape: false,

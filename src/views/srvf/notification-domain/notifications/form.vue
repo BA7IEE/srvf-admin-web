@@ -206,10 +206,3 @@ defineExpose({ getRef });
     </el-form-item>
   </el-form>
 </template>
-
-<style>
-.srvf-notification-form-body {
-  max-height: calc(90dvh - 110px);
-  overflow-y: auto;
-}
-</style>

@@ -2,7 +2,7 @@
 import { onMounted } from "vue";
 import { usePermissions } from "./utils/hook";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
-import { SrvfListPage } from "@/srvf-kit";
+import { SrvfFilterBar, SrvfListPage } from "@/srvf-kit";
 
 import AddFill from "~icons/ri/add-circle-line";
 import EditPen from "~icons/ep/edit-pen";
@@ -56,19 +56,17 @@ onMounted(() => {
     @page-size-change="handleSizeChange"
     @page-current-change="handleCurrentChange"
   >
-    <template #banner>
-      <div v-if="catalogFailed" class="mb-2" role="status">
-        官方中文目录暂不可用，仍可查看原权限码和描述。
-        <el-button link type="primary" @click="loadCatalog">重试目录</el-button>
-      </div>
-      <el-form :inline="true" :model="filterForm" class="mb-2">
+    <template #filters>
+      <SrvfFilterBar
+        :loading="loading"
+        @apply="handleFilterSearch"
+        @reset="handleFilterReset"
+      >
         <el-form-item label="模块">
           <el-input
             v-model="filterForm.module"
             clearable
             placeholder="精确匹配，如 attachment"
-            class="w-50!"
-            @keyup.enter="handleFilterSearch"
             @clear="handleFilterSearch"
           />
         </el-form-item>
@@ -77,16 +75,23 @@ onMounted(() => {
             v-model="filterForm.resourceType"
             clearable
             placeholder="精确匹配，如 cert"
-            class="w-50!"
-            @keyup.enter="handleFilterSearch"
             @clear="handleFilterSearch"
           />
         </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="handleFilterSearch">搜索</el-button>
-          <el-button @click="handleFilterReset">重置</el-button>
-        </el-form-item>
-      </el-form>
+      </SrvfFilterBar>
+    </template>
+    <template #banner>
+      <el-alert
+        v-if="catalogFailed"
+        class="mb-2"
+        type="warning"
+        show-icon
+        :closable="false"
+        title="官方中文目录暂不可用，仍可查看原权限码和描述。"
+        role="status"
+      >
+        <el-button link type="primary" @click="loadCatalog">重试目录</el-button>
+      </el-alert>
     </template>
     <template #buttons>
       <el-button

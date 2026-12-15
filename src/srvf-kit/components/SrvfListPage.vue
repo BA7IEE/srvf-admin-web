@@ -109,7 +109,7 @@ const columnSlotNames = computed(() =>
 </template>
 
 <style scoped lang="scss">
-.main {
+.main.main-content {
   margin: 24px 24px 0 !important;
 }
 

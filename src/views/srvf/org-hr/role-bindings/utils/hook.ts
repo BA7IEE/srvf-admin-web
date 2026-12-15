@@ -425,6 +425,8 @@ export function useRoleBindings() {
     addDialog({
       title: "新建角色绑定",
       width: "800px",
+      top: "5vh",
+      class: "srvf-form-dialog",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

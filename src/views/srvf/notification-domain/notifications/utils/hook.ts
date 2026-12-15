@@ -351,7 +351,7 @@ export function useNotifications() {
       title: title + "通知",
       width: "800px",
       top: "5vh",
-      bodyClass: "srvf-notification-form-body",
+      class: "srvf-form-dialog",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

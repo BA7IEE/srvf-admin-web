@@ -54,6 +54,52 @@
   }
 }
 
+/*
+ * 长表单弹窗（选用：addDialog({ class: "srvf-form-dialog" })）。
+ * 默认弹窗随内容无限变高、整页滚动，提交按钮常在屏幕外。选用后桌面端弹窗高度封顶在视口内，
+ * 标题与底部按钮常驻，只滚动正文；hideFooter 的弹窗把 .srvf-dialog-actions 吸在正文底部。
+ * --el-dialog-margin-top 由 Element Plus 按 top 参数写入，上下各留同样的边距。
+ * 手机端不封顶（正文一旦成为滚动容器，下方「吸在视口底部」的规则会失效），沿用整页滚动。
+ * 只影响带该 class 的弹窗，其余弹窗行为不变。
+ */
+@media (width > 760px) {
+  .el-dialog.srvf-form-dialog {
+    display: flex;
+    flex-direction: column;
+
+    &:not(.is-fullscreen) {
+      max-height: calc(100vh - 2 * var(--el-dialog-margin-top, 5vh));
+      margin-bottom: 0;
+    }
+
+    &.is-fullscreen {
+      height: 100%;
+    }
+
+    > .el-dialog__header,
+    > .el-dialog__footer {
+      flex-shrink: 0;
+    }
+
+    > .el-dialog__body {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    .srvf-dialog-actions {
+      position: sticky;
+      bottom: 0;
+      z-index: 2;
+      padding-top: 12px;
+      margin-top: 8px;
+      background: var(--el-dialog-bg-color, var(--el-bg-color));
+      box-shadow: 0 -1px 0 var(--el-border-color-lighter);
+    }
+  }
+}
+
 @media (width <= 760px) {
   .el-dialog:not(.is-fullscreen) {
     width: calc(100vw - 32px) !important;

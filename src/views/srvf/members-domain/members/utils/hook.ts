@@ -451,9 +451,12 @@ export function useMembers() {
     }));
     addDialog({
       title: `批量开通账号（${rows.length} 人）`,
-      width: "960px",
+      width: "min(960px, calc(100vw - 32px))",
+      top: "5vh",
+      class: "srvf-form-dialog",
       draggable: true,
       fullscreen: deviceDetection(),
+      fullscreenIcon: true,
       closeOnClickModal: false,
       sureBtnLoading: true,
       props: { formInline: { rows } as BulkGrantFormModel },
