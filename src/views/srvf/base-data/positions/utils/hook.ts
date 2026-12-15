@@ -123,6 +123,8 @@ export function usePositions() {
     addDialog({
       title: `${title}职务`,
       width: "800px",
+      top: "5vh",
+      class: "srvf-form-dialog",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

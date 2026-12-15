@@ -268,4 +268,16 @@ const activeTab = ref(
 .main {
   margin: 24px 24px 0 !important;
 }
+
+.ac-tabs :deep(> .el-tabs__header) {
+  padding: 4px 16px 0;
+  margin-bottom: 12px;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--el-border-radius-base);
+
+  .el-tabs__nav-wrap::after {
+    display: none;
+  }
+}
 </style>

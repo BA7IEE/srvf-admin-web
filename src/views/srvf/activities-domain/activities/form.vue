@@ -193,7 +193,7 @@ function getRef() {
 function keepEditFocusVisible({ target }: FocusEvent) {
   if (!(target instanceof HTMLElement)) return;
   const body = target.closest<HTMLElement>(
-    ".srvf-activity-edit-dialog > .el-dialog__body"
+    ".srvf-form-dialog > .el-dialog__body, .srvf-activity-edit-dialog > .el-dialog__body"
   );
   if (!body) return;
   // When a field is partially visible, native focus scrolling can leave it

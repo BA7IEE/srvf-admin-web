@@ -271,7 +271,9 @@ export function useMemberProfile(externalMemberId: string) {
     const isEdit = title === "编辑";
     addDialog({
       title: `${title}队员档案`,
-      width: "800px",
+      width: "min(920px, calc(100vw - 32px))",
+      top: "5vh",
+      class: "srvf-form-dialog",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

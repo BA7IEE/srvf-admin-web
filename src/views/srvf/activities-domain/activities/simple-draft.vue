@@ -624,7 +624,7 @@ onBeforeUnmount(() => {
           <el-form-item label="活动标题" prop="title"
             ><el-input v-model="fields.title" maxlength="100" show-word-limit
           /></el-form-item>
-          <div class="grid gap-4 sm:grid-cols-2">
+          <div class="grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
             <el-form-item label="开始时间（北京时间）" prop="startAt"
               ><el-date-picker
                 v-model="fields.startAt"
@@ -641,54 +641,57 @@ onBeforeUnmount(() => {
                 format="YYYY-MM-DD HH:mm"
                 class="w-full!"
             /></el-form-item>
+            <el-form-item
+              label="报名截止（北京时间，可清空为不限）"
+              prop="registrationDeadline"
+              class="sm:col-span-2 lg:col-span-1"
+              ><el-date-picker
+                v-model="fields.registrationDeadline"
+                type="datetime"
+                value-format="YYYY-MM-DDTHH:mm:ss.SSS"
+                format="YYYY-MM-DD HH:mm"
+                clearable
+                class="w-full!"
+            /></el-form-item>
           </div>
-          <el-form-item label="本次人数上限" prop="capacity">
-            <el-checkbox
-              :model-value="fields.capacity === null"
-              @change="
-                value =>
-                  (fields.capacity = value
-                    ? null
-                    : (draft?.instance.capacity ?? 1))
-              "
-              >不限人数</el-checkbox
-            >
-            <el-input-number
-              v-if="fields.capacity !== null"
-              v-model="fields.capacity"
-              class="ml-3"
-              :min="1"
-              :max="2147483647"
-              :precision="0"
-              aria-label="本次人数上限"
-            />
-          </el-form-item>
-          <el-form-item
-            label="报名截止（北京时间，可清空为不限）"
-            prop="registrationDeadline"
-            ><el-date-picker
-              v-model="fields.registrationDeadline"
-              type="datetime"
-              value-format="YYYY-MM-DDTHH:mm:ss.SSS"
-              format="YYYY-MM-DD HH:mm"
-              clearable
-              class="w-full!"
-          /></el-form-item>
-          <el-form-item label="主地点" prop="location">
-            <el-input
-              v-model="fields.location"
-              maxlength="200"
-              :disabled="!canEditTextPlace(draft)"
-            />
-            <MapLocationPicker
-              v-if="canEditTextPlace(draft)"
-              :address="fields.location"
-              :longitude="fields.coordinate?.longitude"
-              :latitude="fields.coordinate?.latitude"
-              :coordinate-system="fields.coordinate?.coordinateSystemCode"
-              @select="selectLocation"
-            />
-          </el-form-item>
+          <div class="grid gap-x-4 lg:grid-cols-3">
+            <el-form-item label="本次人数上限" prop="capacity">
+              <el-checkbox
+                :model-value="fields.capacity === null"
+                @change="
+                  value =>
+                    (fields.capacity = value
+                      ? null
+                      : (draft?.instance.capacity ?? 1))
+                "
+                >不限人数</el-checkbox
+              >
+              <el-input-number
+                v-if="fields.capacity !== null"
+                v-model="fields.capacity"
+                class="ml-3"
+                :min="1"
+                :max="2147483647"
+                :precision="0"
+                aria-label="本次人数上限"
+              />
+            </el-form-item>
+            <el-form-item label="主地点" prop="location" class="lg:col-span-2">
+              <el-input
+                v-model="fields.location"
+                maxlength="200"
+                :disabled="!canEditTextPlace(draft)"
+              />
+              <MapLocationPicker
+                v-if="canEditTextPlace(draft)"
+                :address="fields.location"
+                :longitude="fields.coordinate?.longitude"
+                :latitude="fields.coordinate?.latitude"
+                :coordinate-system="fields.coordinate?.coordinateSystemCode"
+                @select="selectLocation"
+              />
+            </el-form-item>
+          </div>
           <ActivityInstanceSettings
             v-model:gender="fields.genderRequirementCode"
             v-model:insurance="fields.requiresInsurance"
@@ -696,23 +699,26 @@ onBeforeUnmount(() => {
             v-model:visibility="fields.visibilityCode"
             v-model:location-required="fields.defaultLocationRequired"
             v-model:radius="fields.defaultCheckInRadiusMeters"
+            class="lg:grid-cols-3"
           />
-          <el-form-item label="活动说明"
-            ><el-input
-              v-model="fields.description"
-              type="textarea"
-              :rows="3"
-              maxlength="2000"
-              show-word-limit
-          /></el-form-item>
-          <el-form-item label="参与准备"
-            ><el-input
-              v-model="fields.registrationNotes"
-              type="textarea"
-              :rows="3"
-              maxlength="2000"
-              show-word-limit
-          /></el-form-item>
+          <div class="grid gap-x-4 sm:grid-cols-2">
+            <el-form-item label="活动说明"
+              ><el-input
+                v-model="fields.description"
+                type="textarea"
+                :rows="3"
+                maxlength="2000"
+                show-word-limit
+            /></el-form-item>
+            <el-form-item label="参与准备"
+              ><el-input
+                v-model="fields.registrationNotes"
+                type="textarea"
+                :rows="3"
+                maxlength="2000"
+                show-word-limit
+            /></el-form-item>
+          </div>
           <el-form-item label="详情正文（Markdown）">
             <ActivityMarkdownEditor
               :activity-id="id"

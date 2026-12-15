@@ -516,9 +516,11 @@ export function useActivities() {
     };
     addDialog({
       title: `${title}活动`,
-      width: "800px",
-      class: isEdit ? "srvf-activity-edit-dialog" : undefined,
-      alignCenter: isEdit,
+      width: "min(1000px, calc(100vw - 32px))",
+      top: "5vh",
+      class: isEdit
+        ? "srvf-form-dialog srvf-activity-edit-dialog"
+        : "srvf-form-dialog",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

@@ -96,7 +96,9 @@ export function useContributionRules() {
     const isEdit = title === "编辑";
     addDialog({
       title: `${title}贡献值规则`,
-      width: "600px",
+      width: "680px",
+      top: "5vh",
+      class: "srvf-form-dialog",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

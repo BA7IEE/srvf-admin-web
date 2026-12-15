@@ -298,7 +298,9 @@ export function useContents() {
 
     const dialogOptions = {
       title: `${title}内容`,
-      width: "800px",
+      width: "min(1040px, calc(100vw - 32px))",
+      top: "5vh",
+      class: "srvf-form-dialog",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,
