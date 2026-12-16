@@ -250,9 +250,8 @@ export function useActivities() {
 
   watch(dataList, rows => {
     const ids = (rows as ActivityItem[]).map(r => r.id).filter(Boolean);
-    if (ids.length) {
-      loadStates(buildStateItems("activity", ids, ACTIVITY_ACTIONS));
-    }
+    // 空列表也要让上一页尚未返回的查询失效。
+    void loadStates(buildStateItems("activity", ids, ACTIVITY_ACTIONS));
   });
 
   const columns: TableColumnList = [

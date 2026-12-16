@@ -1,6 +1,8 @@
-import { onScopeDispose, ref } from "vue";
+import { onScopeDispose, ref, watch } from "vue";
+import { hasPerms, recentSessionEpoch } from "@/utils/auth";
 import {
   actionStateBatch,
+  getMyGlobalPermissions,
   AUTHZ_REASON_LABEL,
   type ActionStateItem,
   type ActionStateResultItem,
@@ -9,6 +11,7 @@ import {
 
 /** 后端单批上限（`ActionStateBatchDto`：items ≤ 200）。 */
 const BATCH_LIMIT = 200;
+const DECISION_PERMISSION = "authz.action-state.decision";
 
 export type ActionStateView = {
   allowed: boolean;
@@ -49,6 +52,15 @@ export function useActionStates() {
   const states = ref<Map<string, ActionStateView>>(new Map());
   let generation = 0;
 
+  function clear() {
+    generation++;
+    states.value = new Map();
+    loading.value = false;
+  }
+
+  watch([recentSessionEpoch, () => hasPerms(DECISION_PERMISSION)], clear, {
+    flush: "sync"
+  });
   onScopeDispose(() => generation++, true);
 
   /**
@@ -56,11 +68,21 @@ export function useActionStates() {
    * 一个结果都拿不到。
    */
   async function load(items: ActionStateItem[]) {
-    const request = ++generation;
-    states.value = new Map();
-    loading.value = items.length > 0;
-    if (!items.length) return;
+    clear();
+    if (!items.length || !hasPerms(DECISION_PERMISSION)) return;
+    const request = generation;
+    loading.value = true;
     try {
+      // 仅在登录权限含此码时核对全局授权，范围内的同名权限不能调用诊断接口。
+      const { code, data } = await getMyGlobalPermissions();
+      if (
+        request !== generation ||
+        code !== 0 ||
+        !Array.isArray(data?.permissions) ||
+        !data.permissions.includes(DECISION_PERMISSION)
+      )
+        return;
+
       const chunks: ActionStateItem[][] = [];
       for (let i = 0; i < items.length; i += BATCH_LIMIT) {
         chunks.push(items.slice(i, i + BATCH_LIMIT));

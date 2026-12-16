@@ -137,6 +137,13 @@ export type ActionStateResultItem = ActionStateItem & {
   reason: string;
 };
 
+/** 仅全局授权。登录时的有效权限列表还包含任职和组织范围内的权限。 */
+export const getMyGlobalPermissions = () =>
+  http.request<Envelope<{ permissions: string[] }>>(
+    "get",
+    "/api/system/v1/rbac/me/permissions"
+  );
+
 /**
  * 批量业务态闸（诊断读，调用者本人视角）：对一组 action×资源 返回
  * allowed + reason（authz 11 值 ∪ `state_forbidden`）；items 回显顺序=请求顺序；
