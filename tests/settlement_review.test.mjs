@@ -6,6 +6,7 @@ import {
   reviewStage,
   reviewStatus,
   settlementReviewReceipt,
+  finalReviewPermissionHint,
   stagePermission
 } from "../src/views/srvf/workbench/settlement-review/state.ts";
 
@@ -29,6 +30,24 @@ const detail = {
 };
 const first = permission => permission === stagePermission.first;
 const final = permission => permission === stagePermission.final;
+
+test("终审通过被明确拒绝才提示转交，不把退回、自审或结果不明误报成缺组织权限", () => {
+  const approval = { stage: "final", decision: "approve" };
+  const hint = finalReviewPermissionHint(approval, 30100);
+  assert.match(hint, /仍.*待终审/u);
+  assert.match(hint, /有.*组织终审权限的人/u);
+  assert.doesNotMatch(hint, /开通|请重试|已入账/u);
+  for (const code of [0, 20063, 20064, 50000, undefined])
+    assert.equal(finalReviewPermissionHint(approval, code), null);
+  assert.equal(
+    finalReviewPermissionHint({ ...approval, stage: "first" }, 30100),
+    null
+  );
+  assert.equal(
+    finalReviewPermissionHint({ ...approval, decision: "return" }, 30100),
+    null
+  );
+});
 
 test("stage buttons require the matching permission, exact version and a distinct account", () => {
   assert.equal(reviewStage(row, detail, "first-reviewer", first), "first");

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from "vue";
+import type { AxiosError } from "axios";
 import { dayjs } from "element-plus";
 import { bizErrorMessage } from "@/api/srvf-error";
 import {
@@ -17,6 +18,7 @@ import type {
 } from "../../../../../.generated/admin/types";
 import {
   contributionAdjustment,
+  finalReviewPermissionHint,
   reviewCommand,
   reviewStage,
   reviewStatus,
@@ -342,7 +344,14 @@ async function decide() {
           });
     if (result.code !== 0) {
       pending.value = null;
-      decisionError.value = result.message || "审核未完成，请刷新后核对。";
+      const hint = finalReviewPermissionHint(request, result.code);
+      decisionError.value =
+        hint ?? (result.message || "审核未完成，请刷新后核对。");
+      if (hint) {
+        dialog.value = null;
+        void loadDetail(value);
+        void loadList();
+      }
       return;
     }
     if (
@@ -371,7 +380,11 @@ async function decide() {
     } else {
       pending.value = null;
       dialog.value = null;
-      decisionError.value = bizErrorMessage(error, "审核未完成");
+      const code = (error as AxiosError<{ code?: number }>)?.response?.data
+        ?.code;
+      decisionError.value =
+        finalReviewPermissionHint(request, code) ??
+        bizErrorMessage(error, "审核未完成");
       void loadDetail(value);
       void loadList();
     }

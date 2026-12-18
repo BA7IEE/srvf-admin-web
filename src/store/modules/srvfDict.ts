@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import { store } from "../utils";
 import { getDictTypes, getDictItems } from "@/api/srvf-dict";
+import { hasPerms } from "@/utils/auth";
 import { fetchAllPages } from "@/srvf-kit/composables/fetchAllPages";
 
 /**
@@ -75,9 +76,13 @@ export const useSrvfDictStore = defineStore("srvf-dict", {
   actions: {
     /**
      * 懒加载某字典类型的启用与停用条目（load-once + 请求去重）。
-     * 无读权限 / 查不到 type / 后端不可达 → 静默记空，formatter 退化为原 code。
+     * 读取标签需要类型和条目两项权限。缺权限时不请求、不缓存空结果。
+     * 查不到 type 或后端不可达时，formatter 退化为原 code。
      */
     ensureType(typeCode: string): Promise<void> {
+      if (!hasPerms("dict.read.type") || !hasPerms("dict.read.item")) {
+        return Promise.resolve();
+      }
       if (this.byType[typeCode]) return Promise.resolve();
       const pending = itemsPromise.get(typeCode);
       if (pending) return pending;

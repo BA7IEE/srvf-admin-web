@@ -15,6 +15,17 @@ export const stagePermission = {
 export type SettlementStage = keyof typeof stagePermission;
 export type SettlementDecision = "approve" | "return";
 
+export function finalReviewPermissionHint(
+  request: { stage: SettlementStage; decision: SettlementDecision },
+  code: unknown
+): string | null {
+  return request.stage === "final" &&
+    request.decision === "approve" &&
+    code === 30100
+    ? "这个账号不能完成终审。如果仍显示“待终审”，请交给有该组织终审权限的人处理。"
+    : null;
+}
+
 // 仅对比本次送审的同一来源。单独调整时长也会带有 hasAdjustment。
 export function contributionAdjustment(
   row: AdminSettlementFrozenResultDto
