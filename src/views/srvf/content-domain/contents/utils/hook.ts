@@ -29,7 +29,10 @@ import {
   type ContentListItem,
   type ContentListQuery
 } from "@/api/srvf-content";
-import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
+import {
+  canReadDictionary,
+  useSrvfDictStoreHook
+} from "@/store/modules/srvfDict";
 
 type Option = { label: string; value: string };
 
@@ -151,6 +154,7 @@ export function useContents() {
   }> {
     const unavailable = { options: [], complete: false };
     try {
+      if (!(await canReadDictionary("options"))) return unavailable;
       const { code, data } = await getDictTypes({
         status: "ACTIVE",
         pageSize: 100

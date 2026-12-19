@@ -36,7 +36,6 @@ import {
   type MemberListQuery,
   type MemberStatus
 } from "@/api/srvf-member";
-import { getDictTypes, getDictItems } from "@/api/srvf-dict";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 
 function emptyFilters() {
@@ -62,9 +61,9 @@ export function useMembers() {
   const formRef = ref();
   const bulkFormRef = ref();
   /** 等级下拉选项（来自 type=member_grade 字典；空数组 = 退化为文本输入） */
-  const gradeOptions = ref<MemberGradeOption[]>([]);
-  let gradeResolved = false;
-  let gradeOptionsRequest: Promise<void> | undefined;
+  const gradeOptions = computed<MemberGradeOption[]>(() =>
+    dict.options("member_grade")
+  );
   let preparingDialog = false;
   const memberDialogs = new Set<DialogOptions>();
   const sessionIsCurrent = () =>
@@ -274,45 +273,8 @@ export function useMembers() {
     return applyFilters();
   }
 
-  /**
-   * 懒加载 member_grade 字典做等级下拉。
-   * 无 dict 读权限 / 查不到 type / 后端不可达 → 静默保持空 → 表单退化为文本输入。
-   */
   function ensureGradeOptions() {
-    if (gradeResolved) return Promise.resolve();
-    gradeOptionsRequest ??= loadGradeOptions().finally(() => {
-      gradeOptionsRequest = undefined;
-    });
-    return gradeOptionsRequest;
-  }
-
-  async function loadGradeOptions() {
-    try {
-      const { code, data } = await getDictTypes({
-        status: "ACTIVE",
-        pageSize: 100
-      });
-      if (code !== 0) return;
-      const gradeType = data.items.find(t => t.code === "member_grade");
-      if (!gradeType) {
-        gradeResolved = true;
-        return;
-      }
-      const res = await getDictItems({
-        typeId: gradeType.id,
-        status: "ACTIVE",
-        pageSize: 100
-      });
-      if (res.code === 0) {
-        gradeOptions.value = res.data.items.map(i => ({
-          label: i.label,
-          value: i.code
-        }));
-        gradeResolved = true;
-      }
-    } catch {
-      // 保留已有选项；临时失败时，下次打开可重试。
-    }
+    return dict.ensureType("member_grade");
   }
 
   /** 新建 / 编辑弹窗（编辑时 memberNo 置灰只读，仅提交后端白名单 realName / nickname / gradeCode） */

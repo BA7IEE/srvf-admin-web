@@ -117,7 +117,20 @@ const pending = shallowRef<PendingReview | null>(null);
 const dialogOpen = computed({
   get: () => dialog.value !== null,
   set: open => {
-    if (!open && !busy.value && !pending.value) dialog.value = null;
+    if (open || busy.value) return;
+    dialog.value = null;
+    if (!pending.value) return;
+    // 结果不明时只重读列表，不在关闭弹窗时再次执行审核。
+    pending.value = null;
+    decisionError.value = "";
+    note.value = "";
+    drawerOpen.value = false;
+    selected.value = null;
+    detail.value = null;
+    detailRequest++;
+    ledgerRequest++;
+    rows.value = [];
+    void loadList();
   }
 });
 
@@ -292,8 +305,20 @@ async function loadLedger(nextPage = 1) {
   }
 }
 
+function retryWarning(decision: SettlementDecision) {
+  const action = decision === "return" ? "退回" : "通过";
+  return `还没确认审核结果。可以先关闭并刷新列表。如果上次没提交成功，重试会实际${action}这份结算。`;
+}
+
 function startDecision(decision: SettlementDecision) {
-  if (!stage.value || detailLoading.value || !detail.value) return;
+  if (
+    dialog.value ||
+    busy.value ||
+    !stage.value ||
+    detailLoading.value ||
+    !detail.value
+  )
+    return;
   note.value = "";
   decisionError.value = "";
   dialog.value = decision;
@@ -301,8 +326,15 @@ function startDecision(decision: SettlementDecision) {
 
 async function decide() {
   const value = selected.value;
-  if (!value || busy.value) return;
+  if (!value || !drawerOpen.value || !dialog.value || busy.value) return;
   let request = pending.value;
+  if (
+    request &&
+    (request.versionId !== value.settlementVersionId ||
+      request.stage !== stage.value ||
+      request.decision !== dialog.value)
+  )
+    return;
   if (!request) {
     const decision = dialog.value;
     const stageValue = stage.value;
@@ -359,7 +391,7 @@ async function decide() {
       result.data.stageCode !== stage ||
       result.data.actionCode !== decision
     ) {
-      decisionError.value = "未确认审核结果，请查询本次操作回执。";
+      decisionError.value = retryWarning(decision);
       return;
     }
     pending.value = null;
@@ -376,7 +408,7 @@ async function decide() {
     void loadList();
   } catch (error) {
     if (settlementDecisionMayHaveSucceeded(error)) {
-      decisionError.value = "暂时无法确定是否提交成功，请查询本次操作回执。";
+      decisionError.value = retryWarning(request.decision);
     } else {
       pending.value = null;
       dialog.value = null;
@@ -741,9 +773,9 @@ onMounted(() => {
       v-model="dialogOpen"
       :title="dialog === 'return' ? '确认退回结算' : '确认通过结算'"
       width="min(460px, 94vw)"
-      :close-on-click-modal="!busy && !pending"
-      :close-on-press-escape="!busy && !pending"
-      :show-close="!busy && !pending"
+      :close-on-click-modal="!busy"
+      :close-on-press-escape="!busy"
+      :show-close="!busy"
     >
       <p class="mb-3">
         {{
@@ -774,9 +806,9 @@ onMounted(() => {
         show-icon
       />
       <template #footer>
-        <el-button v-if="!pending" :disabled="busy" @click="dialogOpen = false"
-          >取消</el-button
-        >
+        <el-button :disabled="busy" @click="dialogOpen = false">
+          {{ pending && !busy ? "关闭并刷新列表" : "取消" }}
+        </el-button>
         <el-button
           type="primary"
           :loading="busy"
@@ -784,8 +816,10 @@ onMounted(() => {
           @click="decide"
         >
           {{
-            pending
-              ? "查询本次回执"
+            pending && !busy
+              ? pending.decision === "return"
+                ? "重试退回"
+                : "重试通过"
               : dialog === "return"
                 ? "确认退回"
                 : "确认通过"

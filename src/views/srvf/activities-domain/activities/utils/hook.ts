@@ -33,7 +33,6 @@ import {
   beijingInput,
   beijingIso
 } from "../simple/state";
-import { getDictTypes, getDictItems } from "@/api/srvf-dict";
 import { getOrganizations } from "@/api/srvf-organization";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 import {
@@ -322,47 +321,11 @@ export function useActivities() {
    * 无对应读权限 / 查不到 type / 后端不可达 → 静默保持空 → 表单退化为文本输入。
    */
   async function ensureFormOptions() {
+    await dict.ensureTypes(["activity_type", "gender_requirement"]);
+    activityTypeOptions.value = dict.options("activity_type");
+    genderRequirementOptions.value = dict.options("gender_requirement");
     if (optionsResolved) return;
     optionsResolved = true;
-    try {
-      const { code, data } = await getDictTypes({
-        status: "ACTIVE",
-        pageSize: 100
-      });
-      if (code === 0) {
-        const typeIdByCode = new Map(data.items.map(t => [t.code, t.id]));
-        const actTypeId = typeIdByCode.get("activity_type");
-        const genderTypeId = typeIdByCode.get("gender_requirement");
-        if (actTypeId) {
-          const r = await getDictItems({
-            typeId: actTypeId,
-            status: "ACTIVE",
-            pageSize: 100
-          });
-          if (r.code === 0) {
-            activityTypeOptions.value = r.data.items.map(i => ({
-              label: i.label,
-              value: i.code
-            }));
-          }
-        }
-        if (genderTypeId) {
-          const r = await getDictItems({
-            typeId: genderTypeId,
-            status: "ACTIVE",
-            pageSize: 100
-          });
-          if (r.code === 0) {
-            genderRequirementOptions.value = r.data.items.map(i => ({
-              label: i.label,
-              value: i.code
-            }));
-          }
-        }
-      }
-    } catch {
-      // 无 dict 读权限 / 后端不可达 → 保持空 → 表单退化为文本输入
-    }
     try {
       const { code, data } = await getOrganizations({
         status: "ACTIVE",
