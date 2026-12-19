@@ -16,6 +16,8 @@ const activity = computed(() =>
     : {}
 );
 const type = computed(() => {
+  if (props.review.activityTypeDisplayName)
+    return props.review.activityTypeDisplayName;
   const code = activity.value.activityTypeCode;
   return code === "training" || code === "volunteer"
     ? frozenValueLabels[code]
@@ -75,11 +77,11 @@ function previewChange(before: string, after: string) {
   <dl class="summary">
     <div>
       <dt>提交人</dt>
-      <dd>名称暂不可用</dd>
+      <dd>{{ review.submittedByDisplayName || "名称暂不可用" }}</dd>
     </div>
     <div>
       <dt>承办组织</dt>
-      <dd>名称暂不可用</dd>
+      <dd>{{ review.organizationDisplayName || "名称暂不可用" }}</dd>
     </div>
     <div>
       <dt>提交时间</dt>

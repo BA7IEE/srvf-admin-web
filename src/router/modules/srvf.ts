@@ -1,9 +1,21 @@
+import { hasPerms } from "@/utils/auth";
+import type { NavigationGuard } from "vue-router";
 import CalendarEventIcon from "~icons/ri/calendar-event-line";
 import ActivityListIcon from "~icons/ri/flag-line";
 import TeamIcon from "~icons/ri/team-line";
 import SettingsIcon from "~icons/ri/settings-3-line";
 
 const Layout = () => import("@/layout/index.vue");
+
+type SrvfRouteConfig = Omit<RouteConfigsTable, "children"> & {
+  children?: Array<
+    RouteChildrenConfigsTable & { beforeEnter?: NavigationGuard }
+  >;
+};
+
+function requireReadPermission(permission: string): NavigationGuard {
+  return () => hasPerms(permission) || { path: "/error/403" };
+}
 
 export default [
   {
@@ -53,7 +65,7 @@ export default [
       },
       {
         // 参与月报（隐藏叶）：从工作台摘要区入口进，不占侧栏位置。
-        // 数据范围由「考勤单读」∩「活动报名读」两码的可见组织范围求交决定，
+        // 数据范围由「场次考勤读取」∩「活动报名读」两码的可见组织范围求交决定，
         // 入口按两码同时持有显隐（后端对无交集者返空数组而非报错）。
         path: "/srvf/activities-domain/participation",
         name: "SrvfParticipationOverview",
@@ -165,10 +177,11 @@ export default [
         path: "/srvf/system/rbac",
         name: "SrvfRbac",
         component: () => import("@/views/srvf/system/rbac/index.vue"),
+        beforeEnter: requireReadPermission("rbac.role.read"),
         meta: {
           icon: "ri/shield-keyhole-line",
           title: "角色权限",
-          roles: ["SUPER_ADMIN"],
+          auths: ["rbac.role.read"],
           showLink: false,
           activePath: "/srvf/settings-center"
         }
@@ -178,10 +191,11 @@ export default [
         path: "/srvf/system/permissions",
         name: "SrvfPermissions",
         component: () => import("@/views/srvf/system/permissions/index.vue"),
+        beforeEnter: requireReadPermission("rbac.permission.read"),
         meta: {
           icon: "ri/key-2-line",
           title: "权限点管理",
-          roles: ["SUPER_ADMIN"],
+          auths: ["rbac.permission.read"],
           showLink: false,
           activePath: "/srvf/settings-center"
         }
@@ -203,10 +217,11 @@ export default [
         path: "/srvf/system/audit-logs",
         name: "SrvfAuditLogs",
         component: () => import("@/views/srvf/system/audit-logs/index.vue"),
+        beforeEnter: requireReadPermission("audit-log.read.entry"),
         meta: {
           icon: "ri/file-list-3-line",
           title: "审计日志",
-          roles: ["SUPER_ADMIN"],
+          auths: ["audit-log.read.entry"],
           showLink: false,
           activePath: "/srvf/settings-center"
         }
@@ -259,4 +274,4 @@ export default [
       }
     ]
   }
-] satisfies Array<RouteConfigsTable>;
+] satisfies Array<SrvfRouteConfig>;

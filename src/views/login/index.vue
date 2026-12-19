@@ -33,6 +33,7 @@ const router = useRouter();
 const route = useRoute();
 const loading = ref(false);
 const disabled = ref(false);
+const loginError = ref("");
 const ruleFormRef = ref<FormInstance>();
 
 const { initStorage } = useLayout();
@@ -53,6 +54,7 @@ const onLogin = async (formEl: FormInstance | undefined) => {
   if (!formEl) return;
   await formEl.validate(valid => {
     if (valid) {
+      loginError.value = "";
       loading.value = true;
       useUserStoreHook()
         .loginByUsername({
@@ -72,8 +74,11 @@ const onLogin = async (formEl: FormInstance | undefined) => {
             message("登录成功", { type: "success" });
           });
         })
-        .catch(_err => {
-          message("登录失败", { type: "error" });
+        .catch(reason => {
+          loginError.value =
+            reason === "账号或密码错误"
+              ? "账号或密码错误，请核对后重试"
+              : "登录失败";
         })
         .finally(() => {
           disabled.value = false;
@@ -182,6 +187,13 @@ useEventListener(document, "keydown", ({ code }) => {
             </Motion>
 
             <Motion :delay="250">
+              <p
+                v-if="loginError"
+                role="alert"
+                class="text-sm text-(--el-color-danger)"
+              >
+                {{ loginError }}
+              </p>
               <el-button
                 class="w-full mt-4!"
                 size="default"

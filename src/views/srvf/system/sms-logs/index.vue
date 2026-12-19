@@ -15,6 +15,7 @@ const {
   canRead,
   loading,
   phone,
+  status,
   columns,
   dataList,
   pagination,
@@ -33,8 +34,8 @@ onMounted(() => {
   <SrvfListPage
     :can-read="canRead"
     title="短信日志"
-    empty-text="暂无短信记录，可核对手机号后重试"
-    intro="短信发送记录：核对某手机号是否收到短信、排查发送失败原因。"
+    empty-text="没有符合条件的短信记录"
+    intro="可按发送状态或完整手机号查询。“已提交通道”仅表示服务商已受理，收件人是否收到或阅读需另行确认。"
     :columns="columns"
     :loading="loading"
     :data-list="dataList"
@@ -46,6 +47,21 @@ onMounted(() => {
     @page-current-change="handleCurrentChange"
   >
     <template #buttons>
+      <el-select
+        v-model="status"
+        class="w-40!"
+        clearable
+        placeholder="全部发送状态"
+        aria-label="发送状态"
+        @change="onFilterChange"
+      >
+        <el-option
+          v-for="(label, code) in SMS_STATUS_LABEL"
+          :key="code"
+          :value="code"
+          :label="label"
+        />
+      </el-select>
       <el-input
         v-model="phone"
         class="w-52!"

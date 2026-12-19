@@ -1,3 +1,4 @@
+import { isAxiosError } from "axios";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { h, ref } from "vue";
 import dayjs from "dayjs";
@@ -24,12 +25,25 @@ import {
   CONTENT_STATUS_LABEL,
   CONTENT_STATUS_TAG,
   VISIBILITY_LABEL,
+  type ContentDetail,
   type ContentListItem,
   type ContentListQuery
 } from "@/api/srvf-content";
-import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
+import {
+  canReadDictionary,
+  useSrvfDictStoreHook
+} from "@/store/modules/srvfDict";
 
 type Option = { label: string; value: string };
+
+function previewUrls(detail: ContentDetail): Record<string, string> {
+  const images = detail.attachments.filter(
+    attachment => attachment.kind === "image" && attachment.url !== null
+  );
+  return Object.fromEntries(
+    images.map(attachment => [attachment.id, attachment.url!])
+  );
+}
 
 export function useContents() {
   const dict = useSrvfDictStoreHook();
@@ -73,6 +87,7 @@ export function useContents() {
   }
 
   const orgOptions = ref<Option[]>([]);
+  const orgOptionsDenied = ref(false);
   let orgResolved = false;
 
   const statusOptions = [
@@ -139,6 +154,7 @@ export function useContents() {
   }> {
     const unavailable = { options: [], complete: false };
     try {
+      if (!(await canReadDictionary("options"))) return unavailable;
       const { code, data } = await getDictTypes({
         status: "ACTIVE",
         pageSize: 100
@@ -179,9 +195,15 @@ export function useContents() {
           label: o.name,
           value: o.id
         }));
+      } else if (code === 30100) {
+        orgOptionsDenied.value = true;
       }
-    } catch {
-      // 无 org 读权限 / 不可达 → 保持空
+    } catch (error) {
+      const response = isAxiosError<{ code?: number }>(error)
+        ? error.response
+        : undefined;
+      orgOptionsDenied.value =
+        response?.status === 403 || response?.data?.code === 30100;
     }
   }
 
@@ -192,6 +214,7 @@ export function useContents() {
       ensureOrgOptions()
     ]);
     const isEdit = title === "编辑";
+    let images: Record<string, string> = {};
     let initial: ContentFormModel = {
       title: "",
       summary: "",
@@ -205,19 +228,23 @@ export function useContents() {
     if (isEdit && row) {
       try {
         const { code, data } = await getContent(row.id);
-        if (code === 0) {
-          initial = {
-            title: data.title,
-            summary: data.summary ?? "",
-            body: data.body,
-            contentTypeCode: data.contentTypeCode,
-            visibilityCode:
-              data.visibilityCode as ContentFormModel["visibilityCode"],
-            visibleOrganizationIds: data.visibleOrganizationIds ?? [],
-            tags: data.tags ?? [],
-            pinned: data.pinned
-          };
+        if (code !== 0) throw new Error("加载内容详情失败");
+        if (typeof data.rawBody !== "string") {
+          message("未取得正文原文，请重试后再编辑", { type: "error" });
+          return;
         }
+        images = previewUrls(data);
+        initial = {
+          title: data.title,
+          summary: data.summary ?? "",
+          body: data.rawBody,
+          contentTypeCode: data.contentTypeCode,
+          visibilityCode:
+            data.visibilityCode as ContentFormModel["visibilityCode"],
+          visibleOrganizationIds: data.visibleOrganizationIds ?? [],
+          tags: data.tags ?? [],
+          pinned: data.pinned
+        };
       } catch (error: any) {
         message(bizErrorMessage(error, "加载内容详情失败"), {
           type: "error"
@@ -227,6 +254,7 @@ export function useContents() {
     }
     let persistedId = isEdit && row ? row.id : "";
     let savedType = initial.contentTypeCode;
+    let savedBody = initial.body;
     let ensureInFlight: Promise<string> | null = null;
 
     function buildPayload(curData: ContentFormModel, bodyOverride?: string) {
@@ -278,6 +306,7 @@ export function useContents() {
           }
           persistedId = data.id;
           savedType = payload.contentTypeCode;
+          savedBody = payload.body;
           dialogOptions.props = {
             ...dialogOptions.props,
             contentId: persistedId
@@ -311,8 +340,10 @@ export function useContents() {
         typeOptionsComplete: typeCatalog.complete,
         originalType: initial.contentTypeCode,
         orgOptions: orgOptions.value,
+        orgOptionsDenied: orgOptionsDenied.value,
         contentId: persistedId,
-        ensureUploadContentId: ensureDraft
+        ensureUploadContentId: ensureDraft,
+        resolveImages: async () => images
       },
       contentRenderer: () => h(ContentForm, { ref: formRef }),
       beforeSure: (done, { options, closeLoading }) => {
@@ -327,11 +358,12 @@ export function useContents() {
           const payload = buildPayload(curData, curData.body);
           try {
             if (persistedId) {
-              const { contentTypeCode, ...otherChanges } = payload;
-              await updateContent(
-                persistedId,
-                contentTypeCode === savedType ? otherChanges : payload
-              );
+              const { contentTypeCode, body, ...otherChanges } = payload;
+              await updateContent(persistedId, {
+                ...otherChanges,
+                ...(contentTypeCode !== savedType ? { contentTypeCode } : {}),
+                ...(body !== savedBody ? { body } : {})
+              });
               message(isEdit ? "修改成功" : "新建草稿成功", {
                 type: "success"
               });

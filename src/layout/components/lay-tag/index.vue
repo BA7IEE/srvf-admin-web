@@ -7,17 +7,18 @@ import { useTags } from "../../hooks/useTag";
 import { routerArrays } from "@/layout/types";
 import { onClickOutside } from "@vueuse/core";
 import TagChrome from "./components/TagChrome.vue";
+import {
+  findActiveTagIndex,
+  tabsAfterClose,
+  type TagCloseMode,
+  type TagLocation
+} from "./tag-location";
 import { handleAliveRoute, getTopMenu } from "@/router/utils";
 import { useSettingStoreHook } from "@/store/modules/settings";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import { usePermissionStoreHook } from "@/store/modules/permission";
 import { ref, watch, unref, toRaw, nextTick, onBeforeUnmount } from "vue";
-import {
-  delay,
-  isEqual,
-  isAllEmpty,
-  useResizeObserver
-} from "@pureadmin/utils";
+import { delay, useResizeObserver } from "@pureadmin/utils";
 
 import ExitFullscreen from "~icons/ri/fullscreen-exit-fill";
 import Fullscreen from "~icons/ri/fullscreen-fill";
@@ -34,6 +35,8 @@ const {
   instance,
   tagsStyle,
   multiTags,
+  activeTag,
+  isCurrentTab,
   tagsViews,
   buttonTop,
   buttonLeft,
@@ -72,22 +75,9 @@ type OpenTab = Omit<RouteConfigs, "params" | "query"> & {
   query?: LocationQueryRaw;
 };
 
-function isCurrentTab(item: RouteConfigs) {
-  return (
-    (item.path === route.path || (item.name && item.name === route.name)) &&
-    isEqual(item.query ?? {}, route.query) &&
-    isEqual(item.params ?? {}, route.params)
-  );
-}
-
 const dynamicTagView = async () => {
   await nextTick();
-  const index = multiTags.value.findIndex(isCurrentTab);
-  moveToView(
-    index >= 0
-      ? index
-      : multiTags.value.findIndex(item => item.path === route.path)
-  );
+  moveToView(findActiveTagIndex(multiTags.value, route));
 };
 
 const moveToView = async (index: number): Promise<void> => {
@@ -225,97 +215,33 @@ function onFresh() {
   NProgress.done();
 }
 
-function deleteDynamicTag(obj: any, current: any, tag?: string) {
-  const valueIndex: number = multiTags.value.findIndex((item: any) => {
-    if (item.query) {
-      if (item.path === obj.path) {
-        return item.query === obj.query;
-      }
-    } else if (item.params) {
-      if (item.path === obj.path) {
-        return item.params === obj.params;
-      }
-    } else {
-      return item.path === obj.path;
-    }
-  });
+function deleteMenu(item: OpenTab | undefined, mode: TagCloseMode = "current") {
+  if (!item) return;
+  const previous = multiTags.value as OpenTab[];
+  const selected = activeTag.value as OpenTab | undefined;
+  const remaining = tabsAfterClose(
+    previous,
+    item,
+    mode,
+    fixedTags.length,
+    isFixedTag.value
+  );
+  if (remaining.length === previous.length) return;
 
-  const spliceRoute = (
-    startIndex?: number,
-    length?: number,
-    other?: boolean
-  ): void => {
-    if (other) {
-      useMultiTagsStoreHook().handleTags(
-        "equal",
-        [
-          VITE_HIDE_HOME === "false" ? fixedTags : toRaw(getTopMenu()),
-          obj
-        ].flat()
-      );
-    } else {
-      useMultiTagsStoreHook().handleTags("splice", "", {
-        startIndex,
-        length
-      }) as any;
-    }
-    dynamicTagView();
-  };
-
-  if (tag === "other") {
-    spliceRoute(1, 1, true);
-  } else if (tag === "left") {
-    spliceRoute(fixedTags.length, valueIndex - fixedTags.length);
-  } else if (tag === "right") {
-    spliceRoute(valueIndex + 1, multiTags.value.length);
-  } else {
-    // 从当前匹配到的路径中删除
-    spliceRoute(valueIndex, 1);
+  useMultiTagsStoreHook().handleTags("equal", remaining);
+  if (selected && !remaining.includes(selected)) {
+    const next = remaining.at(-1);
+    if (next) navigateToTag(next);
+    else if (topPath) router.push(topPath);
   }
-  const newRoute = useMultiTagsStoreHook().handleTags("slice");
-  if (current === route.path) {
-    // 如果删除当前激活tag就自动切换到最后一个tag
-    if (tag === "left") return;
-    if (newRoute[0]?.query) {
-      router.push({ name: newRoute[0].name, query: newRoute[0].query });
-    } else if (newRoute[0]?.params) {
-      router.push({ name: newRoute[0].name, params: newRoute[0].params });
-    } else {
-      router.push({ path: newRoute[0].path });
-    }
-  } else {
-    if (!multiTags.value.length) return;
-    if (multiTags.value.some(item => item.path === route.path)) return;
-    if (newRoute[0]?.query) {
-      router.push({ name: newRoute[0].name, query: newRoute[0].query });
-    } else if (newRoute[0]?.params) {
-      router.push({ name: newRoute[0].name, params: newRoute[0].params });
-    } else {
-      router.push({ path: newRoute[0].path });
-    }
-  }
-}
-
-function deleteMenu(item, tag?: string) {
-  deleteDynamicTag(item, item.path, tag);
+  dynamicTagView();
   handleAliveRoute(route as ToRouteType);
 }
 
-function onClickDrop(key, item, selectRoute?: RouteConfigs) {
+function onClickDrop(key, item, selectRoute?: OpenTab) {
   if (item && item.disabled) return;
 
-  let selectTagRoute;
-  if (selectRoute) {
-    selectTagRoute = {
-      path: selectRoute.path,
-      meta: selectRoute.meta,
-      name: selectRoute.name,
-      query: selectRoute?.query,
-      params: selectRoute?.params
-    };
-  } else {
-    selectTagRoute = { path: route.path, meta: route.meta };
-  }
+  const selectTagRoute = selectRoute ?? activeTag.value;
 
   // 当前路由信息
   switch (key) {
@@ -364,7 +290,7 @@ function onClickDrop(key, item, selectRoute?: RouteConfigs) {
       break;
   }
   setTimeout(() => {
-    showMenuModel(route.fullPath, route.query, route.params);
+    showMenuModel(route);
   });
 }
 
@@ -401,22 +327,10 @@ function disabledMenus(value: boolean, fixedTag = false) {
 }
 
 /** 检查当前右键的菜单两边是否存在别的菜单，如果左侧的菜单是顶级菜单，则不显示关闭左侧标签页，如果右侧没有菜单，则不显示关闭右侧标签页 */
-function showMenuModel(
-  currentPath: string,
-  query: object = {},
-  params: object = {},
-  refresh = false
-) {
+function showMenuModel(location: TagLocation, refresh = false) {
   const allRoute = multiTags.value;
-  const routeLength = multiTags.value.length;
-  let currentIndex = -1;
-  if (!isAllEmpty(params)) {
-    currentIndex = allRoute.findIndex(v => isEqual(v.params, params));
-  } else if (!isAllEmpty(query)) {
-    currentIndex = allRoute.findIndex(v => isEqual(v.query, query));
-  } else {
-    currentIndex = allRoute.findIndex(v => v.path === currentPath);
-  }
+  const routeLength = allRoute.length;
+  const currentIndex = findActiveTagIndex(allRoute, location);
   function fixedTagDisabled() {
     if (allRoute[currentIndex]?.meta?.fixedTag) {
       Array.of(1, 2, 3, 4, 5).forEach(v => {
@@ -463,7 +377,7 @@ function showMenuModel(
       tagsViews[2].disabled = true;
     }
     fixedTagDisabled();
-  } else if (currentIndex === 0 || currentPath === `/redirect${topPath}`) {
+  } else if (currentIndex <= 0 || location.path === `/redirect${topPath}`) {
     // 当前路由为顶级菜单
     disabledMenus(true);
   } else {
@@ -478,17 +392,17 @@ function openMenu(tag, e) {
     // 右键菜单为顶级菜单或拥有 fixedTag 属性，只显示刷新
     showMenus(false);
     tagsViews[0].show = true;
-  } else if (route.path !== tag.path && route.name !== tag.name) {
+  } else if (!isCurrentTab(tag)) {
     // 右键菜单不匹配当前路由，隐藏刷新
     tagsViews[0].show = false;
-    showMenuModel(tag.path, tag.query, tag.params);
+    showMenuModel(tag);
   } else if (multiTags.value.length === 2 && route.path !== tag.path) {
     showMenus(true);
     // 只有两个标签时不显示关闭其他标签页
     tagsViews[4].show = false;
-    showMenuModel(tag.path, tag.query, tag.params);
+    showMenuModel(tag);
   } else {
-    showMenuModel(tag.path, tag.query, tag.params, true);
+    showMenuModel(tag, true);
   }
 
   currentSelect.value = tag;
@@ -511,13 +425,16 @@ function openMenu(tag, e) {
 }
 
 /** 触发tags标签切换 */
-function tagOnClick(item: OpenTab) {
-  const { name, path, params, query } = item;
+function navigateToTag({ name, path, params, query }: OpenTab) {
   if (name) {
     router.push({ name, params, query });
   } else if (path) {
     router.push({ path, query });
   }
+}
+
+function tagOnClick(item: OpenTab) {
+  navigateToTag(item);
   emitter.emit("tagOnClick", item);
 }
 
@@ -526,6 +443,7 @@ onClickOutside(contextmenuRef, closeMenu, {
 });
 
 watch(route, () => {
+  showMenuModel(route);
   activeIndex.value = -1;
   dynamicTagView();
 });
@@ -534,7 +452,7 @@ onMounted(() => {
   if (!instance) return;
 
   // 根据当前路由初始化操作标签页的禁用状态
-  showMenuModel(route.fullPath);
+  showMenuModel(route);
 
   // 触发隐藏标签页
   emitter.on("tagViewsChange", (key: any) => {
@@ -551,7 +469,7 @@ onMounted(() => {
   emitter.on("changLayoutRoute", indexPath => {
     dynamicRouteTag(indexPath);
     setTimeout(() => {
-      showMenuModel(indexPath);
+      showMenuModel(route);
     });
   });
 
@@ -670,6 +588,7 @@ onBeforeUnmount(() => {
       placement="bottom-end"
       :max-height="360"
       @command="handleCommand"
+      @visible-change="opened => opened && showMenuModel(route)"
     >
       <button type="button" class="arrow-down" aria-label="标签页菜单">
         <IconifyIconOffline :icon="ArrowDown" class="dark:text-white" />

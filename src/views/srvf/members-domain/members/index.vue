@@ -57,12 +57,15 @@ onBeforeRouteUpdate(saveScroll);
 const {
   canRead,
   canCreate,
+  refreshCreateAccess,
   canUpdate,
   canDelete,
   canUpdateStatus,
   canBulkGrant,
   loading,
   loadFailed,
+  retryFailedLoad,
+  sessionChanged,
   columns,
   dataList,
   pagination,
@@ -83,6 +86,10 @@ const {
 } = useMembers();
 
 const canManageRows = canUpdate || canUpdateStatus || canDelete;
+
+function reloadAfterSessionChange() {
+  window.location.reload();
+}
 
 function openMemberLink(event: MouseEvent, row: MemberItem) {
   if (
@@ -112,7 +119,7 @@ onMounted(() => {
       { ...history, srvfMemberQuickCreate: false },
       ""
     );
-    if (canCreate) openDialog("新建");
+    void openDialog("新建");
   }
   if (scope) scrollKey = memberScrollEntry(scope);
   // 等级筛选下拉的数据源（member_grade 字典；无权限/失败时静默为空）
@@ -123,6 +130,7 @@ onMounted(() => {
 watch(
   loading,
   pending => {
+    if (!pending && loadFailed.value) void refreshCreateAccess();
     if (pending || loadFailed.value || ready) return;
     requestAnimationFrame(() => {
       if (
@@ -144,7 +152,18 @@ watch(
 </script>
 
 <template>
+  <div v-if="sessionChanged" class="main">
+    <el-alert type="warning" :closable="false" show-icon>
+      <template #title>
+        <span>登录状态已在其他页面发生变化，请重新加载后继续。</span>
+        <el-button link type="primary" @click="reloadAfterSessionChange">
+          重新加载
+        </el-button>
+      </template>
+    </el-alert>
+  </div>
   <SrvfListPage
+    v-else
     ref="list"
     :can-read="canRead"
     title="队员列表"
@@ -154,6 +173,7 @@ watch(
     :pagination="pagination"
     flow-on-narrow
     compact-empty
+    :empty-text="loadFailed ? '队员列表读取失败' : undefined"
     empty-action="查看队员"
     empty-code="member.read.record"
     @refresh="onSearch"
@@ -161,6 +181,16 @@ watch(
     @page-current-change="handleCurrentChange"
     @selection-change="handleSelectionChange"
   >
+    <template #banner>
+      <el-alert v-if="loadFailed" type="error" :closable="false" show-icon>
+        <template #title>
+          <span>队员列表读取失败，请检查网络或联系管理员确认权限。</span>
+          <el-button link type="primary" @click="retryFailedLoad"
+            >重试本页</el-button
+          >
+        </template>
+      </el-alert>
+    </template>
     <template #filters>
       <SrvfFilterBar @apply="applyFilters" @reset="resetFilters">
         <el-form-item label="队员">

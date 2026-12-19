@@ -6,6 +6,7 @@ import {
   SrvfStatusTag,
   SrvfRemoteSelect
 } from "@/srvf-kit";
+import StandardSelect from "../certificates/standard-select.vue";
 import { useCertificateWorkbench, STATS_CARDS } from "./utils/hook";
 
 defineOptions({
@@ -33,6 +34,8 @@ const {
   handleCurrentChange,
   stats,
   statsLoading,
+  statsFailed,
+  retryStats,
   filterByStatus,
   certStatusLabels,
   CERT_STATUS_TAG,
@@ -131,9 +134,11 @@ const advancedCount = computed(
             </el-checkbox>
           </el-form-item>
           <el-form-item label="证书标准">
-            <SrvfRemoteSelect
+            <StandardSelect
               v-model="searchForm.standardCode"
-              :options="standardOptions"
+              :initial="standardOptions"
+              class="w-full!"
+              by-code
               placeholder="全部标准"
               @change="onFilterApply"
             />
@@ -209,8 +214,24 @@ const advancedCount = computed(
       </SrvfFilterBar>
     </template>
     <template #banner>
-      <section v-if="stats" class="certificate-tools" aria-label="证书统计">
-        <div v-loading="statsLoading" class="certificate-statistics">
+      <section
+        v-if="stats || statsLoading || statsFailed"
+        class="certificate-tools"
+        aria-label="证书统计"
+      >
+        <span v-if="statsLoading" role="status">正在加载证书统计</span>
+        <el-alert
+          v-else-if="statsFailed"
+          title="证书统计加载失败"
+          type="warning"
+          :closable="false"
+          show-icon
+        >
+          <el-button link type="primary" @click="retryStats">
+            重试统计
+          </el-button>
+        </el-alert>
+        <div v-else-if="stats" class="certificate-statistics">
           <div
             v-if="
               stats.pending ||

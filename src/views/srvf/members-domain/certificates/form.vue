@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
+import StandardSelect from "./standard-select.vue";
 import ReCol from "@/components/ReCol";
 import type { FormRules } from "element-plus";
 import type { CertificateStandardOption } from "@/api/srvf-certificate";
@@ -61,7 +62,7 @@ const ruleFormRef = ref();
 const newFormInline = ref(props.formInline);
 
 /** 当前选中的标准；未选时为 undefined，此时机构 / 到期日 / 编号一律不渲染 */
-const selectedStandard = computed(() =>
+const selectedStandard = ref(
   props.standardOptions.find(o => o.id === newFormInline.value.standardId)
 );
 /** 该标准当前生效的认定规则——表单形态的唯一依据 */
@@ -141,7 +142,8 @@ const rules = computed<FormRules>(() => ({
 }));
 
 /** 换标准就清掉上一条规则残留的机构 / 编号 / 到期日，避免把 A 标准的值提交给 B 标准 */
-function onStandardChange() {
+function onStandardChange(_id: string, choice?: CertificateStandardOption) {
+  selectedStandard.value = choice;
   newFormInline.value.recognitionIssuerId = "";
   newFormInline.value.issuingOrg = "";
   if (certNumberHidden.value) newFormInline.value.certNumber = "";
@@ -152,7 +154,7 @@ function getRef() {
   return ruleFormRef.value;
 }
 
-defineExpose({ getRef });
+defineExpose({ getRef, getStandard: () => selectedStandard.value });
 </script>
 
 <template>
@@ -181,22 +183,15 @@ defineExpose({ getRef });
     <el-row :gutter="30">
       <re-col>
         <el-form-item label="证书标准" prop="standardId">
-          <el-select
+          <StandardSelect
             v-model="newFormInline.standardId"
+            :initial="standardOptions"
+            recognized-only
             :disabled="standardLocked"
             class="w-full!"
-            clearable
-            filterable
             placeholder="选择证书标准（决定分类、机构与有效期规则）"
             @change="onStandardChange"
-          >
-            <el-option
-              v-for="opt in standardOptions"
-              :key="opt.id"
-              :label="opt.name"
-              :value="opt.id"
-            />
-          </el-select>
+          />
           <div v-if="standardLocked" class="cert-field-hint">
             证书已核验或已拒绝，标准不可再改；如需更正请先让它回到「待核验」
           </div>

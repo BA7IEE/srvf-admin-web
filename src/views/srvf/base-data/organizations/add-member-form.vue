@@ -3,8 +3,7 @@ import { ref } from "vue";
 import ReCol from "@/components/ReCol";
 import type { FormRules } from "element-plus";
 import { MEMBERSHIP_TYPE_LABEL } from "@/api/srvf-membership";
-
-export type AddMemberOption = { label: string; value: string };
+import MemberSearchSelect from "@/views/srvf/components/member-search-select.vue";
 
 /** 组织侧"添加成员"弹窗表单模型（对齐 CreateMembershipDto，见 @/api/srvf-membership）。 */
 export type AddMemberFormModel = {
@@ -16,16 +15,13 @@ export type AddMemberFormModel = {
 const props = withDefaults(
   defineProps<{
     formInline?: AddMemberFormModel;
-    /** 组织轴队员下拉（getOrgScopedMemberOptions 投影） */
-    memberOptions?: AddMemberOption[];
   }>(),
   {
     formInline: () => ({
       memberId: "",
       membershipType: "PRIMARY",
       reason: ""
-    }),
-    memberOptions: () => []
+    })
   }
 );
 
@@ -58,20 +54,7 @@ defineExpose({ getRef });
   >
     <re-col>
       <el-form-item label="队员" prop="memberId">
-        <el-select
-          v-model="newFormInline.memberId"
-          class="w-full!"
-          clearable
-          filterable
-          placeholder="选择要加入的队员"
-        >
-          <el-option
-            v-for="opt in memberOptions"
-            :key="opt.value"
-            :label="opt.label"
-            :value="opt.value"
-          />
-        </el-select>
+        <MemberSearchSelect v-model="newFormInline.memberId" active-only />
       </el-form-item>
     </re-col>
     <re-col>
@@ -84,6 +67,12 @@ defineExpose({ getRef });
             :value="opt.value"
           />
         </el-select>
+        <p
+          v-if="newFormInline.membershipType === 'PRIMARY'"
+          class="mt-1 text-xs"
+        >
+          已有主属的队员，请到队员档案的「组织归属」办理迁移。
+        </p>
       </el-form-item>
     </re-col>
     <re-col>

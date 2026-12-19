@@ -23,6 +23,7 @@ import {
   removeToken,
   userKey,
   recentSessionEpoch,
+  isCurrentSessionEpoch,
   suspendRecentSession,
   parseDurationMs
 } from "@/utils/auth";
@@ -171,13 +172,16 @@ export const useUserStore = defineStore("pure-user", {
     /**
      * 登出：先尽力撤销后端 `refreshToken`（`POST /api/auth/v1/logout`，
      * 幂等且 best-effort——失败/超时也不阻塞前端清理，否则网络问题会让用户卡在退不出去），
-     * 再清本地态。不 await：调用方（导航栏 / http 拦截器 401 兜底）历来把它当同步函数用。
+     * 不 await：本地退出与后端撤销独立。
      */
     logOut() {
-      const data = getToken();
-      if (data?.refreshToken) {
-        logoutApi({ refreshToken: data.refreshToken }).catch(() => {});
-      }
+      if (!isCurrentSessionEpoch(recentSessionEpoch.value)) return;
+      const refreshToken = getToken()?.refreshToken;
+      this.clearLocalSession();
+      if (refreshToken) logoutApi({ refreshToken }).catch(() => {});
+    },
+    /** Used by automatic expiration without revoking the server-side family. */
+    clearLocalSession() {
       this.username = "";
       this.roles = [];
       this.permissions = [];
@@ -187,16 +191,17 @@ export const useUserStore = defineStore("pure-user", {
       router.push("/login");
     },
     /** 刷新`token`（rotation：换发新 access + 新 refresh，并重算 expires） */
-    async handRefreshToken(data: {
-      refreshToken: string;
-    }): Promise<LoginResult> {
+    async handRefreshToken(
+      data: { refreshToken: string },
+      sessionGeneration: string
+    ): Promise<LoginResult> {
       const epoch = recentSessionEpoch.value;
       const { refreshToken } = data;
       if (!refreshToken || getToken()?.refreshToken !== refreshToken) {
         throw new Error("登录会话已变更");
       }
       const res = await refreshTokenApi(data);
-      if (epoch !== recentSessionEpoch.value) {
+      if (!isCurrentSessionEpoch(epoch)) {
         throw new Error("登录会话已变更");
       }
       if (res?.code !== 0) {
@@ -207,6 +212,7 @@ export const useUserStore = defineStore("pure-user", {
         {
           accessToken: t.accessToken,
           refreshToken: t.refreshToken,
+          sessionGeneration,
           expires: Date.now() + parseDurationMs(t.expiresIn),
           refreshExpiresAt: t.refreshExpiresAt
         },

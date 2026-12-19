@@ -61,39 +61,65 @@ const submitting = ref(false);
 const memberOptions = ref<MemberOptionItem[]>([]);
 const memberSearching = ref(false);
 const memberId = ref("");
-const memberLabel = computed(
-  () =>
-    memberOptions.value.find(m => m.id === memberId.value)?.label ??
-    props.presetMember?.label ??
-    ""
+const memberLabel = ref("");
+let memberSearchRequest = 0;
+
+watch(
+  memberId,
+  id => {
+    memberLabel.value =
+      memberOptions.value.find(m => m.id === id)?.label ??
+      (props.presetMember?.id === id ? props.presetMember.label : "");
+  },
+  { flush: "sync" }
 );
 /** 场景 B 需要队员关联的登录账号（getMember 补 userId;失败不阻塞 A/B） */
-const memberUserId = ref<string | null>(null);
+const memberAccount = ref<{ memberId: string; userId: string | null } | null>(
+  null
+);
+const memberUserId = computed(() => {
+  const account = memberAccount.value;
+  return account?.memberId === memberId.value ? account.userId : null;
+});
+let memberDetailRequest = 0;
 const memberDetailLoaded = ref(false);
 
 async function searchMembers(q: string) {
+  const request = ++memberSearchRequest;
   memberSearching.value = true;
   try {
     const { code, data } = await getMemberOptions({ q, limit: 20 });
-    if (code === 0) memberOptions.value = data.items;
+    if (request === memberSearchRequest && code === 0)
+      memberOptions.value = data.items;
   } catch {
-    memberOptions.value = [];
+    if (request === memberSearchRequest) memberOptions.value = [];
   } finally {
-    memberSearching.value = false;
+    if (request === memberSearchRequest) memberSearching.value = false;
   }
 }
 
 async function loadMemberDetail() {
+  const request = ++memberDetailRequest;
+  const requestedMemberId = memberId.value;
+  const isCurrent = () =>
+    visible.value &&
+    request === memberDetailRequest &&
+    requestedMemberId === memberId.value;
   memberDetailLoaded.value = false;
-  memberUserId.value = null;
-  if (!memberId.value) return;
+  memberAccount.value = null;
+  if (!requestedMemberId) return;
   try {
-    const { code, data } = await getMember(memberId.value);
-    if (code === 0) memberUserId.value = data.userId ?? null;
+    const { code, data } = await getMember(requestedMemberId);
+    if (isCurrent() && code === 0) {
+      memberAccount.value = {
+        memberId: requestedMemberId,
+        userId: data.userId ?? null
+      };
+    }
   } catch {
     // 拿不到详情只影响场景 B 的账号提示,不阻塞
   } finally {
-    memberDetailLoaded.value = true;
+    if (isCurrent()) memberDetailLoaded.value = true;
   }
 }
 
@@ -182,6 +208,7 @@ const previewLoading = ref(false);
 const previewRan = ref(false);
 const previewValid = ref(false);
 const previewIssues = ref<PositionAssignmentViolation[]>([]);
+let previewRequest = 0;
 
 const summaryText = computed(() => {
   if (scenario.value === "appoint") {
@@ -200,8 +227,10 @@ const summaryText = computed(() => {
 });
 
 async function runPreview() {
+  const request = ++previewRequest;
   previewLoading.value = true;
   previewRan.value = false;
+  previewValid.value = false;
   previewIssues.value = [];
   try {
     if (scenario.value === "appoint") {
@@ -212,6 +241,7 @@ async function runPreview() {
         startedAt: appointForm.value.startedAt,
         isConcurrent: appointForm.value.isConcurrent
       });
+      if (request !== previewRequest) return;
       if (code === 0) {
         previewValid.value = data.valid;
         previewIssues.value = data.violations;
@@ -222,17 +252,28 @@ async function runPreview() {
     }
     previewRan.value = true;
   } catch (error: any) {
+    if (request !== previewRequest) return;
     previewValid.value = false;
     previewRan.value = true;
     previewIssues.value = [
       { bizCode: null, message: bizErrorMessage(error, "预演失败，请重试") }
     ];
   } finally {
-    previewLoading.value = false;
+    if (request === previewRequest) previewLoading.value = false;
   }
 }
 
 async function submit() {
+  const userId = memberUserId.value;
+  if (
+    !visible.value ||
+    step.value !== 3 ||
+    submitting.value ||
+    !previewRan.value ||
+    !previewValid.value
+  )
+    return;
+  if (!scenario.value || (scenario.value === "global-role" && !userId)) return;
   submitting.value = true;
   try {
     if (scenario.value === "appoint") {
@@ -243,8 +284,8 @@ async function submit() {
         isConcurrent: appointForm.value.isConcurrent
       });
       message("任命成功", { type: "success" });
-    } else {
-      await assignUserRbacRole(memberUserId.value!, globalForm.value.roleCode);
+    } else if (scenario.value === "global-role" && userId) {
+      await assignUserRbacRole(userId, globalForm.value.roleCode);
       message(
         "角色已授予；如需立即生效，请到「角色权限」页点「使权限立即生效」",
         { type: "success" }
@@ -289,6 +330,8 @@ async function next() {
 }
 
 function back() {
+  previewRequest++;
+  previewLoading.value = false;
   if (step.value > 1) step.value -= 1;
 }
 
@@ -302,7 +345,7 @@ function resetAll() {
   step.value = 1;
   scenario.value = "";
   memberId.value = props.presetMember?.id ?? "";
-  memberUserId.value = null;
+  memberAccount.value = null;
   memberDetailLoaded.value = false;
   appointForm.value = {
     organizationId: props.presetOrgId ?? "",
@@ -315,24 +358,33 @@ function resetAll() {
   previewIssues.value = [];
 }
 
-watch(visible, open => {
-  if (open) {
-    resetAll();
-    if (props.presetMember) {
-      memberOptions.value = [
-        {
-          id: props.presetMember.id,
-          label: props.presetMember.label,
-          memberNo: "",
-          gradeCode: null
-        }
-      ];
-      memberId.value = props.presetMember.id;
-    } else {
-      searchMembers("");
+watch(
+  visible,
+  open => {
+    memberDetailRequest++;
+    memberSearchRequest++;
+    memberSearching.value = false;
+    previewRequest++;
+    previewLoading.value = false;
+    if (open) {
+      resetAll();
+      if (props.presetMember) {
+        memberOptions.value = [
+          {
+            id: props.presetMember.id,
+            label: props.presetMember.label,
+            memberNo: "",
+            gradeCode: null
+          }
+        ];
+        memberId.value = props.presetMember.id;
+      } else {
+        searchMembers("");
+      }
     }
-  }
-});
+  },
+  { flush: "sync" }
+);
 </script>
 
 <template>
@@ -341,6 +393,8 @@ watch(visible, open => {
     title="授权向导"
     width="800px"
     :close-on-click-modal="false"
+    :close-on-press-escape="!submitting"
+    :show-close="!submitting"
     destroy-on-close
   >
     <SrvfFlowSteps :steps="WIZARD_STEPS" :active="step - 1" class="mb-4" />

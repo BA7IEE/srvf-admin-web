@@ -19,6 +19,10 @@ import {
   openCancelDialog
 } from "./utils/lifecycle";
 import { useRegistrations } from "../registrations/utils/hook";
+import {
+  registrationIsCancellable,
+  registrationIsRejectable
+} from "../registrations/utils/row-actions";
 import { useActivityPositions } from "./positions/utils/hook";
 import { useActivityFeedbacks } from "./feedbacks/utils/hook";
 import { useActivityReconciliation } from "./reconciliation/utils/hook";
@@ -437,7 +441,12 @@ onMounted(async () => {
         <dl class="cockpit-facts" aria-label="活动摘要">
           <div>
             <dt>活动类型</dt>
-            <dd>{{ activityTypeText(detail.activityTypeCode) }}</dd>
+            <dd>
+              {{
+                detail.activityTypeDisplayName ||
+                activityTypeText(detail.activityTypeCode)
+              }}
+            </dd>
           </div>
           <div>
             <dt>地点</dt>
@@ -763,7 +772,9 @@ onMounted(async () => {
                       审核通过
                     </el-button>
                     <el-button
-                      v-if="regCanReject && row.statusCode === 'pending'"
+                      v-if="
+                        regCanReject && registrationIsRejectable(row.statusCode)
+                      "
                       class="reset-margin"
                       link
                       type="danger"
@@ -776,8 +787,7 @@ onMounted(async () => {
                       v-if="
                         (regCanReopen && row.statusCode === 'reject') ||
                         (regCanCancel &&
-                          (row.statusCode === 'pending' ||
-                            row.statusCode === 'pass'))
+                          registrationIsCancellable(row.statusCode))
                       "
                       trigger="click"
                     >
@@ -793,8 +803,7 @@ onMounted(async () => {
                           <el-dropdown-item
                             v-if="
                               regCanCancel &&
-                              (row.statusCode === 'pending' ||
-                                row.statusCode === 'pass')
+                              registrationIsCancellable(row.statusCode)
                             "
                             @click="regHandleCancel(row)"
                           >
@@ -972,7 +981,7 @@ onMounted(async () => {
                 aria-labelledby="approved-duration-heading"
               >
                 <div class="duration-summary__heading">
-                  <h3 id="approved-duration-heading">已终审考勤时长</h3>
+                  <h3 id="approved-duration-heading">正式服务时长</h3>
                   <span>合计 {{ recSummary.totalServiceHours }} 小时</span>
                   <span>贡献值 {{ recSummary.totalContributionPoints }}</span>
                 </div>
@@ -982,15 +991,13 @@ onMounted(async () => {
                 >
                   <div v-for="bucket in durationBuckets" :key="bucket.label">
                     <dt>{{ bucket.label }}</dt>
-                    <dd>{{ bucket.count }} 条</dd>
+                    <dd>{{ bucket.count }} 人</dd>
                     <div class="duration-summary__track" aria-hidden="true">
                       <span :style="{ width: bucket.share + '%' }" />
                     </div>
                   </div>
                 </dl>
-                <p v-else class="duration-summary__empty">
-                  暂无已终审考勤记录。
-                </p>
+                <p v-else class="duration-summary__empty">暂无已认定时长。</p>
               </section>
               <div v-else-if="!recLoading" class="rec-retry" role="status">
                 <span>暂时读不到参与合计。</span>

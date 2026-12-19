@@ -2,9 +2,10 @@
 import { computed, ref } from "vue";
 import type { FormRules } from "element-plus";
 import { SrvfRemoteSelect } from "@/srvf-kit";
+import { RESOURCE_TYPE_LABEL } from "@/api/srvf-authz";
 import type { RoleOptionItem } from "@/api/srvf-role";
 import type { UserOptionItem } from "@/api/srvf-user";
-import type { MemberOptionItem } from "@/api/srvf-position-assignment";
+import MemberSearchSelect from "@/views/srvf/components/member-search-select.vue";
 import type { OrgOptionItem } from "@/api/srvf-organization";
 import type { ActivityOptionItem } from "@/api/srvf-activity";
 import FormLabelTip from "@/views/srvf/components/form-label-tip.vue";
@@ -29,30 +30,15 @@ export type RoleBindingFormModel = {
   note: string;
 };
 
-/** RESOURCE scope 的资源类型（同 authz explain 的 11 类白名单）。 */
-const RESOURCE_TYPE_OPTIONS = [
-  { value: "activity", label: "活动 activity" },
-  { value: "attendance_sheet", label: "考勤单 attendance_sheet" },
-  { value: "attendance_record", label: "考勤记录 attendance_record" },
-  { value: "activity_registration", label: "报名 activity_registration" },
-  { value: "member", label: "队员 member" },
-  { value: "member_profile", label: "队员档案 member_profile" },
-  { value: "certificate", label: "证书 certificate" },
-  { value: "team_join_application", label: "入队申请 team_join_application" },
-  {
-    value: "recruitment_application",
-    label: "招新申请 recruitment_application"
-  },
-  { value: "notification", label: "通知 notification" },
-  { value: "attachment", label: "附件 attachment" }
-];
+const RESOURCE_TYPE_OPTIONS = Object.entries(RESOURCE_TYPE_LABEL).map(
+  ([value, label]) => ({ value, label: label + " " + value })
+);
 
 const props = withDefaults(
   defineProps<{
     formInline?: RoleBindingFormModel;
     roleOptions?: RoleOptionItem[];
     userOptions?: UserOptionItem[];
-    memberOptions?: MemberOptionItem[];
     positionAssignmentOptions?: Array<{ id: string; label: string }>;
     orgOptions?: OrgOptionItem[];
     activityOptions?: ActivityOptionItem[];
@@ -75,7 +61,6 @@ const props = withDefaults(
     }),
     roleOptions: () => [],
     userOptions: () => [],
-    memberOptions: () => [],
     positionAssignmentOptions: () => [],
     orgOptions: () => [],
     activityOptions: () => [],
@@ -212,20 +197,10 @@ defineExpose({ getRef });
       </el-col>
       <el-col v-if="needsPrincipalId" :span="12">
         <el-form-item label="主体" prop="principalId">
-          <el-select
+          <MemberSearchSelect
             v-if="form.principalType === 'MEMBER'"
             v-model="form.principalId"
-            filterable
-            placeholder="选择队员"
-            class="w-full"
-          >
-            <el-option
-              v-for="opt in props.memberOptions"
-              :key="opt.id"
-              :label="`${opt.label}（${opt.memberNo}）`"
-              :value="opt.id"
-            />
-          </el-select>
+          />
           <el-select
             v-else-if="form.principalType === 'USER'"
             v-model="form.principalId"
@@ -371,7 +346,7 @@ defineExpose({ getRef });
             v-model="form.startedAt"
             type="date"
             value-format="YYYY-MM-DD"
-            placeholder="可空，默认后端当前时间"
+            placeholder="不填则从保存时起生效"
             class="w-full!"
           />
         </el-form-item>

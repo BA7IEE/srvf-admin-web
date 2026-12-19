@@ -1,5 +1,5 @@
 import { bizErrorMessage } from "@/api/srvf-error";
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import {
@@ -8,6 +8,7 @@ import {
   type AnnouncementImportRequest,
   type AnnouncementImportResult
 } from "@/api/srvf-announcement-import";
+import { normalizeAnnouncementImportNames } from "./payload";
 
 export const ANNOUNCEMENT_IMPORT_PLACEHOLDER = `{
   "organizations": [
@@ -16,7 +17,7 @@ export const ANNOUNCEMENT_IMPORT_PLACEHOLDER = `{
   "positions": [
     {
       "memberNo": "T0001",
-      "displayName": "张三",
+      "realName": "张三",
       "orgCode": "org-xx-brigade",
       "positionCode": "captain",
       "startedAt": "2026-01-01T00:00:00.000Z"
@@ -25,7 +26,7 @@ export const ANNOUNCEMENT_IMPORT_PLACEHOLDER = `{
   "supervisions": [
     {
       "supervisorMemberNo": "T0001",
-      "displayName": "张三",
+      "realName": "张三",
       "orgCode": "org-xx-brigade",
       "scopeMode": "TREE",
       "startedAt": "2026-01-01T00:00:00.000Z"
@@ -43,21 +44,39 @@ export function useAnnouncementImport() {
 
   const rawText = ref("");
   const parseError = ref("");
-  const previewedText = ref<string | null>(null);
+  const previewed = ref<{
+    text: string;
+    payload: AnnouncementImportRequest;
+  } | null>(null);
+  let previewRequest = 0;
   const previewing = ref(false);
   const executing = ref(false);
-  const result = ref<AnnouncementImportResult | null>(null);
+  const result = ref<
+    (AnnouncementImportResult & { phase: "preview" | "executed" }) | null
+  >(null);
 
   const readyToExecute = computed(
     () =>
       canExecute &&
-      previewedText.value !== null &&
-      previewedText.value === rawText.value.trim()
+      !previewing.value &&
+      !executing.value &&
+      previewed.value?.text === rawText.value.trim()
   );
 
-  function parsePayload(): AnnouncementImportRequest | null {
+  watch(
+    () => rawText.value.trim(),
+    () => {
+      previewRequest++;
+      previewed.value = null;
+      previewing.value = false;
+      result.value = null;
+      parseError.value = "";
+    },
+    { flush: "sync" }
+  );
+
+  function parsePayload(text: string): AnnouncementImportRequest | null {
     parseError.value = "";
-    const text = rawText.value.trim();
     if (!text) {
       parseError.value =
         "请粘贴结构化 JSON（organizations / positions / supervisions）";
@@ -79,39 +98,56 @@ export function useAnnouncementImport() {
         "JSON 顶层必须是对象（{ organizations, positions, supervisions }）";
       return null;
     }
-    return parsed as AnnouncementImportRequest;
+    try {
+      return normalizeAnnouncementImportNames(
+        parsed as AnnouncementImportRequest
+      );
+    } catch (error: unknown) {
+      parseError.value =
+        error instanceof Error ? error.message : "无法核对姓名字段";
+      return null;
+    }
   }
 
   async function runPreview() {
-    const payload = parsePayload();
+    if (!canPreview || executing.value) return;
+    const request = ++previewRequest;
+    const text = rawText.value.trim();
+    previewed.value = null;
+    result.value = null;
+    const payload = parsePayload(text);
     if (!payload) return;
     previewing.value = true;
     try {
       const { code, data } = await previewAnnouncementImport(payload);
+      if (request !== previewRequest) return;
       if (code === 0) {
-        result.value = data;
-        previewedText.value = rawText.value.trim();
-        message("预览完成，请核对逐行状态后再执行", { type: "success" });
+        result.value = { ...data, phase: "preview" };
+        previewed.value = { text, payload };
       }
     } catch (error: any) {
-      message(bizErrorMessage(error, "预览失败"), { type: "error" });
+      if (request === previewRequest) {
+        message(bizErrorMessage(error, "预览失败"), { type: "error" });
+      }
     } finally {
-      previewing.value = false;
+      if (request === previewRequest) previewing.value = false;
     }
   }
 
   async function runExecute() {
-    if (!readyToExecute.value) return;
-    const payload = parsePayload();
-    if (!payload) return;
+    const confirmed = previewed.value;
+    if (!readyToExecute.value || !confirmed) return;
     executing.value = true;
     try {
-      const { code, data } = await executeAnnouncementImport(payload);
+      const { code, data } = await executeAnnouncementImport(confirmed.payload);
       if (code === 0) {
-        result.value = data;
+        // 编辑后即使又改回原文，也不能把上一次的回执算作当前预览。
+        const samePreview = previewed.value === confirmed;
+        previewed.value = null;
+        if (samePreview) result.value = { ...data, phase: "executed" };
         const { ok, alreadyExists, blocked, needsManual } = data.summary;
         message(
-          `执行完成：成功 ${ok} · 已存在（跳过） ${alreadyExists} · 受阻 ${blocked} · 待人工 ${needsManual}`,
+          `${samePreview ? "执行完成" : "上一份内容已执行"}：成功 ${ok} · 已存在（跳过） ${alreadyExists} · 受阻 ${blocked} · 待人工 ${needsManual}`,
           { type: blocked || needsManual ? "warning" : "success" }
         );
       }

@@ -3,6 +3,7 @@ import type {
   AdminSaveSimpleActivityDto,
   AdminSimpleActivityPlaceDto,
   AdminSimplePlaceCoordinateDto,
+  AdminSimpleDraftPolicyDto,
   AdminSimpleDraftResponseDto
 } from "@/api/srvf-simple-activity";
 
@@ -34,6 +35,27 @@ export const roleLabels: Record<
   parking: "停车地点",
   other: "其他地点"
 };
+
+const policyLayers: Record<AdminSimpleDraftPolicyDto["layerCode"], string> = {
+  template: "模板",
+  activity: "活动",
+  session: "场次",
+  position: "岗位"
+};
+
+export function policyLine(policy: AdminSimpleDraftPolicyDto) {
+  const layer = policyLayers[policy.layerCode];
+  const kind = policy.kind === "time" ? "时长" : "贡献";
+  const label = `${layer}${kind}：`;
+  if (policy.mode === "inherit") {
+    return (
+      label +
+      (policy.layerCode === "activity" ? "沿用模板设置" : "沿用上级设置")
+    );
+  }
+  const version = policy.version === null ? "" : `（第 ${policy.version} 版）`;
+  return label + (policy.name || "未提供政策名称") + version;
+}
 
 export function statusLabel(code: string) {
   const labels: Record<string, string> = {

@@ -27,8 +27,12 @@ import {
   type CreateActivityBody,
   type UpdateActivityBody
 } from "@/api/srvf-activity";
-import { asMarkdownContent, markdownBody } from "../simple/state";
-import { getDictTypes, getDictItems } from "@/api/srvf-dict";
+import {
+  asMarkdownContent,
+  markdownBody,
+  beijingInput,
+  beijingIso
+} from "../simple/state";
 import { getOrganizations } from "@/api/srvf-organization";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 import {
@@ -245,9 +249,8 @@ export function useActivities() {
 
   watch(dataList, rows => {
     const ids = (rows as ActivityItem[]).map(r => r.id).filter(Boolean);
-    if (ids.length) {
-      loadStates(buildStateItems("activity", ids, ACTIVITY_ACTIONS));
-    }
+    // 空列表也要让上一页尚未返回的查询失效。
+    void loadStates(buildStateItems("activity", ids, ACTIVITY_ACTIONS));
   });
 
   const columns: TableColumnList = [
@@ -318,47 +321,11 @@ export function useActivities() {
    * 无对应读权限 / 查不到 type / 后端不可达 → 静默保持空 → 表单退化为文本输入。
    */
   async function ensureFormOptions() {
+    await dict.ensureTypes(["activity_type", "gender_requirement"]);
+    activityTypeOptions.value = dict.options("activity_type");
+    genderRequirementOptions.value = dict.options("gender_requirement");
     if (optionsResolved) return;
     optionsResolved = true;
-    try {
-      const { code, data } = await getDictTypes({
-        status: "ACTIVE",
-        pageSize: 100
-      });
-      if (code === 0) {
-        const typeIdByCode = new Map(data.items.map(t => [t.code, t.id]));
-        const actTypeId = typeIdByCode.get("activity_type");
-        const genderTypeId = typeIdByCode.get("gender_requirement");
-        if (actTypeId) {
-          const r = await getDictItems({
-            typeId: actTypeId,
-            status: "ACTIVE",
-            pageSize: 100
-          });
-          if (r.code === 0) {
-            activityTypeOptions.value = r.data.items.map(i => ({
-              label: i.label,
-              value: i.code
-            }));
-          }
-        }
-        if (genderTypeId) {
-          const r = await getDictItems({
-            typeId: genderTypeId,
-            status: "ACTIVE",
-            pageSize: 100
-          });
-          if (r.code === 0) {
-            genderRequirementOptions.value = r.data.items.map(i => ({
-              label: i.label,
-              value: i.code
-            }));
-          }
-        }
-      }
-    } catch {
-      // 无 dict 读权限 / 后端不可达 → 保持空 → 表单退化为文本输入
-    }
     try {
       const { code, data } = await getOrganizations({
         status: "ACTIVE",
@@ -381,8 +348,8 @@ export function useActivities() {
       activityTypeCode: m.activityTypeCode,
       allocationModeCode: m.allocationModeCode,
       organizationId: m.organizationId,
-      startAt: m.startAt,
-      endAt: m.endAt,
+      startAt: beijingIso(m.startAt),
+      endAt: beijingIso(m.endAt),
       location: m.location.trim(),
       registrationModeCode: m.registrationModeCode,
       visibilityCode: m.visibilityCode,
@@ -405,7 +372,7 @@ export function useActivities() {
         ? { genderRequirementCode: m.genderRequirementCode }
         : {}),
       ...(m.registrationDeadline
-        ? { registrationDeadline: m.registrationDeadline }
+        ? { registrationDeadline: beijingIso(m.registrationDeadline) }
         : {}),
       ...(m.registrationNotes
         ? { registrationNotes: m.registrationNotes }
@@ -429,8 +396,6 @@ export function useActivities() {
       "title",
       "activityTypeCode",
       "organizationId",
-      "startAt",
-      "endAt",
       "location",
       "registrationModeCode",
       "visibilityCode",
@@ -440,13 +405,17 @@ export function useActivities() {
     for (const key of keys) {
       if (m[key] !== original[key]) Object.assign(update, { [key]: m[key] });
     }
+    if (m.startAt !== original.startAt) update.startAt = beijingIso(m.startAt);
+    if (m.endAt !== original.endAt) update.endAt = beijingIso(m.endAt);
     if (m.registrationModeCode !== original.registrationModeCode)
       update.isPublicRegistration = m.registrationModeCode === "open_apply";
     if (m.capacity !== original.capacity) update.capacity = m.capacity ?? null;
     if (m.genderRequirementCode !== original.genderRequirementCode)
       update.genderRequirementCode = m.genderRequirementCode || null;
     if (m.registrationDeadline !== original.registrationDeadline)
-      update.registrationDeadline = m.registrationDeadline || null;
+      update.registrationDeadline = m.registrationDeadline
+        ? beijingIso(m.registrationDeadline)
+        : null;
     if (m.defaultCheckInRadiusMeters !== original.defaultCheckInRadiusMeters)
       update.defaultCheckInRadiusMeters = m.defaultCheckInRadiusMeters ?? null;
     if (m.locationMoved) {
@@ -483,12 +452,8 @@ export function useActivities() {
       activityTypeCode: detail?.activityTypeCode ?? "",
       allocationModeCode: "first_come",
       organizationId: detail?.organizationId ?? "",
-      startAt: detail?.startAt
-        ? dayjs(detail.startAt).format("YYYY-MM-DDTHH:mm:ss")
-        : "",
-      endAt: detail?.endAt
-        ? dayjs(detail.endAt).format("YYYY-MM-DDTHH:mm:ss")
-        : "",
+      startAt: detail?.startAt ? beijingInput(detail.startAt).slice(0, 19) : "",
+      endAt: detail?.endAt ? beijingInput(detail.endAt).slice(0, 19) : "",
       location: detail?.location ?? "",
       locationLongitude:
         detail?.locationLongitude == null
@@ -502,7 +467,7 @@ export function useActivities() {
       capacity: detail?.capacity ?? undefined,
       genderRequirementCode: detail?.genderRequirementCode ?? "",
       registrationDeadline: detail?.registrationDeadline
-        ? dayjs(detail.registrationDeadline).format("YYYY-MM-DDTHH:mm:ss")
+        ? beijingInput(detail.registrationDeadline).slice(0, 19)
         : "",
       registrationNotes: detail?.registrationNotes ?? "",
       registrationModeCode:
@@ -550,8 +515,14 @@ export function useActivities() {
                 row.statusCode === "terminated";
               try {
                 const body = buildUpdate(curData, original);
-                if (Object.keys(body).length)
+                if (Object.keys(body).length) {
+                  if (original.statusCode === "draft") {
+                    if (!detail?.updatedAt)
+                      throw new Error("无法核对草稿版本，请重新打开");
+                    body.expectedUpdatedAt = detail.updatedAt;
+                  }
                   await updateActivity(row.id, body);
+                }
               } catch (err: any) {
                 // 终态被拒时给准确成因,别让人以为是自己填错了哪一项
                 if (isTerminal && Number(err?.response?.data?.code) === 20030) {

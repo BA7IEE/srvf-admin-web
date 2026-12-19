@@ -24,6 +24,8 @@ export type MemberItem = {
   realName?: string | null;
   nickname?: string | null;
   label?: string | null;
+  memberSinceDate?: string;
+  memberOriginCode?: string;
   /** 等级字典 code（隐含 type code = member_grade），可空 */
   gradeCode: string | null;
   /** 在队 / 离队 */
@@ -85,11 +87,12 @@ export type CreateMemberBody = {
 
 /**
  * 更新队员入参（后端 `UpdateMemberDto`）。
- * 后端 PATCH 白名单**仅** `displayName / gradeCode`；
+ * 后端 PATCH 白名单**仅** `realName / nickname / gradeCode`；
  * `memberNo / status` 禁改（memberNo 改不了 → 编辑时置灰；status 走 /status 端点）。
  */
 export type UpdateMemberBody = {
-  displayName?: string;
+  realName?: string;
+  nickname?: string | null;
   gradeCode?: string;
 };
 
@@ -355,17 +358,17 @@ export const offboardMember = (id: string) =>
  * `GET /api/admin/v1/members/{memberId}/participation-summary`
  * （rbac: `attendance.read.sheet`）。
  *
- * 时长与贡献值都是**后端按已终审单据算好的**——前端不得自己把记录裸 SUM 一遍。
+ * 正式时长和已入账贡献分别从参与汇总读取，前端不对原始分录再次求和。
  */
 export type MemberParticipationSummary = {
   memberId: string;
-  /** 已终审单据内的生涯服务时长合计（字符串，前端不做数值运算） */
+  /** 当前正式服务时长，含已生效更正（字符串，前端不做数值运算） */
   totalServiceHours: string;
   /** 覆盖到的不同活动数 */
   activityCount: number;
-  /** 已终审单据内的考勤记录数 */
+  /** 已入账记录数，按认定版本与账本日期去重 */
   recordCount: number;
-  /** 生涯累计贡献值（后端按封顶规则算） */
+  /** 已入账贡献净额 */
   contributionPoints: string;
 };
 

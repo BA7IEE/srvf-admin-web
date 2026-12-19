@@ -18,7 +18,6 @@ import {
   revokePositionAssignment,
   getPositionAssignmentHistory,
   ASSIGNMENT_STATUS_LABEL,
-  ASSIGNMENT_STATUS_TAG,
   type PositionAssignmentItem,
   type PositionAssignmentListQuery
 } from "@/api/srvf-position-assignment";
@@ -42,7 +41,7 @@ export function usePositionAssignmentList() {
   const keyword = ref<string>("");
 
   const statusOptions = [
-    { value: "", label: "全部（含历史）" },
+    { value: "", label: "全部（含未生效和历史）" },
     ...Object.keys(ASSIGNMENT_STATUS_LABEL).map(code => ({
       value: code,
       label: ASSIGNMENT_STATUS_LABEL[code]
@@ -81,7 +80,11 @@ export function usePositionAssignmentList() {
     beforeFetch: ensureFilterOptions,
     buildParams: () => ({
       expand: "member,position,organization",
-      ...(statusFilter.value ? { status: statusFilter.value } : {}),
+      ...(statusFilter.value === "ACTIVE"
+        ? { effectiveOnly: true }
+        : statusFilter.value
+          ? { status: statusFilter.value }
+          : {}),
       ...(positionFilter.value ? { positionId: positionFilter.value } : {}),
       ...(orgFilter.value
         ? {
@@ -137,13 +140,6 @@ export function usePositionAssignmentList() {
     },
     { label: "操作", fixed: "right" as const, width: 200, slot: "operation" }
   ];
-
-  function statusMeta(code: string) {
-    return {
-      text: ASSIGNMENT_STATUS_LABEL[code] ?? code,
-      type: ASSIGNMENT_STATUS_TAG[code] ?? ("info" as const)
-    };
-  }
 
   function rowSubject(row: PositionAssignmentItem) {
     return formatVisibleMember(row.member);
@@ -225,7 +221,6 @@ export function usePositionAssignmentList() {
     columns,
     dataList,
     pagination,
-    statusMeta,
     onSearch,
     onFilterChange,
     handleRevoke,

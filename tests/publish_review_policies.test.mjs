@@ -15,6 +15,57 @@ test('source-shaped V5 non-null policies support approval without catalog permis
   assert.equal(coverage.versions.length,2);
   assert(coverage.versions.every(v=>v.uses.some(s=>s.includes('目标'))&&v.uses.some(s=>s.includes('原基线'))));
 });
+function activityContributionOnly() {
+  const fixture = data();
+  const { review, policies } = fixture;
+  review.snapshot.timePolicySelectionExplicit = false;
+  review.snapshot.contributionPolicySelectionExplicit = true;
+  policies.timePolicies = [];
+  for (const side of [review.snapshot.base, review.snapshot]) {
+    side.timePolicyPointers = null;
+    const policy = side.contributionPolicyPointers;
+    const root = Object.values(policy.selection.items).find(item => item.scope.layerCode === 'activity');
+    root.selection = { mode: 'explicit', pointer: structuredClone(policy.resolved[0].pointer) };
+    for (const row of policy.resolved) row.sourceLayerCode = 'activity';
+  }
+  return fixture;
+}
+test('V9 single-session single-position initial review admits the verified activity-only contribution choice', () => {
+  const { review, policies } = activityContributionOnly();
+  const allowed = ['activity-review.read.request', 'activity.publish.record'];
+  const coverage = binding.bindReferencedPolicies(review, policies);
+  assert.deepEqual(state.projectReview(review, coverage).issues, []);
+  assert(state.canDecide(review, 'reviewer', allowed, 'approve', coverage));
+  assert(!state.canDecide(review, review.submittedByUserId, allowed, 'approve', coverage));
+  assert(!state.canDecide(review, 'reviewer', ['activity-review.read.request'], 'approve', coverage));
+  assert(!state.canDecide(review, 'reviewer', allowed, 'approve'));
+  assert(!state.canDecide(review, 'reviewer', allowed, 'approve', structuredClone(coverage)));
+});
+test('activity-only approval remains bound to the complete initial snapshot and its single activity root', () => {
+  const allowed = ['activity-review.read.request', 'activity.publish.record'];
+  const assertBlocked = change => {
+    const { review, policies } = activityContributionOnly();
+    change(review, policies);
+    let coverage;
+    try {
+      coverage = binding.bindReferencedPolicies(review, policies);
+    } catch (error) {
+      assert(error instanceof Error);
+      return;
+    }
+    assert(!state.canDecide(review, 'reviewer', allowed, 'approve', coverage));
+  };
+  assertBlocked(review => { review.requestType = 'change'; });
+  assertBlocked(review => { review.snapshot.timePolicySelectionExplicit = true; });
+  assertBlocked(review => { review.snapshot.contributionPolicySelectionExplicit = false; });
+  assertBlocked(review => { delete review.snapshot.base.timePolicyPointers; });
+  assertBlocked(review => { review.snapshot.base.contributionPolicyPointers = null; });
+  assertBlocked(review => { review.snapshot.sessions.push(structuredClone(review.snapshot.sessions[0])); });
+  assertBlocked(review => { review.snapshot.sessions[0].positions[0].cancelled = true; });
+  assertBlocked(review => { review.audienceTagCodes = ['restricted']; });
+  assertBlocked(review => { review.snapshot.contributionPolicyPointers.resolved[0].sourceLayerCode = 'position'; });
+  assertBlocked((review, policies) => { policies.contributionPolicies[0].definitionHash = 'e'.repeat(64); });
+});
 test('binding rejects another review/activity/hash/schema and incomplete or unrelated versions',()=>{
   for(const mutate of [p=>p.reviewId='other-review',p=>p.activityId='other-activity',p=>p.snapshotHash='c'.repeat(64),p=>p.snapshotSchemaVersion=8,
     p=>p.timePolicies=[],p=>p.contributionPolicies=[],p=>p.timePolicies.push({...p.timePolicies[0],versionId:'unrelated'}),

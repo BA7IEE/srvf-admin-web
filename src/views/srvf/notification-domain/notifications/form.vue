@@ -4,7 +4,7 @@ import {
   VISIBILITY_OPTIONS,
   CHANNEL_OPTIONS,
   type NotificationVisibility,
-  type WechatTemplate,
+  type WechatTemplateListItem,
   type NotificationChannel
 } from "@/api/srvf-notification";
 
@@ -26,7 +26,7 @@ const props = withDefaults(
     typeOptions?: Option[];
     orgOptions?: Option[];
     typeStatus?: "idle" | "loading" | "ready" | "failed";
-    templates?: WechatTemplate[];
+    templates?: WechatTemplateListItem[];
     wecomStatus?: string;
     smsStatus?: string;
     published?: boolean;

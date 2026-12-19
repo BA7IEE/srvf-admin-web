@@ -110,6 +110,8 @@ export const getActivityOptions = (params?: {
  * 在列表项基础上多出：报名补充说明 + 发布/取消审计字段 + 报名表/相册/正文 Json（本轮头部仅用基础字段）。
  */
 export type ActivityDetail = ActivityItem & {
+  /** 后端活动详情提供的已授权类型名称。 */
+  activityTypeDisplayName?: string | null;
   /** 报名补充说明（可空；≤ 500） */
   registrationNotes: string | null;
   /** 发布人 User.id（发布前为 null） */
@@ -184,7 +186,9 @@ export type CreateActivityBody = {
 };
 
 /** 只提交有变更的活动字段。 */
-export type UpdateActivityBody = Partial<CreateActivityBody>;
+export type UpdateActivityBody = Partial<CreateActivityBody> & {
+  expectedUpdatedAt?: string;
+};
 
 /** 取消活动入参（后端 `CancelActivityDto`；cancelReason 可选 ≤ 500）。 */
 export type CancelActivityBody = {
@@ -246,13 +250,7 @@ export const publishActivity = (id: string) =>
 
 /**
  * 完结活动 `POST /api/admin/v1/activities/{id}/complete`（rbac: `activity.complete.record`）。
- * **无 body**。published → completed，且这是 v0.50 起的**唯一完结通路**——
- * 考勤提交不再推进活动状态，没有这个按钮活动会永远停在「已发布」，
- * 参与核对 / 评价率等一切 completed 依赖功能都够不到。
- * 完结后仍可补录考勤，但不可新报名 / 审批通过。
- *
- * ⚠️ **两个前置条件，缺一个都返 20030**（本地实测 2026-08-01 确认；
- * 状态机注释与 handoff 都只写了第一条，第二条只存在于 service 实现里）：
+ * 无请求体。完结按钮只在以下两项都满足时显示，不替代结算、入账和封场。
  * 1. `statusCode === "published"`；
  * 2. `phase === "ended"`——活动时间必须已经结束。
  * 所以按钮的显示条件必须**两条都满足**，否则就是个点了必报错的死按钮。
@@ -289,10 +287,11 @@ export function activityBizErrorMessage(
     error as { response?: { data?: { code?: unknown; message?: string } } }
   )?.response?.data;
   const code = Number(data?.code);
+  if (code === 20255)
+    return "草稿已被修改，本次没有保存。请复制要保留的内容，关闭后重新打开草稿再修改。";
+  if (code === 20032) return "活动已送审，暂时不能修改。你的输入仍在当前窗口。";
   if (code === 20030)
     return "活动当前状态不允许这个操作（20030）：可能已被他人发布/取消/完结，请刷新后按最新状态重试";
-  if (code === 20122)
-    return "活动已取消（20122）：不能再新增或修改考勤记录；如需清理，请到考勤面处理既有单据";
   if (code === 20124)
     return "活动已取消、已完结或已结束（20124）：不能再通过报名；仍可驳回或取消残留的待审报名";
   if (code === 20126) return "活动还是草稿（20126）：先发布活动，才能审批报名";

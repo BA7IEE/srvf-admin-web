@@ -1,16 +1,18 @@
 # srvf-admin-web
 
+> [首发版本和验收范围](https://github.com/BA7IEE/srvf-nest-api/blob/fix/team198-review-and-feedback/docs/stage1/PROGRESS.md)记录本轮联测程序与 B198 原始提交。后台与同版 API 配套使用，原手测只作对照。
+
 > 接入活动考勤、权限或企微时见[当前接入说明](docs/srvf-integration.md)。
 
 > 深圳公益救援队(SRVF)业务后台前端——派生自私有 `u-admin-web-starter`(Pure Admin Max-Ts 底座),已全面接入真实 `srvf-nest-api` 后端(3-call 登录 · 30+ 业务页真接 · srvf-kit 原语层)。
 
 ## 规则入口
 
-[AGENTS.md](AGENTS.md) 是恒读规则入口。Claude Code 另读 [CLAUDE.md](CLAUDE.md)。专题按改动查阅，历史决策和计划见 [docs/archive/](docs/archive/)。
+协作规则见 [AGENTS.md](AGENTS.md)，Claude Code 入口见 [CLAUDE.md](CLAUDE.md)。专题按改动查阅，历史决策和计划见 [docs/archive/](docs/archive/)。
 
 ## 权威源(冲突时从高到低)
 
-1. 后端 live `/api/docs-json`(dev 代理 `/api → :3000`)——字段 / 枚举 / RBAC 码唯一真相
+1. 同版后端契约、生成客户端和服务端实际逻辑。开发代理使用的接口文档须与候选版本一致。
 2. 后端 handoff `../srvf-nest-api/docs/handoff/admin-web.md`——任务→端点图 / 轴模型 / gap-ledger
 3. `AGENTS.md` > 专题文档 > 蓝图;`docs/archive/**` 仅历史
 

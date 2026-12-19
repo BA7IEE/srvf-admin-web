@@ -1,12 +1,18 @@
 import { defineStore } from "pinia";
 import { store } from "../utils";
 import { getDictTypes, getDictItems } from "@/api/srvf-dict";
+import { getMyGlobalPermissions } from "@/api/srvf-authz";
+import {
+  hasPerms,
+  isCurrentSessionEpoch,
+  recentSessionEpoch
+} from "@/utils/auth";
+import { fetchAllPages } from "@/srvf-kit/composables/fetchAllPages";
 
 /**
  * SRVF 字典标签解析器（共享、load-once 缓存）。
  *
- * 列表列里的字典 code（如 member_grade_x / activity_type / pending）一律经此翻成
- * 后端字典里的中文 `label`：按 typeCode 找 typeId → 拉 ACTIVE 条目 → 建 code→label 映射。
+ * 字典条目停用后，既有记录仍需显示名称。下拉仅提供启用条目。
  * 标签文案**只**来自后端字典本身（红线 1~4，不前端臆造）；标签颜色是纯前端展示选择，
  * 由各页自行按 code 给小映射，不进本 store。
  *
@@ -15,42 +21,79 @@ import { getDictTypes, getDictItems } from "@/api/srvf-dict";
  * 加载中 / 查不到 / 无 dict 读权限 / 后端不可达 → 静默退化为原 code（不报错）。
  */
 
-/**
- * typeCode → typeId 索引（仅取一次；模块级缓存做请求去重，无需响应式）。
- * 加载失败时置回 null，允许下次重试。
- */
-let typeIndexPromise: Promise<Map<string, string>> | null = null;
-/** 每个 typeCode 的条目加载 promise（并发去重，避免重复拉取） */
+const hasDictPermissions = () =>
+  hasPerms("dict.read.type") && hasPerms("dict.read.item");
+const canUseSession = (epoch: number) =>
+  isCurrentSessionEpoch(epoch) && hasDictPermissions();
+
+// 登录返回的权限还包含组织及任职授权，字典接口只接受全局权限。
+let indexRequest: Promise<Map<string, string> | null> | null = null;
 const itemsPromise = new Map<string, Promise<void>>();
 
-function loadTypeIndex(): Promise<Map<string, string>> {
-  if (!typeIndexPromise) {
-    typeIndexPromise = getDictTypes({ status: "ACTIVE", pageSize: 100 })
-      .then(({ code, data }) =>
-        code === 0
-          ? new Map(data.items.map(t => [t.code, t.id] as const))
-          : new Map<string, string>()
-      )
-      .catch(() => {
-        // 无 dict.read.type / 后端不可达 → 允许下次重试
-        typeIndexPromise = null;
-        return new Map<string, string>();
-      });
+let globalRead: {
+  epoch: number;
+  request: ReturnType<typeof getMyGlobalPermissions>;
+} | null = null;
+
+/** 首页只查类型数量，表单下拉还需要条目权限。网络失败交给原页面的重试逻辑。 */
+export async function canReadDictionary(scope: "type" | "options") {
+  const epoch = recentSessionEpoch.value;
+  const effective = () =>
+    scope === "type" ? hasPerms("dict.read.type") : hasDictPermissions();
+  if (!effective() || !isCurrentSessionEpoch(epoch)) return false;
+  if (globalRead?.epoch !== epoch)
+    globalRead = { epoch, request: getMyGlobalPermissions() };
+  const active = globalRead;
+  try {
+    const { code, data } = await active.request;
+    if (code !== 0 || !Array.isArray(data?.permissions))
+      throw new Error("暂时无法核对字典权限");
+    return (
+      isCurrentSessionEpoch(epoch) &&
+      effective() &&
+      data.permissions.includes("dict.read.type") &&
+      (scope === "type" || data.permissions.includes("dict.read.item"))
+    );
+  } finally {
+    if (globalRead === active) globalRead = null;
   }
-  return typeIndexPromise;
 }
 
+async function readTypeIndex(epoch: number) {
+  if (!(await canReadDictionary("options")) || !canUseSession(epoch))
+    return null;
+  const { code, data } = await getDictTypes({
+    status: "ACTIVE",
+    pageSize: 100
+  });
+  if (code !== 0 || !canUseSession(epoch)) return null;
+  return new Map(data.items.map(t => [t.code, t.id] as const));
+}
+
+function loadTypeIndex(epoch: number) {
+  if (!indexRequest) {
+    const request = readTypeIndex(epoch).catch(() => null);
+    indexRequest = request;
+    void request.then(index => {
+      if (!index && indexRequest === request) indexRequest = null;
+    });
+  }
+  return indexRequest;
+}
+
+type DictOption = { label: string; value: string };
+
 type SrvfDictState = {
-  /**
-   * typeCode → (item code → 中文 label)。
-   * 存在该键即视为「已尝试加载」，不再重复请求；空对象 = 加载失败 / 无该类型 → 退化为原 code。
-   */
+  epoch: number;
   byType: Record<string, Record<string, string>>;
+  activeOptionsByType: Record<string, DictOption[]>;
 };
 
 export const useSrvfDictStore = defineStore("srvf-dict", {
   state: (): SrvfDictState => ({
-    byType: {}
+    epoch: -1,
+    byType: {},
+    activeOptionsByType: {}
   }),
   getters: {
     /**
@@ -60,6 +103,7 @@ export const useSrvfDictStore = defineStore("srvf-dict", {
     label(state): (typeCode: string, code?: string | null) => string {
       return (typeCode, code) => {
         if (code === undefined || code === null || code === "") return "—";
+        if (!canUseSession(state.epoch)) return code;
         return state.byType[typeCode]?.[code] ?? code;
       };
     },
@@ -68,47 +112,60 @@ export const useSrvfDictStore = defineStore("srvf-dict", {
      * （value=后端 item code，label=中文）；顺序沿用后端返回顺序（sortOrder）。
      * 未加载 / 查不到该类型 → 返回空数组（调用页据此把下拉退化为文本输入，不臆造 code）。
      */
-    options(
-      state
-    ): (typeCode: string) => Array<{ label: string; value: string }> {
+    options(state): (typeCode: string) => DictOption[] {
       return typeCode =>
-        Object.entries(state.byType[typeCode] ?? {}).map(([code, label]) => ({
-          label,
-          value: code
-        }));
+        canUseSession(state.epoch)
+          ? (state.activeOptionsByType[typeCode] ?? [])
+          : [];
     }
   },
   actions: {
     /**
-     * 懒加载某字典类型的全部 ACTIVE 条目（load-once + 请求去重）。
-     * 无读权限 / 查不到 type / 后端不可达 → 静默记空，formatter 退化为原 code。
+     * 懒加载某字典类型的启用与停用条目（load-once + 请求去重）。
+     * 读取标签需要类型和条目两项权限。缺权限时不请求、不缓存空结果。
+     * 查不到 type 或后端不可达时，formatter 退化为原 code。
      */
     ensureType(typeCode: string): Promise<void> {
+      const epoch = recentSessionEpoch.value;
+      if (this.epoch !== epoch) {
+        this.epoch = epoch;
+        this.byType = {};
+        this.activeOptionsByType = {};
+        indexRequest = null;
+        itemsPromise.clear();
+      }
+      if (!canUseSession(epoch)) return Promise.resolve();
       if (this.byType[typeCode]) return Promise.resolve();
       const pending = itemsPromise.get(typeCode);
       if (pending) return pending;
-      const task = loadTypeIndex()
+      const task = loadTypeIndex(epoch)
         .then(async index => {
+          if (!index || !canUseSession(epoch)) return;
           const typeId = index.get(typeCode);
           if (!typeId) {
             this.byType[typeCode] = {};
             return;
           }
-          const { code, data } = await getDictItems({
-            typeId,
-            status: "ACTIVE",
-            pageSize: 100
+          const { items } = await fetchAllPages(async (page, pageSize) => {
+            if (!canUseSession(epoch)) throw new Error("登录状态已改变");
+            const response = await getDictItems({ typeId, page, pageSize });
+            if (response.code !== 0) throw new Error("字典条目读取失败");
+            return response;
           });
-          this.byType[typeCode] =
-            code === 0
-              ? Object.fromEntries(data.items.map(i => [i.code, i.label]))
-              : {};
+          if (!canUseSession(epoch)) return;
+          this.byType[typeCode] = Object.fromEntries(
+            items.map(({ code, label }) => [code, label])
+          );
+          this.activeOptionsByType[typeCode] = items
+            .filter(({ status }) => status === "ACTIVE")
+            .map(({ code, label }) => ({ label, value: code }));
         })
         .catch(() => {
-          this.byType[typeCode] = {};
+          // 读取失败时保留原值，允许下次打开页面重试。
         })
         .finally(() => {
-          itemsPromise.delete(typeCode);
+          if (itemsPromise.get(typeCode) === task)
+            itemsPromise.delete(typeCode);
         });
       itemsPromise.set(typeCode, task);
       return task;

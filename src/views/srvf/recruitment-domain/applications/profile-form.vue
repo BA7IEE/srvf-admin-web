@@ -73,6 +73,10 @@ defineExpose({ getRef });
       description="姓名、证件号、出生日期、性别只能在人工复核态或非大陆证件记录上修改。下面的住址等信息不受限制，随时可改。"
     />
 
+    <p class="form-hint">
+      本页不显示原出生日期、详细住址和来源渠道。这三项留空会保留原值。
+    </p>
+
     <el-divider content-position="left">身份信息</el-divider>
 
     <el-form-item label="真实姓名">

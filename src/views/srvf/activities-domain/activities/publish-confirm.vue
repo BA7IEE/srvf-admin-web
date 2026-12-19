@@ -26,8 +26,8 @@ const newFormInline = ref(props.formInline);
 <template>
   <div class="flex flex-col gap-4">
     <p class="text-sm/6">
-      确定要发布活动「<span class="font-medium">{{ newFormInline.title }}</span
-      >」吗？发布后将按活动设置显示和接受报名。
+      确定要提交活动「<span class="font-medium">{{ newFormInline.title }}</span
+      >」的发布操作吗？如需审核，审核通过后才会按活动设置显示和接受报名。
     </p>
 
     <el-alert

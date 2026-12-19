@@ -1,7 +1,14 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import {
+  computed,
+  onMounted,
+  onActivated,
+  onDeactivated,
+  onBeforeUnmount
+} from "vue";
 import { ElCollapse, ElCollapseItem } from "element-plus";
 import ArrowRight from "~icons/ep/arrow-right";
+import { useLibraryAccess } from "../content-domain/attachments/utils/access";
 import { hasPerms } from "@/utils/auth";
 import { useUserStoreHook } from "@/store/modules/user";
 
@@ -11,7 +18,24 @@ defineOptions({
 
 const user = useUserStoreHook();
 
+const library = useLibraryAccess();
+let active = false;
+function enter() {
+  if (active) return;
+  active = true;
+  library.refresh();
+}
+function leave() {
+  active = false;
+  library.clear();
+}
+onMounted(enter);
+onActivated(enter);
+onDeactivated(leave);
+onBeforeUnmount(leave);
+
 type SettingEntry = {
+  visible?: () => boolean;
   title: string;
   desc: string;
   path: string;
@@ -39,7 +63,7 @@ const SECTIONS: SettingSection[] = [
         title: "角色权限",
         desc: "设置一个角色可以办理哪些事项",
         path: "/srvf/system/rbac",
-        roles: ["SUPER_ADMIN"]
+        auths: ["rbac.role.read"]
       },
       {
         title: "角色绑定",
@@ -90,7 +114,7 @@ const SECTIONS: SettingSection[] = [
         title: "权限点管理",
         desc: "查阅和维护系统权限目录",
         path: "/srvf/system/permissions",
-        roles: ["SUPER_ADMIN"]
+        auths: ["rbac.permission.read"]
       }
     ]
   },
@@ -105,11 +129,18 @@ const SECTIONS: SettingSection[] = [
       },
       {
         title: "附件配置",
+        visible: () =>
+          [
+            "attachment-config.read.type",
+            "attachment-config.read.mime",
+            "attachment-config.read.size-limit"
+          ].some(library.has),
         desc: "上传文件的类型、格式与大小限制",
         path: "/srvf/system/attachment-config"
       },
       {
         title: "附件库",
+        visible: () => library.allowed.value,
         desc: "按业务归属查找已上传文件",
         path: "/srvf/content-domain/attachments"
       }
@@ -128,8 +159,7 @@ const SECTIONS: SettingSection[] = [
         title: "审计日志",
         desc: "按时间、事件或资源查找操作记录",
         path: "/srvf/system/audit-logs",
-        auths: ["audit-log.read.entry"],
-        roles: ["SUPER_ADMIN"]
+        auths: ["audit-log.read.entry"]
       },
       {
         title: "短信日志",
@@ -141,6 +171,7 @@ const SECTIONS: SettingSection[] = [
 ];
 
 function entryVisible(entry: SettingEntry): boolean {
+  if (entry.visible && !entry.visible()) return false;
   if (entry.auths && !hasPerms(entry.auths)) return false;
   if (entry.roles && !entry.roles.some(role => user.roles?.includes(role)))
     return false;

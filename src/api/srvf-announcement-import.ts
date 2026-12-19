@@ -20,7 +20,7 @@ export type ImportOrganizationRow = {
 
 export type ImportPositionRow = {
   memberNo?: string;
-  displayName?: string;
+  realName?: string;
   orgCode?: string;
   positionCode?: string;
   startedAt?: string;
@@ -32,7 +32,7 @@ export type ImportPositionRow = {
 
 export type ImportSupervisionRow = {
   supervisorMemberNo?: string;
-  displayName?: string;
+  realName?: string;
   orgCode?: string;
   scopeMode?: "EXACT" | "TREE";
   startedAt?: string;

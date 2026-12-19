@@ -20,10 +20,10 @@ const builtInPurpose = new Map([
   ["group-manager", "管理本组资料，并查看本组报名和考勤。"],
   ["group-readonly", "查看本组可见的队务资料。"],
   ["org-supervisor", "查看分管范围内的队员、证书、报名和考勤。"],
-  ["attendance-final-reviewer", "历史考勤角色；现有权限以权限清单为准。"],
+  ["attendance-final-reviewer", "查看授权范围内的考勤，办理结算终审。"],
   ["activity-publish-reviewer", "审核授权范围内的活动发布申请。"],
   ["activity-cross-org-initiator", "发起授权范围内的跨组织活动。"],
-  ["attendance-first-reviewer", "历史考勤角色；现有权限以权限清单为准。"],
+  ["attendance-first-reviewer", "查看授权范围内的考勤，办理结算一审。"],
   ["activity-owner", "按活动分工处理筹备、报名、考勤和结算。"],
   ["activity-registration-collaborator", "按活动分工协助处理报名。"],
   ["activity-attendance-collaborator", "按活动分工协助处理考勤和结算。"]

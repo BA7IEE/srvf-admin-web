@@ -1,4 +1,5 @@
 import { hasPerms } from "@/utils/auth";
+import { settlementReadPermission } from "../settlement-review/state";
 
 export const APPROVALS_PATH = "/srvf/workbench/approvals";
 
@@ -16,6 +17,12 @@ const approvalQueues = [
     permission: "activity-review.read.request",
     kind: "publish",
     status: "pending"
+  },
+  {
+    task: "settlements",
+    label: "结算审核",
+    permission: settlementReadPermission,
+    kind: "settlements"
   }
 ] as const;
 

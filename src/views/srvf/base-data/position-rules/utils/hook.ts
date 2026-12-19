@@ -6,7 +6,6 @@ import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
 import { useSrvfList } from "@/srvf-kit";
-import { getDictTypes, getDictItems } from "@/api/srvf-dict";
 import PositionRuleForm, { type PositionRuleFormModel } from "../form.vue";
 import {
   getPositionRules,
@@ -49,37 +48,16 @@ export function usePositionRules() {
 
   /** node_type 字典项（过滤 + 表单;拉不到 → 表单退化 allow-create 手填 code） */
   const nodeTypeOptions = ref<Option[]>([]);
-  let nodeTypeResolved = false;
   /** 职务下拉（options 端点;不限 status,便于历史规则里停用职务也可读名） */
   const positionOptions = ref<PositionOptionItem[]>([]);
   let positionsResolved = false;
   const positionNameById = ref<Record<string, string>>({});
 
   async function ensureNodeTypeOptions() {
-    if (nodeTypeResolved) return;
-    nodeTypeResolved = true;
-    try {
-      const { code, data } = await getDictTypes({
-        status: "ACTIVE",
-        pageSize: 100
-      });
-      if (code !== 0) return;
-      const t = data.items.find(x => x.code === "node_type");
-      if (!t) return;
-      const res = await getDictItems({
-        typeId: t.id,
-        status: "ACTIVE",
-        pageSize: 100
-      });
-      if (res.code === 0) {
-        nodeTypeOptions.value = res.data.items.map(i => ({
-          label: `${i.label}（${i.code}）`,
-          value: i.code
-        }));
-      }
-    } catch {
-      // 无 dict 读权限 / 不可达 → 保持空 → 表单退化手填
-    }
+    await dict.ensureType("node_type");
+    nodeTypeOptions.value = dict
+      .options("node_type")
+      .map(({ label, value }) => ({ label: `${label}（${value}）`, value }));
   }
 
   async function ensurePositionOptions() {

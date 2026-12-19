@@ -20,6 +20,8 @@ import {
   getQualificationFlag,
   getCertificateStandardOptions,
   CERT_STATUS_TAG,
+  CERT_STATUS_FALLBACK,
+  certificateCategoryLabel,
   type CertificateItem,
   type CreateCertificateBody,
   type UpdateCertificateBody,
@@ -81,15 +83,8 @@ export function useCertificates(externalMemberId: string) {
   const dict = useSrvfDictStoreHook();
   dict.ensureTypes(["cert_type", "cert_status"]);
 
-  /**
-   * 证书标准 id → 标准。证书行上**不再有类别 / 等级**，分类展示一律经标准换算，
-   * 故列表渲染前先把标准表拉齐（一次拉全，后端 limit 上限 200）。
-   * 这里不传 `recognizedOnly`：列表要显示的是历史证书引用的标准，
-   * 其中可能有已停用 / 已失去生效规则的，只用于**显示名称**，不影响能不能建证。
-   */
+  /** 可用标准及认定规则。已有证书的展示优先取证书列表返回的标准信息。 */
   const standardMap = ref<Map<string, CertificateStandardOption>>(new Map());
-  /** 建证 / 编辑下拉专用：只要「有生效认定规则」的标准,否则建了必被拒 */
-  const standardOptions = ref<CertificateStandardOption[]>([]);
   const dataList = ref<CertificateItem[]>([]);
   const loading = ref(false);
   /** 证书隶属队员 id：由作战室经路由参数注入并固定。保留 ref 形态，CRUD/核验 handler 仍走 memberId.value 不改。 */
@@ -102,6 +97,13 @@ export function useCertificates(externalMemberId: string) {
    */
   const qualCheckType = ref<CertificateCriterionType>("category");
   const qualCheckCode = ref("");
+  const selectedStandardCode = ref("");
+
+  function selectCriterion(code: string, choice?: CertificateStandardOption) {
+    if (qualCheckType.value !== "standard") return;
+    selectedStandardCode.value = choice?.code === code ? code : "";
+    qualCheckCode.value = selectedStandardCode.value;
+  }
   const qualCheckLoading = ref(false);
   const qualCheckFailed = ref(false);
   const qualCheckResult = ref<{
@@ -111,22 +113,39 @@ export function useCertificates(externalMemberId: string) {
     expiredAt: string | null;
   } | null>(null);
   watch(qualCheckType, () => {
+    selectedStandardCode.value = "";
     qualCheckCode.value = "";
   });
-  watch([qualCheckType, qualCheckCode], () => {
+  let qualificationRequest = 0;
+  function clearQualification() {
+    qualificationRequest++;
     qualCheckResult.value = null;
     qualCheckFailed.value = false;
-  });
-
-  /** 标准 id → 名称（标准表没拉到或该标准已被删时退化显示占位，不显示裸 id） */
-  function standardName(standardId: string | null) {
-    if (!standardId) return "—";
-    return standardMap.value.get(standardId)?.name ?? "（标准已失效）";
+    qualCheckLoading.value = false;
   }
-  /** 标准 id → 类别中文（类别只存在于标准上，证书行上已无 certTypeCode） */
-  function standardCategory(standardId: string | null) {
-    const s = standardId ? standardMap.value.get(standardId) : undefined;
-    return s ? dict.label("cert_type", s.categoryCode) : "—";
+  watch([memberId, qualCheckType, qualCheckCode], clearQualification);
+
+  function displayStandard(row: CertificateItem) {
+    if (row.standardDisplay !== undefined) return row.standardDisplay;
+    return row.standardId ? standardMap.value.get(row.standardId) : undefined;
+  }
+
+  function standardName(row: CertificateItem) {
+    if (!row.standardId) return "—";
+    return displayStandard(row)?.name ?? "标准名称暂不可用";
+  }
+
+  function standardCategory(row: CertificateItem) {
+    return certificateCategoryLabel(
+      displayStandard(row)?.categoryCode,
+      dict.byType.cert_type
+    );
+  }
+
+  function certStatusLabel(code: string) {
+    return (
+      dict.byType.cert_status?.[code] ?? CERT_STATUS_FALLBACK[code] ?? code
+    );
   }
 
   const columns: TableColumnList = [
@@ -134,13 +153,13 @@ export function useCertificates(externalMemberId: string) {
       label: "证书标准",
       prop: "standardId",
       minWidth: 180,
-      formatter: ({ standardId }) => standardName(standardId)
+      formatter: standardName
     },
     {
       label: "类别",
       prop: "categoryCode",
       minWidth: 120,
-      formatter: ({ standardId }) => standardCategory(standardId)
+      formatter: standardCategory
     },
     { label: "发证机构", prop: "issuingOrg", minWidth: 160 },
     {
@@ -253,25 +272,33 @@ export function useCertificates(externalMemberId: string) {
   }
 
   /**
-   * 拉证书标准表。列表要靠它把 `standardId` 换成名称与类别，
-   * 所以它失败时列表仍渲染（标准列退化为占位），不阻塞证书本体。
+   * 拉用于录入和资质查询的标准；失败时仍可显示证书列表。
    */
-  async function loadStandards() {
+  const canLoadStandards =
+    canCreate ||
+    canVerify ||
+    hasPerms("certificate-standard.read.record") ||
+    hasPerms("recruitment-application.review.certificate");
+
+  async function loadStandards(): Promise<boolean> {
+    if (!canLoadStandards) return false;
     try {
       const { code, data } = await getCertificateStandardOptions({
         limit: 200
       });
       if (code === 0) {
         standardMap.value = new Map(data.items.map(s => [s.id, s]));
-        standardOptions.value = data.items.filter(s => s.currentlyRecognized);
+        return true;
       }
     } catch {
-      // 标准表拉不到不影响看证书本体：名称退化为占位，建证下拉为空时表单会拦住
+      // 列表自带标准名称。表单重读失败时不得继续使用上次的认定规则。
     }
+    standardMap.value = new Map();
+    return false;
   }
 
   /**
-   * 列表端点是**精简字段**（后端 summary 原话）：只返 10 个字段，
+   * 列表端点只返回**精简字段**。
    * `certNumberMasked` / `certNumberFull` / `verifiedBy` / `verifiedAt` / `verifyNote` /
    * `evidenceAvailable` **一个都没有**（2026-08-02 对 live 实测确认）。
    * 详情端点才「含敏感字段」，且与列表同码 `certificate.read.record`。
@@ -302,6 +329,11 @@ export function useCertificates(externalMemberId: string) {
   }
 
   async function onSearch() {
+    // 主动查过资格才跟随证书列表刷新。写入前发出的查询不得覆盖新结果。
+    const checked =
+      qualCheckResult.value || qualCheckFailed.value || qualCheckLoading.value;
+    clearQualification();
+    if (checked) void checkQualification();
     if (!canRead || !memberId.value) {
       dataList.value = [];
       return;
@@ -323,8 +355,11 @@ export function useCertificates(externalMemberId: string) {
   }
 
   /** 新建提交体：机构三选一按认定规则只发该发的那一个，多发后端直接拒。 */
-  function buildCreateBody(m: CertificateFormModel): CreateCertificateBody {
-    const policy = standardMap.value.get(m.standardId)?.currentPolicy ?? null;
+  function buildCreateBody(
+    m: CertificateFormModel,
+    standard: CertificateStandardOption
+  ): CreateCertificateBody {
+    const policy = standard.currentPolicy;
     const body: CreateCertificateBody = {
       standardId: m.standardId,
       issuedAt: m.issuedAt
@@ -356,9 +391,10 @@ export function useCertificates(externalMemberId: string) {
    */
   function buildUpdateBody(
     m: CertificateFormModel,
-    row: CertificateItem
+    row: CertificateItem,
+    standard?: CertificateStandardOption
   ): UpdateCertificateBody {
-    const policy = standardMap.value.get(m.standardId)?.currentPolicy ?? null;
+    const policy = standard?.currentPolicy;
     const body: UpdateCertificateBody = {};
 
     if (m.standardId !== row.standardId) body.standardId = m.standardId;
@@ -376,7 +412,11 @@ export function useCertificates(externalMemberId: string) {
       if (next !== row.issuingOrg) body.issuingOrg = next;
     }
 
-    if (policy?.certNumberMode !== "NONE" && canReadSensitive) {
+    if (
+      policy?.certNumberMode !== "NONE" &&
+      canReadSensitive &&
+      row.certNumberFull !== undefined
+    ) {
       const next = m.certNumber || null;
       // 原值取明文（无敏感码时为 null，但此分支已被 canReadSensitive 挡掉）
       if (next !== row.certNumberFull) body.certNumber = next;
@@ -406,9 +446,63 @@ export function useCertificates(externalMemberId: string) {
       message("请先选择一名队员", { type: "warning" });
       return;
     }
-    await Promise.all([dict.ensureTypes(["cert_type"]), loadStandards()]);
+    const openedFor = memberId.value;
+    let standardOptions: CertificateStandardOption[];
+    try {
+      if (!canLoadStandards) throw new Error("未获授权");
+      const [, { code, data }] = await Promise.all([
+        dict.ensureTypes(["cert_type"]),
+        getCertificateStandardOptions({ limit: 200, recognizedOnly: true })
+      ]);
+      if (code !== 0) throw new Error("读取失败");
+      standardOptions = [...data.items];
+      // 现有证书可能落在第一页之外。只接受同一个 id，绝不按名称代换。
+      if (
+        row?.standardId &&
+        !standardOptions.some(s => s.id === row?.standardId)
+      ) {
+        const name = displayStandard(row)?.name;
+        if (name) {
+          const result = await getCertificateStandardOptions({
+            limit: 200,
+            q: [...name].slice(0, 64).join("")
+          });
+          if (result.code !== 0) throw new Error("读取失败");
+          const original = result.data.items.find(
+            s => s.id === row?.standardId
+          );
+          if (original) standardOptions.unshift(original);
+        }
+      }
+    } catch {
+      message("未能读取证书标准，请重试。若仍失败，请联系管理员核对权限。", {
+        type: "error"
+      });
+      return;
+    }
+    if (openedFor !== memberId.value) return;
     const isEdit = title === "编辑";
-    if (!isEdit && standardOptions.value.length === 0) {
+    const original = row;
+    if (isEdit) {
+      if (!original) return;
+      const certificateMemberId = memberId.value;
+      try {
+        const { code, data } = await getMemberCertificate(
+          certificateMemberId,
+          original.id
+        );
+        if (certificateMemberId !== memberId.value) return;
+        if (code !== 0 || data.id !== original.id)
+          throw new Error("无法读取证书详情");
+        row = data;
+      } catch (error) {
+        message(bizErrorMessage(error, "无法读取证书详情，请重试"), {
+          type: "error"
+        });
+        return;
+      }
+    }
+    if (!isEdit && standardOptions.length === 0) {
       message(
         "还没有可用于建证的证书标准：标准需先配好生效的认定规则才能建证书，请先到证书标准库配置",
         { type: "warning", duration: 6000 }
@@ -440,14 +534,7 @@ export function useCertificates(externalMemberId: string) {
             : ""
         } as CertificateFormModel,
         // 编辑时也把当前证书引用的标准并进选项,否则该标准若已不可认定,下拉里选不中自己
-        standardOptions: (() => {
-          const opts = [...standardOptions.value];
-          const cur = row?.standardId
-            ? standardMap.value.get(row.standardId)
-            : undefined;
-          if (cur && !opts.some(o => o.id === cur.id)) opts.unshift(cur);
-          return opts;
-        })(),
+        standardOptions,
         canReadSensitive
       },
       contentRenderer: () => h(CertificateForm, { ref: formRef }),
@@ -459,9 +546,21 @@ export function useCertificates(externalMemberId: string) {
             closeLoading();
             return;
           }
+          const choice: CertificateStandardOption | undefined =
+            formComp.getStandard();
+          if (
+            openedFor !== memberId.value ||
+            (choice && choice.id !== curData.standardId) ||
+            (curData.standardId !== row?.standardId &&
+              (!choice?.currentlyRecognized || !choice.currentPolicy))
+          ) {
+            message("证书标准或队员已变化，请重新选择", { type: "warning" });
+            closeLoading();
+            return;
+          }
           try {
             if (isEdit && row) {
-              const patch = buildUpdateBody(curData, row);
+              const patch = buildUpdateBody(curData, row, choice);
               if (Object.keys(patch).length === 0) {
                 message("没有任何改动", { type: "info" });
                 closeLoading();
@@ -470,9 +569,10 @@ export function useCertificates(externalMemberId: string) {
               await updateMemberCertificate(memberId.value, row.id, patch);
               message("修改成功", { type: "success" });
             } else {
+              if (!choice) throw new Error("请重新选择证书标准");
               await createMemberCertificate(
                 memberId.value,
-                buildCreateBody(curData)
+                buildCreateBody(curData, choice)
               );
               message("新建成功", { type: "success" });
             }
@@ -491,7 +591,7 @@ export function useCertificates(externalMemberId: string) {
 
   /** 行主语：证书标准名 · 颁发机构（用于确认 / 核验弹窗文案） */
   function certSubject(row: CertificateItem) {
-    return `${standardName(row.standardId)} · ${row.issuingOrg}`;
+    return `${standardName(row)} · ${row.issuingOrg}`;
   }
 
   /** 删除（删前 confirm；后端软删，写 deletedAt 不物理删除） */
@@ -657,12 +757,17 @@ export function useCertificates(externalMemberId: string) {
       !canRead ||
       !memberId.value ||
       qualCheckLoading.value ||
-      !qualCriterionOptions.value.some(
-        option => option.value === qualCheckCode.value
-      )
+      !qualCheckCode.value ||
+      (qualCheckType.value === "standard"
+        ? !canLoadStandards ||
+          selectedStandardCode.value !== qualCheckCode.value
+        : !qualCriterionOptions.value.some(
+            option => option.value === qualCheckCode.value
+          ))
     )
       return;
 
+    const request = ++qualificationRequest;
     qualCheckLoading.value = true;
     qualCheckFailed.value = false;
     qualCheckResult.value = null;
@@ -672,27 +777,27 @@ export function useCertificates(externalMemberId: string) {
         qualCheckType.value,
         qualCheckCode.value
       );
-      if (code !== 0 || !data) {
+      if (request !== qualificationRequest) return;
+      if (
+        code !== 0 ||
+        !data ||
+        data.memberId !== memberId.value ||
+        data.criterionType !== qualCheckType.value ||
+        data.criterionCode !== qualCheckCode.value
+      ) {
         qualCheckFailed.value = true;
         return;
       }
       qualCheckResult.value = data;
     } catch {
-      qualCheckFailed.value = true;
+      if (request === qualificationRequest) qualCheckFailed.value = true;
     } finally {
-      qualCheckLoading.value = false;
+      if (request === qualificationRequest) qualCheckLoading.value = false;
     }
   }
 
-  /** 判据下拉:大类取 cert_type 字典;标准取标准表的稳定 code(不是 cuid) */
-  const qualCriterionOptions = computed(() =>
-    qualCheckType.value === "category"
-      ? dict.options("cert_type")
-      : [...standardMap.value.values()].map(s => ({
-          label: s.name,
-          value: s.code
-        }))
-  );
+  const qualCriterionOptions = computed(() => dict.options("cert_type"));
+  const qualStandards = computed(() => [...standardMap.value.values()]);
 
   return {
     canRead,
@@ -705,6 +810,7 @@ export function useCertificates(externalMemberId: string) {
     columns,
     dataList,
     certStatusTagType,
+    certStatusLabel,
     dict,
     onSearch,
     openDialog,
@@ -714,6 +820,9 @@ export function useCertificates(externalMemberId: string) {
     qualCheckType,
     qualCheckCode,
     qualCriterionOptions,
+    qualStandards,
+    selectCriterion,
+    canLoadStandards,
     qualCheckLoading,
     qualCheckFailed,
     qualCheckResult,

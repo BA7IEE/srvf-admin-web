@@ -1,4 +1,5 @@
 import { bizErrorMessage } from "@/api/srvf-error";
+import { canReadDictionary } from "@/store/modules/srvfDict";
 import { getDictItems, getDictTypes } from "@/api/srvf-dict";
 import { h, ref } from "vue";
 import { ElMessageBox } from "element-plus";
@@ -90,6 +91,8 @@ export function useOrganizations() {
 
     async function read(): Promise<NodeTypeState> {
       try {
+        if (!(await canReadDictionary("options"))) return "forbidden";
+        if (!isCurrent()) return "failed";
         if (!typeId) {
           const { code, data } = await getDictTypes({
             status: "ACTIVE",

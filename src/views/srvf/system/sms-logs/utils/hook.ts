@@ -4,8 +4,7 @@ import { hasPerms } from "@/utils/auth";
 import { useSrvfList } from "@/srvf-kit";
 import {
   getSmsSendLogs,
-  SMS_STATUS_TAG,
-  SMS_STATUS_LABEL,
+  type SmsSendStatus,
   type SmsSendLog,
   type SmsSendLogListQuery
 } from "@/api/srvf-system-settings";
@@ -13,6 +12,7 @@ import {
 export function useSmsLogs() {
   const canRead = hasPerms("sms-send-log.read.list");
   const phone = ref<string>("");
+  const status = ref<SmsSendStatus>();
 
   const {
     dataList,
@@ -25,6 +25,7 @@ export function useSmsLogs() {
   } = useSrvfList<SmsSendLog, SmsSendLogListQuery>({
     fetch: getSmsSendLogs,
     buildParams: () => ({
+      ...(status.value ? { status: status.value } : {}),
       ...(phone.value ? { phone: phone.value } : {})
     }),
     errorMessage: "加载短信日志失败",
@@ -53,23 +54,14 @@ export function useSmsLogs() {
     }
   ];
 
-  function statusTag(code: string) {
-    return SMS_STATUS_TAG[code] ?? ("info" as const);
-  }
-
-  function statusLabel(code: string) {
-    return SMS_STATUS_LABEL[code] ?? code;
-  }
-
   return {
     canRead,
     loading,
     phone,
+    status,
     columns,
     dataList,
     pagination,
-    statusTag,
-    statusLabel,
     onSearch,
     onFilterChange,
     handleSizeChange,

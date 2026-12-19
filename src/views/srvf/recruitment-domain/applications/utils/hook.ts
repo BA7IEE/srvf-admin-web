@@ -50,7 +50,10 @@ const UPDATE_LOCKED_STATUS = ["promoted", "rejected", "withdrawn"];
 /**
  * @param cycleId 招新轮次 id（来自招新作战室路由参数）。报名按 cycleId 过滤,无页内轮次下拉。
  */
-export function useRecruitmentApplications(cycleId: string) {
+export function useRecruitmentApplications(
+  cycleId: string,
+  refreshSummary: (issued: boolean) => void
+) {
   const router = useRouter();
 
   const canRead = hasPerms("recruitment-application.read.record");
@@ -89,6 +92,8 @@ export function useRecruitmentApplications(cycleId: string) {
     loading,
     pagination,
     onSearch,
+    loadFailed,
+    retryFailedLoad,
     onFilterChange,
     handleSizeChange,
     handleCurrentChange
@@ -100,8 +105,14 @@ export function useRecruitmentApplications(cycleId: string) {
       ...(riskFilter.value ? { riskLevel: riskFilter.value } : {})
     }),
     errorMessage: "加载报名列表失败",
+    clearRowsOnLoad: true,
     canRead: canRead && Boolean(cycleId)
   });
+
+  function refreshAfterWrite(issued = false) {
+    void onSearch();
+    refreshSummary(issued);
+  }
 
   /** 页内再按人工原因过滤（见 `reasonFilter` 的说明：后端不支持该 query）。 */
   const visibleList = computed(() =>
@@ -151,6 +162,8 @@ export function useRecruitmentApplications(cycleId: string) {
   const detailVisible = ref(false);
   const detailLoading = ref(false);
   const detailData = ref<RecruitmentApplication | null>(null);
+  const detailId = ref("");
+  let detailRequest = 0;
 
   const statusOptions = computed(() => [
     { value: "", label: "全部状态" },
@@ -330,8 +343,8 @@ export function useRecruitmentApplications(cycleId: string) {
           const res = await updateRecruitmentApplication(full.id, body);
           if (res.code === 0) {
             message("已保存", { type: "success" });
-            if (detailData.value?.id === full.id) detailData.value = res.data;
-            onSearch();
+            updateVisibleDetail(full.id, res.data);
+            refreshAfterWrite();
             done();
           }
         } catch (error: any) {
@@ -408,7 +421,7 @@ export function useRecruitmentApplications(cycleId: string) {
           "建档结果",
           { confirmButtonText: "知道了", type: "success" }
         ).catch(() => {});
-        onSearch();
+        refreshAfterWrite(true);
         afterDone?.();
       }
     } catch (error: any) {
@@ -428,20 +441,51 @@ export function useRecruitmentApplications(cycleId: string) {
   }
 
   /** 查看详情（drawer 内全 PII + 门槛开关）；走详情端点拿全显字段（读 PII 后端记审计） */
-  async function openDetail(row: RecruitmentApplication) {
-    detailVisible.value = true;
-    detailLoading.value = true;
+  function openDetail(row: RecruitmentApplication) {
+    detailId.value = row.id;
     detailData.value = null;
+    detailVisible.value = true;
+    return loadDetail(row.id);
+  }
+
+  async function loadDetail(applicationId: string) {
+    const request = ++detailRequest;
+    const isCurrent = () =>
+      detailVisible.value &&
+      detailId.value === applicationId &&
+      request === detailRequest;
+    detailLoading.value = true;
     try {
-      const { code, data } = await getRecruitmentApplication(row.id);
-      if (code === 0) detailData.value = data;
-    } catch (error: any) {
-      message(bizErrorMessage(error, "加载报名详情失败"), {
-        type: "error"
-      });
+      const { code, data } = await getRecruitmentApplication(applicationId);
+      if (!isCurrent()) return;
+      if (code !== 0) throw new Error("加载报名详情失败");
+      detailData.value = data;
+    } catch (error) {
+      if (isCurrent()) {
+        detailData.value = null;
+        message(bizErrorMessage(error, "加载报名详情失败，请重新打开"), {
+          type: "error"
+        });
+      }
     } finally {
-      detailLoading.value = false;
+      if (request === detailRequest) detailLoading.value = false;
     }
+  }
+
+  function updateVisibleDetail(id: string, updated: RecruitmentApplication) {
+    if (!detailVisible.value || detailId.value !== id) return;
+    const reloadNote = !!detailData.value?.reviewNote;
+    ++detailRequest;
+    detailLoading.value = false;
+    detailData.value = updated;
+    // 写回结果没有敏感说明。只对原来有说明的详情重新核权读取。
+    if (reloadNote) void loadDetail(id);
+  }
+
+  function refreshAfterCertificateChange(applicationId: string) {
+    refreshAfterWrite();
+    if (detailVisible.value && detailId.value === applicationId)
+      return loadDetail(applicationId);
   }
 
   /** 标/清门槛（操作当前 drawer 内报名；成功后重拉详情 + 刷新列表,反映自动推进） */
@@ -457,9 +501,9 @@ export function useRecruitmentApplications(cycleId: string) {
         completed
       });
       if (res.code === 0) {
-        detailData.value = res.data;
+        updateVisibleDetail(app.id, res.data);
         message(completed ? "已标记完成" : "已清除", { type: "success" });
-        onSearch();
+        refreshAfterWrite();
       }
     } catch (error: any) {
       message(bizErrorMessage(error, "门槛标记失败"), {
@@ -498,7 +542,7 @@ export function useRecruitmentApplications(cycleId: string) {
             ...(value ? { note: value } : {})
           });
           message(approved ? "已评定通过" : "已淘汰", { type: "success" });
-          onSearch();
+          refreshAfterWrite();
         } catch (error: any) {
           message(bizErrorMessage(error, `${title}失败`), {
             type: "error"
@@ -538,7 +582,7 @@ export function useRecruitmentApplications(cycleId: string) {
             ...(value ? { reviewNote: value } : {})
           });
           message("处理成功", { type: "success" });
-          onSearch();
+          refreshAfterWrite();
         } catch (error: any) {
           message(bizErrorMessage(error, "处理失败"), {
             type: "error"
@@ -611,6 +655,8 @@ export function useRecruitmentApplications(cycleId: string) {
     detailLoading,
     detailData,
     onSearch,
+    loadFailed,
+    retryFailedLoad,
     onFilterChange,
     canDoThreshold,
     canDoEvaluate,
@@ -620,6 +666,7 @@ export function useRecruitmentApplications(cycleId: string) {
     openProfileForm,
     handlePromoteSingle,
     openDetail,
+    refreshAfterCertificateChange,
     handleMarkThreshold,
     handleEvaluate,
     handleResolve,

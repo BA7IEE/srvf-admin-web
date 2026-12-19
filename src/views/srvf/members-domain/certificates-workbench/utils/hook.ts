@@ -14,23 +14,20 @@ import {
   verifyMemberCertificate,
   rejectMemberCertificate,
   getCertificateStandardOptions,
+  type CertificateStandardOption,
   CERT_STATUS_TAG,
+  CERT_STATUS_FALLBACK,
+  certificateCategoryLabel,
   type CertificateWorkbenchItem,
   type CertificateWorkbenchQuery,
   type CertificateWorkbenchStats
 } from "@/api/srvf-certificate";
+import { useCertificateWorkbenchStatistics } from "./statistics";
 
 /** 来源 code → 人话（后端两值闭集 ADMIN / RECRUITMENT） */
 const SOURCE_LABEL: Record<string, string> = {
   ADMIN: "管理端录入",
   RECRUITMENT: "招新发号"
-};
-
-const CERT_STATUS_FALLBACK = {
-  pending: "待核验",
-  verified: "已核验",
-  expired: "已失效",
-  rejected: "已驳回"
 };
 
 /** 六卡定义（顺序即展示顺序；key 对齐后端 stats 字段名，不前端换算） */
@@ -113,7 +110,7 @@ export function useCertificateWorkbench() {
   const orgSelectOptions = computed(() =>
     orgOptions.value.map(o => ({ label: o.label, value: o.id }))
   );
-  const standardOptions = ref<Array<{ label: string; value: string }>>([]);
+  const standardOptions = ref<CertificateStandardOption[]>([]);
   const categoryOptions = computed(() => dict.options("cert_type"));
   const levelOptions = computed(() => dict.options("cert_sub_type"));
 
@@ -134,10 +131,7 @@ export function useCertificateWorkbench() {
         limit: 200
       });
       if (code === 0) {
-        standardOptions.value = data.items.map(i => ({
-          label: `${i.name}（${i.code}）`,
-          value: i.code
-        }));
+        standardOptions.value = data.items;
       }
     } catch {
       standardOptions.value = [];
@@ -161,26 +155,11 @@ export function useCertificateWorkbench() {
   });
 
   /* ------------------------------- 六卡统计 ------------------------------- */
-  /**
-   * `null` = 这块数据拿不到（无权 / 后端不可达），此时**整块卡片不渲染**。
-   * 不能退化成显示 6 个 0——「块级权限缺失 ≠ 0」，渲染 0 会被读成「全队一张证都没有」。
-   */
-  const stats = ref<CertificateWorkbenchStats | null>(null);
-  const statsLoading = ref(false);
+  const { stats, statsLoading, statsFailed, requestStats, retryStats } =
+    useCertificateWorkbenchStatistics(getCertificateWorkbenchStats);
 
-  async function fetchStats() {
-    if (!canRead) return;
-    statsLoading.value = true;
-    try {
-      const { code, data } =
-        await getCertificateWorkbenchStats(buildFilterParams());
-      stats.value = code === 0 ? data : null;
-    } catch {
-      // 静默：列表已有自己的报错，这里再弹一次是噪音；卡片整块隐藏即可
-      stats.value = null;
-    } finally {
-      statsLoading.value = false;
-    }
+  function fetchStats() {
+    if (canRead) void requestStats(buildFilterParams());
   }
 
   /** 筛选变化：列表回第一页 + 统计同步重算（两者共用同一套筛选参数） */
@@ -227,7 +206,7 @@ export function useCertificateWorkbench() {
   }));
 
   function categoryLabel(code?: string | null) {
-    return dict.label("cert_type", code);
+    return certificateCategoryLabel(code, dict.byType.cert_type);
   }
 
   function levelLabel(code?: string | null) {
@@ -401,6 +380,8 @@ export function useCertificateWorkbench() {
     // 统计
     stats,
     statsLoading,
+    statsFailed,
+    retryStats,
     filterByStatus,
     // 展示
     certStatusLabels,

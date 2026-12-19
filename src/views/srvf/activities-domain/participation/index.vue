@@ -13,6 +13,7 @@ import {
   type ParticipationOverviewMonth
 } from "@/api/srvf-meta";
 import MonthlyChart from "./monthly-chart.vue";
+import { beijingInput, beijingIso } from "../activities/simple/state";
 
 defineOptions({ name: "SrvfParticipationOverview" });
 
@@ -35,10 +36,14 @@ const loading = ref(false);
 const months = ref<ParticipationOverviewMonth[]>([]);
 
 /** 默认看最近 12 个自然月 */
-const dateRange = ref<[string, string]>([
-  dayjs().subtract(11, "month").startOf("month").format("YYYY-MM-DD"),
-  dayjs().endOf("month").format("YYYY-MM-DD")
-]);
+function defaultDateRange(): [string, string] {
+  const today = dayjs(beijingInput(new Date().toISOString()).slice(0, 10));
+  return [
+    today.subtract(11, "month").startOf("month").format("YYYY-MM-DD"),
+    today.endOf("month").format("YYYY-MM-DD")
+  ];
+}
+const dateRange = ref(defaultDateRange());
 const organizationId = ref("");
 const includeDescendants = ref(true);
 const activityTypeCode = ref("");
@@ -70,9 +75,10 @@ async function onSearch() {
   if (!canRead) return;
   loading.value = true;
   try {
+    const [start, end] = dateRange.value ?? [];
     const { code, data } = await getParticipationOverview({
-      dateFrom: dateRange.value?.[0],
-      dateTo: dateRange.value?.[1],
+      dateFrom: start ? beijingIso(`${start}T00:00:00.000`) : undefined,
+      dateTo: end ? beijingIso(`${end}T23:59:59.999`) : undefined,
       ...(organizationId.value
         ? {
             organizationId: organizationId.value,
@@ -92,10 +98,7 @@ async function onSearch() {
 }
 
 function onReset() {
-  dateRange.value = [
-    dayjs().subtract(11, "month").startOf("month").format("YYYY-MM-DD"),
-    dayjs().endOf("month").format("YYYY-MM-DD")
-  ];
+  dateRange.value = defaultDateRange();
   organizationId.value = "";
   includeDescendants.value = true;
   activityTypeCode.value = "";

@@ -1,10 +1,11 @@
 import { bizErrorMessage } from "@/api/srvf-error";
-import { ref, computed, h } from "vue";
+import { ref, computed, h, type Ref } from "vue";
 import dayjs from "dayjs";
 import { isAxiosError } from "axios";
 import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
+import type { MemberItem } from "@/api/srvf-member";
 import { addDialog } from "@/components/ReDialog";
 import ProfileForm, { type ProfileFormModel } from "../form.vue";
 import {
@@ -21,12 +22,11 @@ import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
  * 档案各字典字段 → 字典 typeCode 映射（与后端 `/api/docs-json` 字段描述逐项核对一致）。
  * 单选字段直接经 `dict.label` 翻中文；两个多选数组（exerciseMethods / firstAidSkills）
  * 的 typeCode 为单数 `exercise_method` / `first_aid_skill`（docs-json 字段描述明示）。
- * 这 14 个类型读 / 写共用：读 → label 回显；写 → 下拉 options（T2 表单）。
+ * 这 13 个类型读 / 写共用：读 → label 回显；写 → 下拉 options（T2 表单）。
  */
 export const PROFILE_DICT_TYPES = [
   "gender",
   "document_type",
-  "join_source",
   "ethnicity",
   "political_status",
   "marital_status",
@@ -52,7 +52,10 @@ export type ProfileDisplayRow = { label: string; value: string; span?: number };
  * 敏感字段（证件号 / 手机 / 身高体重等）按后端返回原样展示；可见级由后端 RBAC 裁决，
  * 前端不前端定义敏感字段可见级。无档案（`data: null`）→ 渲染空态（非「请先选择」）。
  */
-export function useMemberProfile(externalMemberId: string) {
+export function useMemberProfile(
+  externalMemberId: string,
+  member: Ref<MemberItem | null>
+) {
   /** 读 / 写权限（后端真实 RBAC 码）；canCreate / canUpdate 供作战室按钮门（按钮在 T2 接入） */
   const canRead = hasPerms("member-profile.read.record");
   const canCreate = hasPerms("member-profile.create.record");
@@ -64,9 +67,9 @@ export function useMemberProfile(externalMemberId: string) {
    */
   const canReadSensitive = hasPerms("member-profile.read.sensitive");
 
-  /** 共享字典：14 个档案字典类型预热（读回显 + T2 下拉共用；查不到 / 无权 → 退化原 code） */
+  /** 共享字典：13 个档案字典类型预热（读回显 + T2 下拉共用；查不到 / 无权 → 退化原 code） */
   const dict = useSrvfDictStoreHook();
-  dict.ensureTypes([...PROFILE_DICT_TYPES]);
+  dict.ensureTypes([...PROFILE_DICT_TYPES, "join_source"]);
 
   /** 隶属队员 id：由作战室经路由参数注入并固定 */
   const memberId = ref<string>(externalMemberId);
@@ -106,16 +109,19 @@ export function useMemberProfile(externalMemberId: string) {
     const p = profile.value;
     if (!p) return [];
     return [
-      // 必填身份
-      { label: "真实姓名", value: txt(p.realName) },
+      // 队员身份从主档读取。
+      { label: "真实姓名", value: txt(member.value?.realName) },
+      { label: "发号日期", value: date(member.value?.memberSinceDate) },
+      {
+        label: "加入来源",
+        value: d("join_source", member.value?.memberOriginCode)
+      },
       { label: "性别", value: d("gender", p.genderCode) },
       { label: "出生日期", value: date(p.birthDate) },
       { label: "证件类型", value: d("document_type", p.documentTypeCode) },
       { label: "证件号", value: txt(p.documentNumber) },
       { label: "本人手机", value: txt(p.mobile) },
       { label: "邮箱", value: txt(p.email) },
-      { label: "加入日期", value: date(p.joinedDate) },
-      { label: "加入来源", value: d("join_source", p.joinSourceCode) },
       { label: "隐私授权", value: bool(p.privacyConsentSigned) },
       // 个人
       { label: "民族", value: d("ethnicity", p.ethnicityCode) },
@@ -167,22 +173,19 @@ export function useMemberProfile(externalMemberId: string) {
   });
 
   /**
-   * 由表单模型组装提交体：必填 10 项恒发；可选布尔（switch 恒有值）恒发；
+   * 由表单模型组装提交体：必填 7 项恒发；可选布尔（switch 恒有值）恒发；
    * 可选文本 / 字典 / 数字 / 多选数组仅在有值时发——避免编辑时把空值写回覆盖后端
    * （与活动 / 紧急联系人范式一致）。medicalNotes 本轮不组装、不提交。
    */
   function buildBody(m: ProfileFormModel): CreateMemberProfileBody {
     return {
-      // 必填 10
-      realName: m.realName,
+      // 必填 7
       genderCode: m.genderCode,
       birthDate: m.birthDate,
       documentTypeCode: m.documentTypeCode,
       documentNumber: m.documentNumber,
       mobile: m.mobile,
       email: m.email,
-      joinedDate: m.joinedDate,
-      joinSourceCode: m.joinSourceCode,
       privacyConsentSigned: m.privacyConsentSigned,
       // 可选布尔（switch 恒有值，整表确认提交）
       isVeteran: m.isVeteran,
@@ -214,7 +217,7 @@ export function useMemberProfile(externalMemberId: string) {
       ...(m.wechat ? { wechat: m.wechat } : {}),
       ...(m.bloodTypeCode ? { bloodTypeCode: m.bloodTypeCode } : {}),
       ...(m.eyesight ? { eyesight: m.eyesight } : {}),
-      ...(m.vehicleType ? { vehicleType: m.vehicleType } : {}),
+      ...(m.hasVehicle && m.vehicleType ? { vehicleType: m.vehicleType } : {}),
       ...(m.exerciseFrequencyCode
         ? { exerciseFrequencyCode: m.exerciseFrequencyCode }
         : {}),
@@ -239,8 +242,18 @@ export function useMemberProfile(externalMemberId: string) {
    * 契约「PATCH 不发某字段 = 保留原值」，故此处剔除这两字段（编辑面已禁用其输入）。
    * 双保险：即便前端权限缓存漂移，凡值仍含 "*"（掩码特征，真实证件号 / 手机绝不含）也一并剔除。
    */
-  function buildUpdateBody(m: ProfileFormModel): UpdateMemberProfileBody {
+  function buildUpdateBody(
+    m: ProfileFormModel,
+    original: MemberProfileItem
+  ): UpdateMemberProfileBody {
     const body: UpdateMemberProfileBody = buildBody(m);
+    if (!m.major && original.major) body.major = "";
+    if ((!m.hasVehicle || !m.vehicleType) && original.vehicleType)
+      body.vehicleType = "";
+    if (!m.exerciseMethods.length && original.exerciseMethods?.length)
+      body.exerciseMethods = [];
+    if (!m.firstAidSkills.length && original.firstAidSkills?.length)
+      body.firstAidSkills = [];
     if (!canReadSensitive || body.documentNumber?.includes("*")) {
       delete body.documentNumber;
     }
@@ -253,22 +266,32 @@ export function useMemberProfile(externalMemberId: string) {
     // 其余 8 个刀D 字段（landline/qq/wechat/身高/体重/血型/视力/病史）本就「仅有值时发」，天然安全。
     if (!canReadSensitive || !body.birthDate) delete body.birthDate;
     if (!canReadSensitive || !body.email) delete body.email;
+    if (!canReadSensitive) {
+      delete body.landline;
+      delete body.qq;
+      delete body.wechat;
+      delete body.heightCm;
+      delete body.weightKg;
+      delete body.bloodTypeCode;
+      delete body.eyesight;
+    }
     return body;
   }
 
   /**
    * 新建 / 编辑档案弹窗（memberId 由作战室固定；编辑按读响应字段回填，日期归一为选择器格式）。
-   * 14 字典先 `ensureTypes` 确保下拉就绪后再开弹窗（查不到 → 单选退化文本 / 多选退化 allow-create）。
+   * 13 字典先 `ensureTypes` 确保下拉就绪后再开弹窗（查不到 → 单选退化文本 / 多选退化 allow-create）。
    */
   async function openDialog(
     title: "新建" | "编辑",
     current?: MemberProfileItem
   ) {
     if (!memberId.value || readStatus.value !== "ready") return;
+    const isEdit = title === "编辑";
+    if (isEdit && !current) return;
     await dict.ensureTypes([...PROFILE_DICT_TYPES]);
     const dictOptions: Record<string, { label: string; value: string }[]> = {};
     for (const t of PROFILE_DICT_TYPES) dictOptions[t] = dict.options(t);
-    const isEdit = title === "编辑";
     addDialog({
       title: `${title}队员档案`,
       width: "800px",
@@ -280,7 +303,6 @@ export function useMemberProfile(externalMemberId: string) {
       props: {
         formInline: {
           isEdit,
-          realName: current?.realName ?? "",
           genderCode: current?.genderCode ?? "",
           birthDate: current?.birthDate
             ? dayjs(current.birthDate).format("YYYY-MM-DD")
@@ -289,10 +311,6 @@ export function useMemberProfile(externalMemberId: string) {
           documentNumber: current?.documentNumber ?? "",
           mobile: current?.mobile ?? "",
           email: current?.email ?? "",
-          joinedDate: current?.joinedDate
-            ? dayjs(current.joinedDate).format("YYYY-MM-DD")
-            : "",
-          joinSourceCode: current?.joinSourceCode ?? "",
           privacyConsentSigned: current?.privacyConsentSigned ?? false,
           ethnicityCode: current?.ethnicityCode ?? "",
           politicalStatusCode: current?.politicalStatusCode ?? "",
@@ -340,10 +358,10 @@ export function useMemberProfile(externalMemberId: string) {
             return;
           }
           try {
-            if (isEdit) {
+            if (isEdit && current) {
               await updateMemberProfile(
                 memberId.value,
-                buildUpdateBody(curData)
+                buildUpdateBody(curData, current)
               );
               message("修改成功", { type: "success" });
             } else {

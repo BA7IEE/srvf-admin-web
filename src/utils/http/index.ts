@@ -11,9 +11,15 @@ import type {
   PureHttpRequestConfig
 } from "./types.d";
 import { stringify } from "qs";
-import type { LoginResult } from "@/api/user";
 import { message } from "@/utils/message";
-import { getToken, formatToken, recentSessionEpoch } from "@/utils/auth";
+import {
+  type DataInfo,
+  getToken,
+  formatToken,
+  recentSessionEpoch,
+  getSessionGeneration,
+  isCurrentSessionEpoch
+} from "@/utils/auth";
 import { useUserStoreHook } from "@/store/modules/user";
 
 // 相关配置请参考：www.axios-js.com/zh-cn/docs/#axios-request-config-1
@@ -31,10 +37,15 @@ const defaultConfig: AxiosRequestConfig = {
   }
 };
 
-const authEndpoints = ["/api/auth/v1/login", "/api/auth/v1/refresh"];
+const authEndpoints = [
+  "/api/auth/v1/login",
+  "/api/auth/v1/refresh",
+  "/api/auth/v1/logout"
+];
 
 interface SessionRequestConfig extends PureHttpRequestConfig {
   authEpoch?: number;
+  authGeneration?: string;
   authRetry?: boolean;
 }
 
@@ -46,8 +57,8 @@ class PureHttp {
 
   private static refreshFlight?: {
     epoch: number;
-    refreshToken: string;
-    result: Promise<LoginResult>;
+    generation: string;
+    result: Promise<DataInfo<number>>;
   };
 
   /** 初始化配置对象 */
@@ -56,38 +67,87 @@ class PureHttp {
   /** 保存当前`Axios`实例对象 */
   private static axiosInstance: AxiosInstance = Axios.create(defaultConfig);
 
-  private static async refreshForSession(epoch: number, refreshToken: string) {
-    let flight = PureHttp.refreshFlight;
-    if (flight?.epoch !== epoch || flight.refreshToken !== refreshToken) {
-      const result = useUserStoreHook()
-        .handRefreshToken({ refreshToken })
-        .catch(error => {
-          if (
-            epoch !== recentSessionEpoch.value ||
-            getToken()?.refreshToken !== refreshToken
-          ) {
-            throw new CanceledError("登录会话已变更");
-          }
-          useUserStoreHook().logOut();
-          message("登录已过期，请重新登录", { type: "warning" });
-          throw error;
-        })
-        .finally(() => {
-          if (PureHttp.refreshFlight?.result === result) {
-            PureHttp.refreshFlight = undefined;
-          }
-        });
-      flight = PureHttp.refreshFlight = { epoch, refreshToken, result };
+  private static async readSession(epoch: number, generation?: string) {
+    const before = getToken();
+    if (!before || !isCurrentSessionEpoch(epoch)) {
+      throw new CanceledError("登录会话已变更");
     }
-
-    const { data } = await flight.result;
+    const observedGeneration = await getSessionGeneration(before);
+    const current = getToken();
     if (
-      epoch !== recentSessionEpoch.value ||
-      getToken()?.refreshToken !== data.refreshToken
+      !current ||
+      !isCurrentSessionEpoch(epoch) ||
+      (generation && generation !== observedGeneration) ||
+      (current.refreshToken !== before.refreshToken &&
+        (!observedGeneration ||
+          current.sessionGeneration !== observedGeneration))
     ) {
       throw new CanceledError("登录会话已变更");
     }
-    return data;
+    return { token: current, generation: observedGeneration };
+  }
+
+  private static async refreshForSession(
+    epoch: number,
+    generation: string | undefined,
+    previousRefreshToken: string,
+    rejectedAccess?: string
+  ) {
+    const locks = globalThis.navigator?.locks;
+    if (!generation || !locks) {
+      const warning = "此浏览器无法安全续签，请重新登录后继续";
+      message(warning, { type: "warning", grouping: true });
+      throw new Error(warning);
+    }
+    let flight = PureHttp.refreshFlight;
+    if (flight?.epoch !== epoch || flight.generation !== generation) {
+      const result = locks
+        .request("srvf-admin-refresh", { mode: "exclusive" }, async () => {
+          const { token } = await PureHttp.readSession(epoch, generation);
+          if (
+            token.accessToken &&
+            token.expires > Date.now() &&
+            (token.refreshToken !== previousRefreshToken ||
+              (rejectedAccess &&
+                formatToken(token.accessToken) !== rejectedAccess))
+          )
+            return token;
+          try {
+            await useUserStoreHook().handRefreshToken(
+              { refreshToken: token.refreshToken },
+              generation
+            );
+            return (await PureHttp.readSession(epoch, generation)).token;
+          } catch (error) {
+            const latest = (await PureHttp.readSession(epoch, generation))
+              .token;
+            if (latest.refreshToken !== token.refreshToken) {
+              if (latest.accessToken && latest.expires > Date.now())
+                return latest;
+              throw new CanceledError("登录会话已变更");
+            }
+            if (
+              !isCurrentSessionEpoch(epoch) ||
+              getToken()?.refreshToken !== latest.refreshToken
+            ) {
+              throw new CanceledError("登录会话已变更");
+            }
+            // An uncertain rotation must not replay the old credential or revoke another tab's family.
+            useUserStoreHook().clearLocalSession();
+            message("登录暂时无法续签，请重新登录", { type: "warning" });
+            throw error;
+          }
+        })
+        .finally(() => {
+          if (PureHttp.refreshFlight?.result === result)
+            PureHttp.refreshFlight = undefined;
+        });
+      flight = PureHttp.refreshFlight = { epoch, generation, result };
+    }
+    await flight.result;
+    const { token } = await PureHttp.readSession(epoch, generation);
+    if (!token.accessToken) throw new CanceledError("登录会话已变更");
+    return token;
   }
 
   /** 请求拦截 */
@@ -104,25 +164,35 @@ class PureHttp {
           return config;
         }
         if (authEndpoints.some(url => config.url.endsWith(url))) return config;
-        const data = getToken();
         const epoch = recentSessionEpoch.value;
-        if (
-          config.authRetry &&
-          (config.authEpoch !== epoch ||
-            config.headers["Authorization"] !== formatToken(data?.accessToken))
-        ) {
+        if (!isCurrentSessionEpoch(epoch))
+          throw new CanceledError("登录会话已变更");
+        const initial = getToken();
+        if (config.authRetry && (!initial || config.authEpoch !== epoch)) {
           throw new CanceledError("登录会话已变更");
         }
-        if (!data) return config;
-
+        if (!initial) return config;
+        const { token: data, generation } = await PureHttp.readSession(
+          epoch,
+          config.authGeneration
+        );
         config.authEpoch = epoch;
-        const expired = parseInt(data.expires) <= Date.now();
+        config.authGeneration = generation;
+        const expired = Number(data.expires) <= Date.now();
+        if (config.authRetry && (expired || !data.accessToken)) {
+          throw new CanceledError("登录会话已变更");
+        }
         const current = expired
-          ? await PureHttp.refreshForSession(epoch, data.refreshToken)
+          ? await PureHttp.refreshForSession(
+              epoch,
+              generation,
+              data.refreshToken
+            )
           : data;
+        const stored = getToken();
         if (
-          epoch !== recentSessionEpoch.value ||
-          current.refreshToken !== getToken()?.refreshToken
+          !isCurrentSessionEpoch(epoch) ||
+          current.refreshToken !== stored?.refreshToken
         ) {
           throw new CanceledError("登录会话已变更");
         }
@@ -172,24 +242,27 @@ class PureHttp {
           !authEndpoints.some(url => config.url?.endsWith(url))
         ) {
           const epoch = config.authEpoch;
-          if (epoch !== recentSessionEpoch.value) {
+          const generation = config.authGeneration;
+          if (!isCurrentSessionEpoch(epoch) || !generation) {
             return Promise.reject(new CanceledError("登录会话已变更"));
           }
-          const stored = getToken();
-          if (!stored?.refreshToken) {
-            useUserStoreHook().logOut();
-            return Promise.reject($error);
-          }
-          return PureHttp.refreshForSession(epoch, stored.refreshToken).then(
-            rotated =>
-              instance.request({
+          const authorization = config.headers?.["Authorization"];
+          const rejectedAccess =
+            typeof authorization === "string" ? authorization : undefined;
+          return PureHttp.readSession(epoch, generation).then(
+            async ({ token }) => {
+              if (!token.refreshToken) throw $error;
+              await PureHttp.refreshForSession(
+                epoch,
+                generation,
+                token.refreshToken,
+                rejectedAccess
+              );
+              return instance.request({
                 ...config,
-                authRetry: true,
-                headers: {
-                  ...config.headers,
-                  Authorization: formatToken(rotated.accessToken)
-                }
-              } as SessionRequestConfig)
+                authRetry: true
+              } as SessionRequestConfig);
+            }
           );
         }
 

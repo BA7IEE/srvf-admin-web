@@ -39,6 +39,8 @@ export type ContentListItem = {
 /** 内容详情（后端 `ContentAdminDetailDto`；含 body + 可见部门 + 附件签名 URL）。 */
 export type ContentDetail = ContentListItem & {
   body: string;
+  /** 持久 Markdown 原文，包含本内容附件的稳定占位引用。 */
+  rawBody: string;
   visibleOrganizationIds: string[];
   coverAttachmentId: string | null;
   attachments: ContentAttachment[];

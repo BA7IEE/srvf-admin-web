@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { bizErrorMessage } from "@/api/srvf-error";
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { ElMessageBox, type UploadRequestOptions } from "element-plus";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
@@ -16,10 +16,14 @@ import {
 /** 封面与附件管理 drawer。仅对已存在内容(有 id)开放;上传走 signed-URL 三步(需存储就绪)。 */
 const props = defineProps<{ contentId: string }>();
 
-const canEdit = hasPerms("content.update.record");
+const canUpdate = hasPerms("content.update.record");
 const loading = ref(false);
 const uploading = ref(false);
 const detail = ref<ContentDetail | null>(null);
+const canEdit = computed(
+  () =>
+    canUpdate && detail.value !== null && detail.value.statusCode !== "archived"
+);
 
 async function load() {
   if (!props.contentId) return;

@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
-import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 import {
   activityVisibilityOptions,
   registrationModeOptions,
@@ -15,8 +13,12 @@ const registrationMode = defineModel<RegistrationMode>("registrationMode");
 const visibility = defineModel<ActivityVisibility>("visibility");
 const locationRequired = defineModel<boolean>("locationRequired");
 const radius = defineModel<number | null>("radius");
-const dict = useSrvfDictStoreHook();
-onMounted(() => dict.ensureType("gender_requirement"));
+// API prisma/seed.ts 的受保护 gender_requirement，与队员端一致。发起人无需系统字典管理权限。
+const genderOptions = [
+  { value: "any", label: "不限" },
+  { value: "male", label: "仅男" },
+  { value: "female", label: "仅女" }
+];
 </script>
 
 <template>
@@ -26,23 +28,19 @@ onMounted(() => dict.ensureType("gender_requirement"));
         v-model="gender"
         placeholder="不限"
         clearable
-        :disabled="!dict.options('gender_requirement').length"
         :value-on-clear="null"
         class="w-full!"
       >
         <el-option
           v-if="
-            gender &&
-            !dict
-              .options('gender_requirement')
-              .some(option => option.value === gender)
+            gender && !genderOptions.some(option => option.value === gender)
           "
           :value="gender"
-          :label="dict.label('gender_requirement', gender)"
+          :label="gender"
           disabled
         />
         <el-option
-          v-for="option in dict.options('gender_requirement')"
+          v-for="option in genderOptions"
           :key="option.value"
           :value="option.value"
           :label="option.label"

@@ -1,6 +1,8 @@
-import { ref } from "vue";
+import { onScopeDispose, ref, watch } from "vue";
+import { hasPerms, recentSessionEpoch } from "@/utils/auth";
 import {
   actionStateBatch,
+  getMyGlobalPermissions,
   AUTHZ_REASON_LABEL,
   type ActionStateItem,
   type ActionStateResultItem,
@@ -9,6 +11,7 @@ import {
 
 /** 后端单批上限（`ActionStateBatchDto`：items ≤ 200）。 */
 const BATCH_LIMIT = 200;
+const DECISION_PERMISSION = "authz.action-state.decision";
 
 export type ActionStateView = {
   allowed: boolean;
@@ -47,17 +50,39 @@ function keyOf(resourceId: string, action: string) {
 export function useActionStates() {
   const loading = ref(false);
   const states = ref<Map<string, ActionStateView>>(new Map());
+  let generation = 0;
+
+  function clear() {
+    generation++;
+    states.value = new Map();
+    loading.value = false;
+  }
+
+  watch([recentSessionEpoch, () => hasPerms(DECISION_PERMISSION)], clear, {
+    flush: "sync"
+  });
+  onScopeDispose(() => generation++, true);
 
   /**
    * 拉一批按钮态。超过单批上限会分批发，避免整批被后端以 400 拒掉后
    * 一个结果都拿不到。
    */
   async function load(items: ActionStateItem[]) {
-    states.value = new Map();
-    if (!items.length) return;
-
+    clear();
+    if (!items.length || !hasPerms(DECISION_PERMISSION)) return;
+    const request = generation;
     loading.value = true;
     try {
+      // 仅在登录权限含此码时核对全局授权，范围内的同名权限不能调用诊断接口。
+      const { code, data } = await getMyGlobalPermissions();
+      if (
+        request !== generation ||
+        code !== 0 ||
+        !Array.isArray(data?.permissions) ||
+        !data.permissions.includes(DECISION_PERMISSION)
+      )
+        return;
+
       const chunks: ActionStateItem[][] = [];
       for (let i = 0; i < items.length; i += BATCH_LIMIT) {
         chunks.push(items.slice(i, i + BATCH_LIMIT));
@@ -66,6 +91,8 @@ export function useActionStates() {
       const results = await Promise.allSettled(
         chunks.map(chunk => actionStateBatch(chunk))
       );
+
+      if (request !== generation) return;
 
       const next = new Map<string, ActionStateView>();
       for (const res of results) {
@@ -82,9 +109,9 @@ export function useActionStates() {
       states.value = next;
     } catch {
       // 整体失败 → 保持空表，全部走降级（维持原有 hasPerms 判断）
-      states.value = new Map();
+      if (request === generation) states.value = new Map();
     } finally {
-      loading.value = false;
+      if (request === generation) loading.value = false;
     }
   }
 

@@ -11,6 +11,13 @@ import {
   SUPERVISION_STATUS_TAG
 } from "@/api/srvf-supervision";
 
+import {
+  assignmentDisplayStatus,
+  ASSIGNMENT_DISPLAY_LABEL,
+  ASSIGNMENT_DISPLAY_TAG
+} from "@/api/srvf-position-assignment";
+const labels = { ...ASSIGNMENT_DISPLAY_LABEL, ...SUPERVISION_STATUS_LABEL };
+const tags = { ...ASSIGNMENT_DISPLAY_TAG, ...SUPERVISION_STATUS_TAG };
 defineOptions({
   name: "SrvfSupervisionAssignments"
 });
@@ -132,9 +139,9 @@ onMounted(() => {
     </template>
     <template #status="{ row }">
       <SrvfStatusTag
-        :value="row.status"
-        :label-dict="SUPERVISION_STATUS_LABEL"
-        :tag-dict="SUPERVISION_STATUS_TAG"
+        :value="assignmentDisplayStatus(row)"
+        :label-dict="labels"
+        :tag-dict="tags"
       />
     </template>
     <template #operation="{ row, size }">

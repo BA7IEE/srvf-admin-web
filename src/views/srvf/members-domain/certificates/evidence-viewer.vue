@@ -32,8 +32,8 @@ const urls = computed(() => current.value.urls);
 
 const expiresText = computed(() =>
   current.value.expiresAt
-    ? dayjs(current.value.expiresAt).format("HH:mm:ss")
-    : "很短时间内"
+    ? `证据图链接有效至 ${dayjs(current.value.expiresAt).format("HH:mm:ss")}`
+    : "证据图使用临时链接"
 );
 
 /** 有 evidenceAvailable 但数组为空 = 后端 fail-closed 掉了不确定的项，不是加载失败 */
@@ -63,11 +63,12 @@ onBeforeUnmount(() => {
   <div>
     <el-alert type="info" show-icon :closable="false" class="mb-3">
       <template #title>
-        证据图链接 {{ expiresText }} 前有效，关闭本窗口即失效
+        {{ expiresText }}
       </template>
       <div class="text-xs">
-        这是{{ subject }}的证书证据材料，仅供核验使用。链接不会保存在本机，
-        下次查看需要重新申请。
+        这是{{
+          subject
+        }}的证书证据材料，仅供核验使用。再次打开时会重新获取链接。
       </div>
     </el-alert>
 
@@ -84,7 +85,7 @@ onBeforeUnmount(() => {
 
     <el-empty
       v-if="emptyButAvailable"
-      description="这张证书标着有证据，但后端这次没能解析出可读链接（存储或台账状态不确定时会按安全策略跳过）。可以点「重新获取」再试一次。"
+      description="暂时无法获取证据图片，请点「重新获取」再试。"
     />
 
     <div v-else class="shot-grid">
@@ -102,7 +103,7 @@ onBeforeUnmount(() => {
         <el-empty
           v-else
           :image-size="60"
-          description="这张图没能加载出来，多半是链接已过期——点上面「重新获取」"
+          description="图片加载失败，请检查网络后点「重新获取」。"
         />
       </div>
     </div>

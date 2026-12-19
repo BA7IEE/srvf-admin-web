@@ -34,6 +34,7 @@ export type PolicyCoverage = {
   reviewId: string;
   activityId: string;
   snapshotHash: string;
+  activityContributionOnlyInitial: boolean;
   versions: PolicyVersionView[];
   facts: PolicyFacts;
   issues: string[];
@@ -136,6 +137,87 @@ function pointer(v: unknown, kind: Kind) {
 }
 function pointerKey(p: Row) {
   return canonical([p.policyId, p.versionId, p.definitionHash]);
+}
+// 只有同时核对完整时长和贡献的初发申请可用多场多岗。每个岗位必须归属于唯一场次。
+function completeSchedule(sessions: unknown[], multiple: boolean) {
+  if (!sessions.length || (!multiple && sessions.length !== 1)) return false;
+  const seenSessions = new Set<string>();
+  const seenPositions = new Set<string>();
+  for (const item of sessions) {
+    if (
+      !object(item) ||
+      item.statusCode !== "scheduled" ||
+      !Array.isArray(item.positions) ||
+      !item.positions.length ||
+      (!multiple && item.positions.length !== 1)
+    )
+      return false;
+    const sid = text(item.sessionId);
+    if (seenSessions.has(sid)) return false;
+    seenSessions.add(sid);
+    for (const pos of item.positions) {
+      if (!object(pos) || pos.cancelled !== false) return false;
+      const pid = text(pos.positionId);
+      if (seenPositions.has(pid)) return false;
+      seenPositions.add(pid);
+    }
+  }
+  return true;
+}
+// 与发布快照一致，从岗位沿本场次逐层回溯。不能仅凭版本存在就接受同级岗位的选择。
+function verifyInitialTime(
+  dest: Scope,
+  source: Scope,
+  items: Row,
+  activity: unknown,
+  sessions: unknown[],
+  from: string,
+  until: string | null
+) {
+  if (!object(activity)) fail();
+  const chain: Scope[] = [
+    { layerCode: "template", sessionId: null, positionId: null },
+    { layerCode: "activity", sessionId: null, positionId: null }
+  ];
+  let start = activity.startAt,
+    end = activity.endAt;
+  if (dest.sessionId !== null) {
+    const session = sessions.find(
+      x => object(x) && x.sessionId === dest.sessionId
+    );
+    if (!object(session) || !Array.isArray(session.positions)) fail();
+    chain.push({
+      layerCode: "session",
+      sessionId: dest.sessionId,
+      positionId: null
+    });
+    start = session.startAt;
+    end = session.endAt;
+    if (dest.positionId !== null) {
+      const pos = session.positions.find(
+        x => object(x) && x.positionId === dest.positionId
+      );
+      if (!object(pos)) fail();
+      chain.push(dest);
+      if (pos.startAt !== null) start = pos.startAt;
+      if (pos.endAt !== null) end = pos.endAt;
+    }
+  }
+  const nearest = chain.reverse().find(x => {
+    const item = items[scopeKey(x)];
+    return (
+      object(item) &&
+      object(item.selection) &&
+      item.selection.mode === "explicit"
+    );
+  });
+  if (
+    !nearest ||
+    scopeKey(nearest) !== scopeKey(source) ||
+    from !== date(start) ||
+    until !== date(end)
+  )
+    fail();
 }
 function snapshotKey(review: PublishReview) {
   return canonical({
@@ -261,6 +343,28 @@ export function bindReferencedPolicies(
     changeFacts(review) !== null;
   const before = review.snapshot.base;
   const after = review.snapshot;
+  // 仅支持完整、同版的初发快照。岗位的时长选择不改变原贡献审核限制。
+  const scheduledTimeInitial =
+    review.requestType === "initial" &&
+    review.directPublish === false &&
+    after.schemaVersion === 9 &&
+    after.timePolicySelectionExplicit === true &&
+    after.contributionPolicySelectionExplicit === true &&
+    object(before) &&
+    object(after.timePolicyPointers) &&
+    object(after.contributionPolicyPointers) &&
+    canonical(before.sessions) === canonical(after.sessions);
+  const activityContributionOnlyInitial =
+    review.requestType === "initial" &&
+    review.directPublish === false &&
+    after.schemaVersion === 9 &&
+    after.timePolicySelectionExplicit === false &&
+    after.contributionPolicySelectionExplicit === true &&
+    object(before) &&
+    before.timePolicyPointers === null &&
+    after.timePolicyPointers === null &&
+    object(before.contributionPolicyPointers) &&
+    object(after.contributionPolicyPointers);
   if (
     review.requestType === "initial" &&
     object(before) &&
@@ -276,15 +380,9 @@ export function bindReferencedPolicies(
     if (
       !structural &&
       !textChange &&
-      (sessions.length !== 1 ||
-        !object(sessions[0]) ||
-        !Array.isArray(sessions[0].positions) ||
-        sessions[0].positions.length !== 1 ||
-        !object(sessions[0].positions[0]) ||
-        sessions[0].statusCode !== "scheduled" ||
-        sessions[0].positions[0].cancelled !== false)
+      !completeSchedule(sessions, scheduledTimeInitial)
     )
-      issues.push("政策审批的初发申请仅支持单场次、单岗位安排。");
+      issues.push("本次申请的场次或岗位安排无法完整核对，不能通过。");
     if (
       !object(target.activity) ||
       !allocationModes.has(target.activity.allocationModeCode)
@@ -307,7 +405,9 @@ export function bindReferencedPolicies(
           (x.positionId === s.positionId || x.clientRef === s.positionId)
       );
       if (!object(p)) fail();
-      return `岗位「${String(p.name)}」`;
+      return sessions.length > 1
+        ? `场次「${String(found.name)}」 · 岗位「${String(p.name)}」`
+        : `岗位「${String(p.name)}」`;
     };
     const prefix = side === "base" ? "原基线" : "目标";
     for (const kind of ["time", "contribution"] as const) {
@@ -350,6 +450,7 @@ export function bindReferencedPolicies(
       const name = (v: PolicyVersionView) =>
         `政策 ${v.policyId} · 版本 ${v.version} · 版本标识 ${v.versionId}`;
       const items = Object.entries(selection.items);
+      let activityContributionKey: string | undefined;
       for (const [key, value] of items) {
         const item = row(value, ["scope", "selection"]),
           s = scope(item.scope);
@@ -358,12 +459,12 @@ export function bindReferencedPolicies(
         const chosen = row(item.selection, ["mode", "pointer"]);
         let display = "沿用上层设置";
         if (chosen.mode === "explicit") {
+          const selectedPointer = pointer(chosen.pointer, kind);
           display = name(
-            lookup(
-              pointer(chosen.pointer, kind),
-              `${prefix}·${label(s)}·显式选择`
-            )
+            lookup(selectedPointer, `${prefix}·${label(s)}·显式选择`)
           );
+          if (kind === "contribution" && s.layerCode === "activity")
+            activityContributionKey = pointerKey(selectedPointer);
         } else if (chosen.mode !== "inherit" || chosen.pointer !== null) fail();
         selected.push({
           label: label(s),
@@ -373,15 +474,31 @@ export function bindReferencedPolicies(
           (kind === "time" &&
             !(
               (s.layerCode === "template" && chosen.mode === "explicit") ||
+              (s.layerCode !== "template" && scheduledTimeInitial) ||
               (s.layerCode === "activity" && chosen.mode === "inherit")
             )) ||
           (kind === "contribution" &&
-            !(s.layerCode === "activity" && chosen.mode === "inherit"))
+            !(
+              s.layerCode === "activity" &&
+              chosen.mode ===
+                (activityContributionOnlyInitial ? "explicit" : "inherit")
+            ))
         )
           issues.push("存在活动、场次或岗位政策覆盖，本轮不支持通过。");
       }
+      if (kind === "time" && scheduledTimeInitial) {
+        const template = selection.items["template:-:-"];
+        if (
+          !object(template) ||
+          !object(template.selection) ||
+          template.selection.mode !== "explicit" ||
+          !Object.hasOwn(selection.items, "activity:-:-")
+        )
+          fail();
+      }
       if (
         (kind === "time" &&
+          !scheduledTimeInitial &&
           (items.length !== 2 ||
             !Object.values(selection.items).some(
               x =>
@@ -439,7 +556,17 @@ export function bindReferencedPolicies(
               (until === null || v.effectiveUntil < until))
           )
             fail();
-          if (src.layerCode !== "template")
+          if (scheduledTimeInitial) {
+            verifyInitialTime(
+              s,
+              src,
+              selection.items,
+              target.activity,
+              sessions,
+              from,
+              until
+            );
+          } else if (src.layerCode !== "template")
             issues.push("时长政策含非模板默认来源，本轮不支持通过。");
           const chosen = selection.items[scopeKey(src)];
           if (
@@ -470,8 +597,15 @@ export function bindReferencedPolicies(
               (v.effectiveUntil === null ? null : date(v.effectiveUntil))
           )
             fail();
-          if (x.sourceLayerCode !== "template")
+          if (activityContributionOnlyInitial) {
+            if (
+              x.sourceLayerCode !== "activity" ||
+              activityContributionKey !== pointerKey(x.pointer as Row)
+            )
+              fail();
+          } else if (x.sourceLayerCode !== "template") {
             issues.push("贡献政策含非模板默认来源，本轮不支持通过。");
+          }
         }
         resolved.push({
           label: label(s),
@@ -592,6 +726,7 @@ export function bindReferencedPolicies(
     reviewId: review.id,
     activityId: review.activityId,
     snapshotHash: String(data.snapshotHash),
+    activityContributionOnlyInitial,
     versions,
     facts,
     issues: [...new Set(issues)]

@@ -1,10 +1,10 @@
-import dayjs from "dayjs";
 import { h, ref } from "vue";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
+import { beijingInput, beijingIso, displayTime } from "../../simple/state";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 import ActivityPositionForm, {
   type ActivityPositionFormModel
@@ -75,7 +75,7 @@ export function useActivityPositions(externalActivityId: string) {
       minWidth: 200,
       formatter: ({ startAt, endAt }) =>
         startAt && endAt
-          ? `${dayjs(startAt).format("MM-DD HH:mm")} ~ ${dayjs(endAt).format("MM-DD HH:mm")}`
+          ? `${displayTime(startAt).slice(5)} ~ ${displayTime(endAt).slice(5)}`
           : "随活动"
     },
     {
@@ -135,8 +135,9 @@ export function useActivityPositions(externalActivityId: string) {
       name: m.name,
       attendanceRoleCode: m.attendanceRoleCode,
       capacity: m.unlimitedCapacity ? null : (m.capacity ?? null),
-      startAt: m.followActivityWindow ? null : m.startAt || null,
-      endAt: m.followActivityWindow ? null : m.endAt || null,
+      startAt:
+        !m.followActivityWindow && m.startAt ? beijingIso(m.startAt) : null,
+      endAt: !m.followActivityWindow && m.endAt ? beijingIso(m.endAt) : null,
       genderRequirementCode: m.genderRequirementCode || null,
       description: m.description || null,
       sortOrder: m.sortOrder
@@ -167,12 +168,8 @@ export function useActivityPositions(externalActivityId: string) {
           unlimitedCapacity: row ? row.capacity === null : true,
           capacity: row?.capacity ?? undefined,
           followActivityWindow: row ? !row.startAt : true,
-          startAt: row?.startAt
-            ? dayjs(row.startAt).format("YYYY-MM-DDTHH:mm:ss")
-            : "",
-          endAt: row?.endAt
-            ? dayjs(row.endAt).format("YYYY-MM-DDTHH:mm:ss")
-            : "",
+          startAt: beijingInput(row?.startAt ?? null).slice(0, 19),
+          endAt: beijingInput(row?.endAt ?? null).slice(0, 19),
           genderRequirementCode: row?.genderRequirementCode ?? "",
           description: row?.description ?? "",
           sortOrder: row?.sortOrder ?? 0

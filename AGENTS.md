@@ -1,6 +1,6 @@
 # AGENTS.md — SRVF 管理后台协作规则
 
-本文件是协作规则入口。按任务查看相关专题，历史归档只用于查证。Claude Code 的可选入口见 [CLAUDE.md](CLAUDE.md)。
+本文件是协作规则入口。[首发版本和验收范围](https://github.com/BA7IEE/srvf-nest-api/blob/fix/team198-review-and-feedback/docs/stage1/PROGRESS.md)用于核对候选。按任务查看相关专题，历史归档只用于查证。Claude Code 的可选入口见 [CLAUDE.md](CLAUDE.md)。
 
 ## 0. 依据与范围
 
@@ -8,8 +8,8 @@
 
 **权威源冲突顺序**(高 → 低):
 
-1. 后端 live `/api/docs-json` + 代码现状 + GitHub 现状(字段/枚举/RBAC 码唯一真相)
-2. 后端 handoff `admin-web.md`(任务设计权威:任务→端点图 / 轴模型 / 踩坑 / gap-ledger)
+1. 与当前候选匹配的后端契约、生成客户端和实际处理逻辑（字段、枚举及权限码）。先区分本地候选与运行版本。
+2. 任务涉及的现行接口说明。报名与考勤以场次参与身份、打卡事件和结算结果为准。组织归属使用 memberships。
 3. 本文件(长期铁律)> `02-ai-rules.md` 等专题文档
 4. 两份蓝图(路线图,非圣经)> `archive/**`(仅历史)
 
@@ -28,7 +28,7 @@
 
 ## 2. 已确认的长期决定
 
-- **3-call 登录**:真实登录 = `POST /api/auth/v1/login` → `GET /api/admin/v1/me` + `GET /api/system/v1/rbac/me/permissions`。不得回退到 mock 登录流。
+- **3-call 登录**:真实登录 = `POST /api/auth/v1/login` → `GET /api/admin/v1/me` + `GET /api/system/v1/authz/me/effective-permissions`。不得回退到 mock 登录流。
 - **auth 申报制**:5 个 auth 文件(`src/api/user.ts` / `src/utils/auth.ts` / `src/utils/http/index.ts` / `src/store/modules/user.ts` / `src/views/login/index.vue`)可随业务 PR 改,但每次必须显式申报——改了哪个 / 改了什么 / 影响面(登录态 · token 生命周期 · 路由守卫);未申报的改动不允许。
 - **上游同步**:不反向流 starter(同步只 starter → 本仓 cherry-pick)。
 - **演示角色名**:`admin` / `common` / `*:*:*` / `permission:btn:*` 类演示码永不作正式 RBAC 码;真码逐端点查 live 契约(有的端点仅登录态无码)。
@@ -59,5 +59,5 @@
 - `docs/pure-admin/14-full-version-reference-index.md` —— 完整版交互范式和 `Re*` 组件索引。
 - `docs/srvf-admin-ux-upgrade-blueprint.md` —— 新业务规划定位(IA v3 / 工作台 v2 / 七条军规;与 handoff 冲突按 §0 处理;前作 vnext 蓝图已入 archive)。
 - `docs/srvf-backend-catchup-v064-blueprint.md` —— 后端 v0.40→v0.64 追赶总方案(P0~P5 已收官 2026-08-02;P6/P7 两带闸区方案备查)。
-- `docs/srvf-backend-catchup-v066-blueprint.md` —— **当前追赶蓝图**:后端 v0.65→v0.66+main(Q0 止血 / Q1 轻补 / Q2 旧欠账 / Q3 待答复 / Q4 结算带闸);§7 反例表供排查版本差异时参考。
+- `docs/srvf-backend-catchup-v066-blueprint.md` —— 历史差异记录，后端 v0.65→v0.66+main(Q0 止血 / Q1 轻补 / Q2 旧欠账 / Q3 待答复 / Q4 结算带闸);§7 反例表供排查版本差异时参考。
 - `docs/pure-admin-max-ts-baseline.md` 与 `docs/pure-admin/` 其余各篇 —— starter 底座专题(项目图 / http / mock 风险 / 模块 / 上游同步 / 官方索引)。

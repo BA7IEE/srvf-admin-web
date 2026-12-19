@@ -1,14 +1,13 @@
 export const auditEvents = new Map([
+  ["organization.create", "新建组织"],
+  ["position-assignment.create", "职务任命"],
+  ["supervision-assignment.create", "新增分管"],
   ["activity.publish", "活动管理操作"],
   ["activity-series.change", "活动系列变更"],
   ["registration.create", "提交活动报名"],
   ["registration.review", "活动报名管理操作"],
-  ["attendance-sheet.submit", "提交考勤单"],
-  ["attendance-sheet.edit", "编辑考勤单"],
-  ["attendance-sheet.delete", "删除考勤单"],
-  ["attendance-sheet.review", "考勤一审"],
-  ["attendance-sheet.final-review", "考勤终审"],
-  ["attendance-sheet.reopen", "撤回考勤终审"],
+  ["attendance-sheet.read.other", "查看他人结算记录"],
+  ["activity.time-settlement.command", "时长结算操作"],
   ["certificate.create", "新增证书"],
   ["certificate.update", "编辑证书"],
   ["certificate.delete", "删除证书"],
@@ -16,6 +15,7 @@ export const auditEvents = new Map([
   ["certificate.reject", "驳回证书"],
   ["emergency-contact.write", "变更紧急联系人"],
   ["attachment.upload", "上传附件"],
+  ["attachment.config.change", "附件配置变更"],
   ["auth.login", "密码登录"],
   ["auth.login.sms", "短信登录"],
   ["auth.login.wechat", "微信登录"],
@@ -23,14 +23,18 @@ export const auditEvents = new Map([
 ]);
 
 export const auditResources = new Map([
+  ["organization", "组织"],
+  ["position_assignment", "任命记录"],
+  ["supervision_assignment", "分管记录"],
   ["activity", "活动"],
   ["user", "用户账号"],
   ["refresh_token", "登录会话"],
   ["member", "队员"],
-  ["attendance_sheet", "考勤单"],
+  ["attendance_settlement_version", "活动结算版本"],
   ["certificate", "证书"],
   ["emergency_contact", "紧急联系人"],
-  ["attachment", "附件"]
+  ["attachment", "附件"],
+  ["attachment_type_config", "附件类型配置"]
 ]);
 
 export function auditSuggestions(

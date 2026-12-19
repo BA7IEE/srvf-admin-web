@@ -12,8 +12,8 @@ import { useRoute, useRouter } from "vue-router";
 import { responsiveStorageNameSpace } from "@/config";
 import { useSettingStoreHook } from "@/store/modules/settings";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
+import { findActiveTagIndex } from "../components/lay-tag/tag-location";
 import {
-  isEqual,
   isBoolean,
   storageLocal,
   toggleClass,
@@ -112,23 +112,16 @@ export function useTags() {
     }
   ]);
 
-  function conditionHandle(item, previous, next) {
-    const currentName = route.name || "";
-    const itemName = item.name || "";
+  const activeTag = computed(
+    () => multiTags.value[findActiveTagIndex(multiTags.value, route)]
+  );
 
-    if (isBoolean(route?.meta?.showLink) && route?.meta?.showLink === false) {
-      if (Object.keys(route.query).length > 0) {
-        return currentName === itemName && isEqual(route.query, item.query)
-          ? previous
-          : next;
-      } else {
-        return currentName === itemName && isEqual(route.params, item.params)
-          ? previous
-          : next;
-      }
-    } else {
-      return currentName === itemName ? previous : next;
-    }
+  function isCurrentTab(item) {
+    return activeTag.value === item;
+  }
+
+  function conditionHandle(item, matched, unmatched) {
+    return isCurrentTab(item) ? matched : unmatched;
   }
 
   const isFixedTag = computed(() => {
@@ -228,6 +221,8 @@ export function useTags() {
     showTags,
     instance,
     multiTags,
+    activeTag,
+    isCurrentTab,
     tagsStyle,
     tagsViews,
     buttonTop,

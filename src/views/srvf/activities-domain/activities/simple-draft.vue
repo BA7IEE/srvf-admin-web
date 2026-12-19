@@ -42,6 +42,7 @@ import {
   fieldsFromDraft,
   matchesTarget,
   recoveryStore,
+  policyLine,
   reviewLabel,
   roleLabels,
   saveBody,
@@ -157,15 +158,22 @@ const rules: FormRules = {
           value !== null &&
           (!Number.isInteger(value) || value < 1 || value > 2147483647)
         )
-          callback(new Error("人数须为 1 至 2147483647 的整数，或明确不限"));
+          callback(
+            new Error("人数须为 1 至 2147483647 的整数，或勾选「不限人数」。")
+          );
         else callback();
       },
-      trigger: "change"
+      trigger: ["change", "blur"]
     }
   ]
 };
 
 let generation = 0;
+function showRegistrationFormSaved() {
+  notice.value = "报名表已保存。";
+  void load();
+}
+
 async function load() {
   const round = ++generation;
   loading.value = true;
@@ -459,7 +467,14 @@ function preventClose(e: BeforeUnloadEvent) {
 }
 window.addEventListener("storage", accountChanged);
 window.addEventListener("beforeunload", preventClose);
-watch(id, load, { immediate: true });
+watch(
+  id,
+  () => {
+    notice.value = "";
+    void load();
+  },
+  { immediate: true }
+);
 onBeforeRouteLeave(confirmLeave);
 onBeforeRouteUpdate(confirmLeave);
 onBeforeUnmount(() => {
@@ -511,13 +526,22 @@ onBeforeUnmount(() => {
             此详情链接可收藏，用本人账号重新打开；刷新和返回不依赖活动列表能否看到草稿。
           </p>
         </template>
-        <SessionLocationEditor
-          v-else-if="managedDraft && !accountInvalid"
-          :key="id"
-          :activity-id="id"
-          :allow-single-session="managedDraft.allowSingleSession"
-          status="draft"
-        />
+        <template v-else-if="managedDraft && !accountInvalid">
+          <p class="my-3 text-sm">
+            {{
+              managedDraft.allowSingleSession
+                ? "这份草稿使用抽签或资格排序。"
+                : "这份草稿包含多个场次。"
+            }}
+            这里可以修改场次地点。要编辑场次、岗位或报名规则，请在队员端打开「活动管理」，找到同一份草稿，再进入「活动设置」。
+          </p>
+          <SessionLocationEditor
+            :key="id"
+            :activity-id="id"
+            :allow-single-session="managedDraft.allowSingleSession"
+            status="draft"
+          />
+        </template>
       </template>
     </SrvfDetailShell>
     <el-alert
@@ -540,6 +564,7 @@ onBeforeUnmount(() => {
       type="success"
       :closable="false"
       :title="notice"
+      role="status"
     />
     <el-alert
       v-if="storageWarning"
@@ -609,7 +634,7 @@ onBeforeUnmount(() => {
         <ActivityRegistrationQuestions
           :key="id"
           :activity-id="id"
-          @saved="load"
+          @saved="showRegistrationFormSaved"
         />
       </el-card>
       <el-card v-if="editing" shadow="never" class="mb-3">
@@ -657,7 +682,6 @@ onBeforeUnmount(() => {
               v-if="fields.capacity !== null"
               v-model="fields.capacity"
               class="ml-3"
-              :min="1"
               :max="2147483647"
               :precision="0"
               aria-label="本次人数上限"
@@ -843,11 +867,7 @@ onBeforeUnmount(() => {
               v-for="policy in draft.policies"
               :key="`${policy.kind}:${policy.layerCode}`"
             >
-              {{ policy.kind === "time" ? "时长" : "贡献" }}：{{
-                policy.name || "未选择命名政策"
-              }}<span v-if="policy.version !== null"
-                >（第 {{ policy.version }} 版）</span
-              >
+              {{ policyLine(policy) }}
             </p></el-descriptions-item
           >
         </el-descriptions>

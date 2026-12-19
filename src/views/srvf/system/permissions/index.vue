@@ -4,7 +4,6 @@ import { usePermissions } from "./utils/hook";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { SrvfListPage } from "@/srvf-kit";
 
-import AddFill from "~icons/ri/add-circle-line";
 import EditPen from "~icons/ep/edit-pen";
 import Delete from "~icons/ep/delete";
 
@@ -14,7 +13,6 @@ defineOptions({
 
 const {
   canRead,
-  canCreate,
   canUpdate,
   canDelete,
   loading,
@@ -57,6 +55,7 @@ onMounted(() => {
     @page-current-change="handleCurrentChange"
   >
     <template #banner>
+      <p class="mb-2">权限点随系统版本发布，不能在这里新建。内置权限点只读。</p>
       <div v-if="catalogFailed" class="mb-2" role="status">
         官方中文目录暂不可用，仍可查看原权限码和描述。
         <el-button link type="primary" @click="loadCatalog">重试目录</el-button>
@@ -88,16 +87,6 @@ onMounted(() => {
         </el-form-item>
       </el-form>
     </template>
-    <template #buttons>
-      <el-button
-        v-if="canCreate"
-        type="primary"
-        :icon="useRenderIcon(AddFill)"
-        @click="openDialog('新建')"
-      >
-        新建权限点
-      </el-button>
-    </template>
     <template #permission="{ row }">
       <div class="permission-label">
         <template v-if="catalogLabels?.has(row.code)">
@@ -114,18 +103,22 @@ onMounted(() => {
       </div>
     </template>
     <template #operation="{ row, size }">
+      <span v-if="row.isSeedPermission === true">内置，只读</span>
+      <span v-else-if="row.isSeedPermission !== false"
+        >保护状态未知，暂不可操作</span
+      >
       <el-button
-        v-if="canUpdate"
+        v-if="canUpdate && row.isSeedPermission === false"
         class="reset-margin"
         link
         :size="size"
         :icon="useRenderIcon(EditPen)"
-        @click="openDialog('编辑', row)"
+        @click="openDialog(row)"
       >
         编辑
       </el-button>
       <el-button
-        v-if="canDelete"
+        v-if="canDelete && row.isSeedPermission === false"
         class="reset-margin"
         link
         type="danger"

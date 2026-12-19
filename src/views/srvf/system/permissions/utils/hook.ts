@@ -10,11 +10,10 @@ import { getPermissionCatalogLabels } from "./catalog";
 import PermissionForm, { type PermissionFormModel } from "../form.vue";
 import {
   getPermissions,
-  createPermission,
   updatePermission,
   deletePermission,
   permissionBizErrorMessage,
-  type PermissionItem,
+  type PermissionListItem,
   type PermissionListQuery
 } from "@/api/srvf-permission";
 
@@ -22,7 +21,6 @@ export function usePermissions() {
   const formRef = ref();
   /** 读权限（后端真实 RBAC 码）；无权限不请求、不渲染表格 */
   const canRead = hasPerms("rbac.permission.read");
-  const canCreate = hasPerms("rbac.permission.create");
   const canUpdate = hasPerms("rbac.permission.update");
   const canDelete = hasPerms("rbac.permission.delete");
   const hasAnyAction = canUpdate || canDelete;
@@ -59,7 +57,7 @@ export function usePermissions() {
     onFilterChange,
     handleSizeChange,
     handleCurrentChange
-  } = useSrvfList<PermissionItem, PermissionListQuery>({
+  } = useSrvfList<PermissionListItem, PermissionListQuery>({
     fetch: getPermissions,
     buildParams: () => ({
       ...(filterForm.module ? { module: filterForm.module } : {}),
@@ -112,11 +110,11 @@ export function usePermissions() {
     onFilterChange();
   }
 
-  /** 新建 / 编辑权限点（create：code+module+action+resourceType+description；edit：仅 description） */
-  function openDialog(title: "新建" | "编辑", row?: PermissionItem) {
-    const isEdit = title === "编辑";
+  function openDialog(row: PermissionListItem) {
+    if (!canUpdate || row.isSeedPermission !== false) return;
+    const isEdit = true;
     addDialog({
-      title: `${title}权限点`,
+      title: "编辑权限点",
       width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
@@ -141,21 +139,8 @@ export function usePermissions() {
             return;
           }
           try {
-            if (isEdit && row) {
-              await updatePermission(row.id, {
-                description: cur.description
-              });
-              message("修改成功", { type: "success" });
-            } else {
-              await createPermission({
-                code: cur.code,
-                module: cur.module,
-                action: cur.action,
-                resourceType: cur.resourceType,
-                ...(cur.description ? { description: cur.description } : {})
-              });
-              message("新建成功", { type: "success" });
-            }
+            await updatePermission(row.id, { description: cur.description });
+            message("修改成功", { type: "success" });
             done();
             onSearch();
           } catch (error: any) {
@@ -170,7 +155,8 @@ export function usePermissions() {
   }
 
   /** 物理删除权限点（不可逆；RolePermission 外键级联清理，见 srvf-permission.ts deletePermission 注释） */
-  function handleDelete(row: PermissionItem) {
+  function handleDelete(row: PermissionListItem) {
+    if (!canDelete || row.isSeedPermission !== false) return;
     ElMessageBox.confirm(
       `确定删除权限点「${row.code}」吗？此操作不可逆，所有已绑定此权限点的角色将立即失去它。`,
       "删除权限点",
@@ -196,7 +182,6 @@ export function usePermissions() {
 
   return {
     canRead,
-    canCreate,
     canUpdate,
     canDelete,
     loading,

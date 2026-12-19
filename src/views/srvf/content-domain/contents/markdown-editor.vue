@@ -51,6 +51,15 @@ function storedBody(body: string) {
   return body;
 }
 
+function insertImage(file: File, attachmentId: string) {
+  if (disposed) return;
+  const url = URL.createObjectURL(file);
+  localUrls.add(url);
+  previews.set(attachmentId, url);
+  const alt = file.name.replace(/[\\\[\]\r\n]/g, " ");
+  editor.value?.insertMD(`\n![${alt}](${url})\n`);
+}
+
 function syncDisabled() {
   if (!ready.value) return;
   if (props.disabled) editor.value?.disabled();
@@ -125,11 +134,7 @@ onMounted(async () => {
           try {
             for (const file of files) {
               const id = await props.uploadImage(file);
-              if (disposed) return null;
-              const url = URL.createObjectURL(file);
-              localUrls.add(url);
-              previews.set(id, url);
-              editor.value?.insertMD(`\n![](${url})\n`);
+              insertImage(file, id);
             }
             flushBody();
             return null;
@@ -159,9 +164,13 @@ onMounted(async () => {
         try {
           for (const f of files) {
             const att = await uploadContentAttachment(contentId, f);
-            editor.value?.insertValue(
-              `\n![${att.originalName}](${att.accessUrl ?? ""})\n`
-            );
+            if (
+              att.ownerType !== "content-image" ||
+              att.ownerId !== contentId
+            ) {
+              throw new Error("上传的图片不属于当前内容");
+            }
+            insertImage(f, att.id);
           }
           if (editor.value) {
             flushBody();

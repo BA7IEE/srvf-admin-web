@@ -69,24 +69,22 @@ export function useActivityReconciliation(externalActivityId: string) {
   const columns: TableColumnList = [
     {
       label: "队员",
-      prop: "displayName",
-      minWidth: 170,
-      formatter: ({ displayName, memberNo }) => `${displayName}（${memberNo}）`
+      prop: "label",
+      minWidth: 170
     },
     { label: "核对结果", prop: "outcome", minWidth: 110, slot: "outcome" },
     {
-      // 不论单据处于什么状态,只要有记录就算到过场——与「已终审记录数」分开看
-      label: "考勤记录数",
+      label: "服务时段数",
       prop: "recordCount",
       minWidth: 110
     },
     {
-      label: "已终审记录数",
+      label: "已提交时段数",
       prop: "approvedRecordCount",
       minWidth: 120
     },
     {
-      label: "生效时长",
+      label: "正式时长",
       prop: "totalServiceHours",
       minWidth: 110,
       formatter: ({ totalServiceHours }) =>

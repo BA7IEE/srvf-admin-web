@@ -29,7 +29,8 @@ export type PermissionListQuery = {
   /** 精确匹配 */
   resourceType?: string;
 };
-export type PermissionListResult = Envelope<PageResult<PermissionItem>>;
+export type PermissionListItem = PermissionItem & { isSeedPermission: boolean };
+export type PermissionListResult = Envelope<PageResult<PermissionListItem>>;
 
 /**
  * 权限点分页列表 `GET /api/system/v1/permissions`（rbac: `rbac.permission.read`）。

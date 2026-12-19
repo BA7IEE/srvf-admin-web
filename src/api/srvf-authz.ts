@@ -1,3 +1,4 @@
+import type { ExplainResourceRefDto } from "../../.generated/admin/types";
 import { http } from "@/utils/http";
 
 type Envelope<T> = { code: number; message: string; data: T };
@@ -21,24 +22,13 @@ export const AUTHZ_REASON_LABEL: Record<string, string> = {
   state_forbidden: "权限允许，但资源当前状态不支持该操作"
 };
 
-/** 资源类型（explain / explain-batch / action-state 共用的 11 类白名单）。 */
-export type ExplainResourceType =
-  | "activity"
-  | "attendance_sheet"
-  | "attendance_record"
-  | "activity_registration"
-  | "member"
-  | "member_profile"
-  | "certificate"
-  | "team_join_application"
-  | "recruitment_application"
-  | "notification"
-  | "attachment";
+export type ExplainResourceType = ExplainResourceRefDto["type"];
 
 export const RESOURCE_TYPE_LABEL: Record<ExplainResourceType, string> = {
   activity: "活动",
-  attendance_sheet: "考勤单",
-  attendance_record: "考勤记录",
+  organization: "组织",
+  activity_publish_review: "活动发布审核",
+  attendance_settlement_version: "活动结算版本",
   activity_registration: "报名",
   member: "队员",
   member_profile: "队员档案",
@@ -125,8 +115,7 @@ export type ExplainBatchResultItem = ExplainAuthzBody & {
  * 批量权限解释（诊断读，≤200 项）：逐条返 allow/deny + reason + matchedGrant，
  * 与单条 explain 同一套 11 值枚举；deny 是 200 数据非错误。
  * `POST /api/admin/v1/authz/explain-batch`（rbac: `authz.explain-batch.decision`）。
- * 本轮先封装 API；批量诊断更适合供页面内部消费（如列表批量渲染按钮态），
- * 不做独立的人工批量输入 UI（蓝图 §7：诊断是排查工具，单条才是核心场景）。
+ * 角色绑定页的权限诊断抽屉可批量核对。
  */
 export const explainAuthzBatch = (items: ExplainBatchItem[]) =>
   http.request<Envelope<{ items: ExplainBatchResultItem[] }>>(
@@ -148,12 +137,19 @@ export type ActionStateResultItem = ActionStateItem & {
   reason: string;
 };
 
+/** 仅全局授权。登录时的有效权限列表还包含任职和组织范围内的权限。 */
+export const getMyGlobalPermissions = () =>
+  http.request<Envelope<{ permissions: string[] }>>(
+    "get",
+    "/api/system/v1/rbac/me/permissions"
+  );
+
 /**
  * 批量业务态闸（诊断读，调用者本人视角）：对一组 action×资源 返回
  * allowed + reason（authz 11 值 ∪ `state_forbidden`）；items 回显顺序=请求顺序；
  * deny 是 200 数据非错误。`POST /api/admin/v1/authz/action-state/batch`
  * （rbac: `authz.action-state.decision`）。
- * 本轮先封装 API，供未来列表页按钮态批量渲染消费（如工作台/总表的操作列）。
+ * 列表按钮和组织成员抽屉通过此接口核对当前可执行动作。
  */
 export const actionStateBatch = (items: ActionStateItem[]) =>
   http.request<Envelope<{ items: ActionStateResultItem[] }>>(

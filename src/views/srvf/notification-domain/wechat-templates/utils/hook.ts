@@ -5,33 +5,16 @@ import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
-import { getDictTypes, getDictItems } from "@/api/srvf-dict";
-import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 import WechatTemplateForm, { type WechatTemplateFormModel } from "../form.vue";
 import {
   getWechatTemplates,
   putWechatTemplate,
-  type WechatTemplate
+  type WechatTemplateListItem
 } from "@/api/srvf-notification";
 
-type TemplateRow = {
-  notificationTypeCode: string;
-  typeLabel: string;
-  templateId: string | null;
-  enabled: boolean;
-  remarks: string | null;
-  updatedAt: string | null;
-};
-
-function notificationTypeLabel(label: string, code: string) {
-  const name = label.trim();
-  return name && name !== code ? name : "未命名通知类型";
-}
+type TemplateRow = WechatTemplateListItem & { typeLabel: string };
 
 export function useWechatTemplates() {
-  const dict = useSrvfDictStoreHook();
-  dict.ensureTypes(["notification_type"]);
-
   const canRead = hasPerms("notification.read.record");
   const canUpdate = hasPerms("notification.update.template");
 
@@ -71,28 +54,6 @@ export function useWechatTemplates() {
     { label: "操作", fixed: "right" as const, width: 96, slot: "operation" }
   ];
 
-  /** 取 notification_type 字典项(全部类型;无 dict 权限 → 空) */
-  async function fetchTypeItems(): Promise<{ code: string; label: string }[]> {
-    try {
-      const { code, data } = await getDictTypes({
-        status: "ACTIVE",
-        pageSize: 100
-      });
-      if (code !== 0) return [];
-      const t = data.items.find(x => x.code === "notification_type");
-      if (!t) return [];
-      const res = await getDictItems({
-        typeId: t.id,
-        status: "ACTIVE",
-        pageSize: 100
-      });
-      if (res.code !== 0) return [];
-      return res.data.items.map(i => ({ code: i.code, label: i.label }));
-    } catch {
-      return [];
-    }
-  }
-
   async function onSearch() {
     if (!canRead) {
       dataList.value = [];
@@ -100,44 +61,19 @@ export function useWechatTemplates() {
     }
     loading.value = true;
     try {
-      const [typeItems, tplRes] = await Promise.all([
-        fetchTypeItems(),
-        getWechatTemplates()
-      ]);
-      const tplMap = new Map<string, WechatTemplate>();
-      if (tplRes.code === 0) {
-        tplRes.data.forEach(t => tplMap.set(t.notificationTypeCode, t));
-      }
-      // 字典类型为基底,叠加已配置模板
-      const rows: TemplateRow[] = typeItems.map(ti => {
-        const t = tplMap.get(ti.code);
-        return {
-          notificationTypeCode: ti.code,
-          typeLabel: notificationTypeLabel(ti.label, ti.code),
-          templateId: t?.templateId ?? null,
-          enabled: t?.enabled ?? false,
-          remarks: t?.remarks ?? null,
-          updatedAt: t?.updatedAt ?? null
-        };
-      });
-      // 防御:已配置但不在字典里的类型也并入
-      tplMap.forEach((t, code) => {
-        if (!rows.some(r => r.notificationTypeCode === code)) {
-          rows.push({
-            notificationTypeCode: code,
-            typeLabel: notificationTypeLabel(
-              dict.label("notification_type", code),
-              code
-            ),
-            templateId: t.templateId,
-            enabled: t.enabled,
-            remarks: t.remarks,
-            updatedAt: t.updatedAt
-          });
-        }
-      });
-      dataList.value = rows;
-    } catch (error: any) {
+      const { code, data } = await getWechatTemplates();
+      if (code !== 0 || !Array.isArray(data))
+        throw new Error("加载微信模板配置失败");
+      dataList.value = data.map(row => ({
+        ...row,
+        typeLabel:
+          row.notificationTypeLabel?.trim() ||
+          (row.notificationTypeLabel === null
+            ? `已失效（${row.notificationTypeCode}）`
+            : row.notificationTypeCode)
+      }));
+    } catch (error: unknown) {
+      dataList.value = [];
       message(bizErrorMessage(error, "加载微信模板配置失败"), {
         type: "error"
       });
@@ -147,6 +83,7 @@ export function useWechatTemplates() {
   }
 
   function openDialog(row: TemplateRow) {
+    if (!canUpdate || row.notificationTypeLabel == null) return;
     const initial: WechatTemplateFormModel = {
       notificationTypeCode: row.notificationTypeCode,
       typeLabel: row.typeLabel,

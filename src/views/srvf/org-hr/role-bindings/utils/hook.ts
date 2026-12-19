@@ -1,22 +1,40 @@
 import dayjs from "dayjs";
 import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
-import { h, reactive, ref, watch } from "vue";
+import { h, reactive, ref, toRaw, watch } from "vue";
 import { useRoute } from "vue-router";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
-import { hasPerms } from "@/utils/auth";
-import { addDialog } from "@/components/ReDialog";
+import {
+  hasPerms,
+  isCurrentSessionEpoch,
+  recentSessionEpoch
+} from "@/utils/auth";
+import {
+  addDialog,
+  dialogStore,
+  type DialogOptions
+} from "@/components/ReDialog";
 import { useSrvfList } from "@/srvf-kit";
 import { getRoleOptions, type RoleOptionItem } from "@/api/srvf-role";
 import { getUserOptions, type UserOptionItem } from "@/api/srvf-user";
 import {
-  getMemberOptions,
   getPositionAssignments,
-  type MemberOptionItem,
   type PositionAssignmentItem
 } from "@/api/srvf-position-assignment";
-import { getOrgOptions, type OrgOptionItem } from "@/api/srvf-organization";
+import {
+  getOrgOptions,
+  getOrgTreeOptions,
+  type OrgOptionItem
+} from "@/api/srvf-organization";
+import {
+  principalSearch,
+  collectOrganizationNames,
+  organizationScopeLabel,
+  organizationScopeActionBlockReason,
+  organizationScopeNotice,
+  organizationOptionLabel
+} from "./role-binding-view";
 import {
   getActivities,
   getActivityOptions,
@@ -86,6 +104,12 @@ function bindingRoleLabel(row: RoleBindingItem) {
  */
 export function useRoleBindings() {
   const route = useRoute();
+  const initialSessionEpoch = recentSessionEpoch.value;
+  const sessionChanged = ref(!isCurrentSessionEpoch(initialSessionEpoch));
+  const isCurrentSession = () =>
+    !sessionChanged.value && isCurrentSessionEpoch(initialSessionEpoch);
+  const ownedCreateDialogs = new Set<DialogOptions>();
+  const messageBoxClass = `srvf-role-binding-${Math.random().toString(36).slice(2)}`;
   const canRead = hasPerms("role-binding.read.record");
   const canCreate = hasPerms("role-binding.create.record");
   const canUpdate = hasPerms("role-binding.update.record");
@@ -133,6 +157,8 @@ export function useRoleBindings() {
   );
   const visibleActivityTitles = ref(new Map<string, string>());
   const pendingActivityIds = ref(new Set<string>());
+  const visibleOrganizationNames = ref(new Map<string, string>());
+  const pendingOrganizationIds = ref(new Set<string>());
 
   function isActivityLabelPending(row: RoleBindingItem) {
     return (
@@ -141,8 +167,37 @@ export function useRoleBindings() {
     );
   }
 
+  function organizationActionNotice(row: RoleBindingItem) {
+    return organizationScopeNotice(
+      row.scopeType,
+      row.scopeOrgId,
+      pendingOrganizationIds.value.has(row.scopeOrgId ?? ""),
+      visibleOrganizationNames.value
+    );
+  }
+
+  function isScopeActionBlocked(row: RoleBindingItem) {
+    return (
+      isActivityLabelPending(row) ||
+      Boolean(
+        organizationScopeActionBlockReason(
+          row.scopeType,
+          row.scopeOrgId,
+          pendingOrganizationIds.value.has(row.scopeOrgId ?? "")
+        )
+      )
+    );
+  }
+
   function bindingScopeLabel(row: RoleBindingItem) {
     const typeLabel = SCOPE_TYPE_LABEL[row.scopeType] ?? row.scopeType;
+    const organizationLabel = organizationScopeLabel(
+      row.scopeType,
+      row.scopeOrgId,
+      pendingOrganizationIds.value.has(row.scopeOrgId ?? ""),
+      visibleOrganizationNames.value
+    );
+    if (organizationLabel !== null) return organizationLabel;
     if (row.scopeType !== "ACTIVITY") return typeLabel;
     if (!row.scopeActivityId?.trim()) return typeLabel + "：未提供活动";
     if (isActivityLabelPending(row)) return typeLabel + "：正在读取活动名称";
@@ -210,6 +265,36 @@ export function useRoleBindings() {
     }
   }
 
+  async function loadVisibleOrganizationNames(
+    items: RoleBindingItem[],
+    isCurrent: () => boolean
+  ) {
+    visibleOrganizationNames.value = new Map();
+    const pending = reactive(
+      new Set(
+        items.flatMap(row =>
+          (row.scopeType === "ORGANIZATION" ||
+            row.scopeType === "ORGANIZATION_TREE") &&
+          row.scopeOrgId?.trim()
+            ? [row.scopeOrgId]
+            : []
+        )
+      )
+    );
+    pendingOrganizationIds.value = pending;
+    if (!pending.size) return;
+    try {
+      // 只使用当前用户有权读取的组织树；拒绝时明确名称不可用。
+      const { code, data } = await getOrgTreeOptions();
+      if (!isCurrent() || code !== 0) return;
+      visibleOrganizationNames.value = collectOrganizationNames(data);
+    } catch {
+      // 不通过更宽权限的接口或缓存猜测组织名称。
+    } finally {
+      pending.clear();
+    }
+  }
+
   const formRef = ref();
   const {
     dataList,
@@ -222,9 +307,32 @@ export function useRoleBindings() {
     handleSizeChange,
     handleCurrentChange
   } = useSrvfList<RoleBindingItem, RoleBindingListQuery>({
-    fetch: getRoleBindingsPage,
+    fetch: async params => {
+      const empty = () => ({
+        code: 0,
+        data: {
+          items: [],
+          total: 0,
+          page: params.page ?? 1,
+          pageSize: params.pageSize ?? 10
+        }
+      });
+      if (!isCurrentSession()) return empty();
+      try {
+        const result = await getRoleBindingsPage(params);
+        return isCurrentSession() ? result : empty();
+      } catch (error) {
+        if (!isCurrentSession()) return empty();
+        throw error;
+      }
+    },
     clearRowsOnLoad: true,
-    onLoaded: loadVisibleActivityTitles,
+    onLoaded: (items, isCurrent) => {
+      const current = () => isCurrent() && isCurrentSession();
+      if (!current()) return;
+      void loadVisibleActivityTitles(items, current);
+      void loadVisibleOrganizationNames(items, current);
+    },
     buildParams: () => ({
       expand: "role,principal",
       ...(principalTypeFilter.value
@@ -236,11 +344,37 @@ export function useRoleBindings() {
       ...(scopeTypeFilter.value ? { scopeType: scopeTypeFilter.value } : {}),
       ...(statusFilter.value ? { status: statusFilter.value } : {}),
       ...(includeExpired.value ? { includeExpired: true } : {}),
-      ...(keyword.value.trim() ? { q: keyword.value.trim() } : {})
+      ...principalSearch(keyword.value)
     }),
     errorMessage: "加载角色绑定失败",
     canRead
   });
+
+  // 切换账号后旧页面可能仍挂载；隐藏旧列表并作废待解析名称。
+  watch(
+    recentSessionEpoch,
+    epoch => {
+      if (epoch === initialSessionEpoch) return;
+      sessionChanged.value = true;
+      dataList.value = [];
+      visibleActivityTitles.value.clear();
+      visibleOrganizationNames.value.clear();
+      pendingActivityIds.value.clear();
+      pendingOrganizationIds.value.clear();
+      for (let i = dialogStore.value.length - 1; i >= 0; i--) {
+        if (ownedCreateDialogs.has(toRaw(dialogStore.value[i]))) {
+          dialogStore.value.splice(i, 1);
+        }
+      }
+      ownedCreateDialogs.clear();
+      document
+        .querySelectorAll<HTMLButtonElement>(
+          `.${messageBoxClass} .el-message-box__headerbtn`
+        )
+        .forEach(button => button.click());
+    },
+    { flush: "sync" }
+  );
 
   const principalTypeOptions = [
     { value: "", label: "全部主体类型" },
@@ -267,29 +401,23 @@ export function useRoleBindings() {
   /** 表单用下拉候选（各自懒加载一次;失败则对应选择器为空,不阻塞页面其余功能） */
   const roleOptions = ref<RoleOptionItem[]>([]);
   const userOptions = ref<UserOptionItem[]>([]);
-  const memberOptions = ref<MemberOptionItem[]>([]);
   const positionAssignmentOptions = ref<PositionAssignmentOption[]>([]);
   const orgOptions = ref<OrgOptionItem[]>([]);
   const activityOptions = ref<ActivityOptionItem[]>([]);
   let formOptionsResolved = false;
 
   async function ensureFormOptions() {
-    if (formOptionsResolved) return;
+    if (formOptionsResolved || !isCurrentSession()) return;
     formOptionsResolved = true;
     const tasks: Array<Promise<void>> = [
       getRoleOptions({ limit: 100 })
         .then(({ code, data }) => {
-          if (code === 0) roleOptions.value = data.items;
+          if (isCurrentSession() && code === 0) roleOptions.value = data.items;
         })
         .catch(() => {}),
       getUserOptions({ limit: 100 })
         .then(({ code, data }) => {
-          if (code === 0) userOptions.value = data.items;
-        })
-        .catch(() => {}),
-      getMemberOptions({ limit: 100 })
-        .then(({ code, data }) => {
-          if (code === 0) memberOptions.value = data.items;
+          if (isCurrentSession() && code === 0) userOptions.value = data.items;
         })
         .catch(() => {}),
       getPositionAssignments({
@@ -298,7 +426,7 @@ export function useRoleBindings() {
         expand: "member,position,organization"
       })
         .then(({ code, data }) => {
-          if (code === 0) {
+          if (isCurrentSession() && code === 0) {
             positionAssignmentOptions.value = data.items.map(
               (it: PositionAssignmentItem) => ({
                 id: it.id,
@@ -309,13 +437,26 @@ export function useRoleBindings() {
         })
         .catch(() => {}),
       getOrgOptions({ limit: 100 })
-        .then(({ code, data }) => {
-          if (code === 0) orgOptions.value = data.items;
+        .then(async ({ code, data }) => {
+          if (!isCurrentSession() || code !== 0) return;
+          let names = new Map<string, string>();
+          try {
+            const tree = await getOrgTreeOptions();
+            if (tree.code === 0) names = collectOrganizationNames(tree.data);
+          } catch {
+            // 目录读取失败时保留既有选项名称及唯一标识，不猜测层级。
+          }
+          if (!isCurrentSession()) return;
+          orgOptions.value = data.items.map(item => ({
+            ...item,
+            label: organizationOptionLabel(item.id, item.label, names)
+          }));
         })
         .catch(() => {}),
       getActivityOptions({ limit: 100 })
         .then(({ code, data }) => {
-          if (code === 0) activityOptions.value = data.items;
+          if (isCurrentSession() && code === 0)
+            activityOptions.value = data.items;
         })
         .catch(() => {})
     ];
@@ -408,7 +549,9 @@ export function useRoleBindings() {
 
   /** 新建：预检不通过时把 conflicts 写回同一份 ReDialog options.props（P1-C 同款两段式）。 */
   async function openCreateDialog() {
+    if (sessionChanged.value) return;
     await ensureFormOptions();
+    if (sessionChanged.value) return;
     const initial: RoleBindingFormModel = {
       principalType: "MEMBER",
       principalId: "",
@@ -418,11 +561,12 @@ export function useRoleBindings() {
       scopeActivityId: "",
       scopeResourceType: "",
       scopeResourceId: "",
-      startedAt: dayjs().format("YYYY-MM-DD"),
+      // 留空按建立时刻生效。预填本地日期会被解析为 UTC 零点。
+      startedAt: "",
       endedAt: "",
       note: ""
     };
-    addDialog({
+    const dialogOptions: DialogOptions = {
       title: "新建角色绑定",
       width: "800px",
       draggable: true,
@@ -434,16 +578,25 @@ export function useRoleBindings() {
         formInline: initial,
         roleOptions: roleOptions.value,
         userOptions: userOptions.value,
-        memberOptions: memberOptions.value,
         positionAssignmentOptions: positionAssignmentOptions.value,
         orgOptions: orgOptions.value,
         activityOptions: activityOptions.value,
         conflicts: []
       },
       contentRenderer: () => h(RoleBindingForm, { ref: formRef }),
+      closeCallBack: () => ownedCreateDialogs.delete(dialogOptions),
       beforeSure: (done, { options, closeLoading }) => {
+        if (sessionChanged.value) {
+          closeLoading();
+          message("登录状态已变化，请重新加载页面", { type: "warning" });
+          return;
+        }
         const curData = options.props.formInline as RoleBindingFormModel;
         formRef.value.getRef().validate(async (valid: boolean) => {
+          if (!isCurrentSession()) {
+            closeLoading();
+            return;
+          }
           if (!valid) {
             closeLoading();
             return;
@@ -471,24 +624,33 @@ export function useRoleBindings() {
           };
           try {
             const preview = await previewRoleBinding(body);
+            if (!isCurrentSession()) return;
             if (preview.code === 0 && !preview.data.valid) {
               options.props.conflicts = preview.data.conflicts;
               closeLoading();
               return;
             }
           } catch (error: any) {
+            if (!isCurrentSession()) return;
             message(roleBindingBizErrorMessage(error, "预检失败"), {
               type: "error"
             });
             closeLoading();
             return;
           }
+          if (sessionChanged.value) {
+            closeLoading();
+            message("登录状态已变化，请重新加载页面", { type: "warning" });
+            return;
+          }
           try {
             await createRoleBinding(body);
+            if (!isCurrentSession()) return;
             message("新建成功", { type: "success" });
             done();
             onSearch();
           } catch (error: any) {
+            if (!isCurrentSession()) return;
             message(roleBindingBizErrorMessage(error, "新建失败"), {
               type: "error"
             });
@@ -496,12 +658,14 @@ export function useRoleBindings() {
           }
         });
       }
-    });
+    };
+    ownedCreateDialogs.add(dialogOptions);
+    addDialog(dialogOptions);
   }
 
   /** 编辑：仅状态/任期/备注可改。 */
   function openEditDialog(row: RoleBindingItem) {
-    if (isActivityLabelPending(row)) return;
+    if (sessionChanged.value || isScopeActionBlocked(row)) return;
     ElMessageBox.prompt(
       `绑定：${bindingIdentity(row)}。修改备注（可空）。`,
       `编辑绑定 · ${row.role?.displayName ?? row.roleId}`,
@@ -509,15 +673,19 @@ export function useRoleBindings() {
         confirmButtonText: "保存",
         cancelButtonText: "取消",
         inputValue: row.note ?? "",
-        inputType: "textarea"
+        inputType: "textarea",
+        customClass: messageBoxClass
       }
     )
       .then(async ({ value }) => {
+        if (sessionChanged.value) return;
         try {
           await updateRoleBinding(row.id, { note: value || undefined });
+          if (!isCurrentSession()) return;
           message("修改成功", { type: "success" });
           onSearch();
         } catch (error: any) {
+          if (!isCurrentSession()) return;
           message(roleBindingBizErrorMessage(error, "修改失败"), {
             type: "error"
           });
@@ -528,7 +696,7 @@ export function useRoleBindings() {
 
   /** 暂停/恢复（status 在 ACTIVE/SUSPENDED 间切换）。 */
   function handleToggleSuspend(row: RoleBindingItem) {
-    if (isActivityLabelPending(row)) return;
+    if (sessionChanged.value || isScopeActionBlocked(row)) return;
     const next: BindingStatus =
       row.status === "SUSPENDED" ? "ACTIVE" : "SUSPENDED";
     const action = next === "SUSPENDED" ? "暂停" : "恢复";
@@ -542,15 +710,19 @@ export function useRoleBindings() {
       {
         confirmButtonText: "确定",
         cancelButtonText: "取消",
-        type: "warning"
+        type: "warning",
+        customClass: messageBoxClass
       }
     )
       .then(async () => {
+        if (sessionChanged.value) return;
         try {
           await updateRoleBinding(row.id, { status: next });
+          if (!isCurrentSession()) return;
           message(`${action}成功`, { type: "success" });
           onSearch();
         } catch (error: any) {
+          if (!isCurrentSession()) return;
           message(roleBindingBizErrorMessage(error, `${action}失败`), {
             type: "error"
           });
@@ -561,22 +733,26 @@ export function useRoleBindings() {
 
   /** 软删（status→ENDED，保历史）。 */
   function handleDelete(row: RoleBindingItem) {
-    if (isActivityLabelPending(row)) return;
+    if (sessionChanged.value || isScopeActionBlocked(row)) return;
     ElMessageBox.confirm(
       `${bindingIdentity(row)}。收回后，此绑定不再授予权限，绑定记录标记为结束并保留历史。`,
       "收回角色绑定",
       {
         confirmButtonText: "确认收回",
         cancelButtonText: "取消",
-        type: "warning"
+        type: "warning",
+        customClass: messageBoxClass
       }
     )
       .then(async () => {
+        if (sessionChanged.value) return;
         try {
           await deleteRoleBinding(row.id);
+          if (!isCurrentSession()) return;
           message("删除成功", { type: "success" });
           onSearch();
         } catch (error: any) {
+          if (!isCurrentSession()) return;
           message(roleBindingBizErrorMessage(error, "删除失败"), {
             type: "error"
           });
@@ -607,7 +783,9 @@ export function useRoleBindings() {
     dataList,
     pagination,
     bindingScopeLabel,
-    isActivityLabelPending,
+    isScopeActionBlocked,
+    organizationActionNotice,
+    sessionChanged,
     statusMeta,
     effectiveMeta,
     canResume,

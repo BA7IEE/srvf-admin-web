@@ -35,7 +35,7 @@ export type ActivityFormModel = {
   activityTypeCode: string;
   /** 承办组织节点 id（不允许根节点） */
   organizationId: string;
-  /** 开始时间（ISO 8601） */
+  /** 选择器中的北京时间（提交时转成 ISO 8601 时间点）。 */
   startAt: string;
   /** 结束时间（ISO 8601；须晚于 startAt） */
   endAt: string;
@@ -311,7 +311,7 @@ defineExpose({ getRef });
       </re-col>
 
       <re-col :value="12">
-        <el-form-item label="开始时间" prop="startAt">
+        <el-form-item label="开始时间（北京时间）" prop="startAt">
           <el-date-picker
             v-model="newFormInline.startAt"
             :disabled="terminalLocked"

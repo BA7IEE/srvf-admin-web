@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import {
   IMPORT_ROW_STATUS_LABEL,
   IMPORT_ROW_STATUS_TAG
@@ -26,6 +27,12 @@ const {
   runExecute
 } = useAnnouncementImport();
 
+const executed = computed(() => result.value?.phase === "executed");
+const statusLabels = computed(() =>
+  executed.value
+    ? { ...IMPORT_ROW_STATUS_LABEL, ok: "已创建" }
+    : IMPORT_ROW_STATUS_LABEL
+);
 function issueText(reasons: { bizCode: number | null; message: string }[]) {
   if (!reasons.length) return "—";
   return reasons
@@ -41,22 +48,17 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
       type="warning"
       :closable="false"
       show-icon
-      title="一次性上线初始化 / 批量换届工具——不是日常管理页"
+      title="适用于初始化或批量换届"
     >
       <p>
-        正常运营下建组织 / 任命 /
-        分管请到「组织与人事」各自常规页逐条操作。本页只在批量换届 /
-        初始化场景使用，粘贴运营或 AI 已从《任命公告》整理好的结构化 JSON，
-        <strong>先预览（零写入）核对逐行状态，再执行</strong>。执行阶段人只认
-        <code>memberNo</code>、组织只认
-        <code>code</code
-        >，姓名（<code>displayName</code>）仅供预览辅助核对，绝不自动按姓名落库。
+        日常变更请到「组织与人事」办理。导入公告时，先填父组织再填子组织，任职和分管可引用同批次的组织。
+        任职填写队员编号 <code>memberNo</code>，分管填写
+        <code>supervisorMemberNo</code>，姓名仅供核对。
       </p>
       <p class="mt-2">
-        若同一批次里任职 / 分管行引用了本批次新建的组织（<code>orgCode</code>
-        指向 <code>organizations[]</code> 里的新
-        <code>code</code
-        >），预览阶段会显示「组织节点不存在」——这是预览零写入的正常限制（新组织还没真的落库，查不到），不代表执行会失败；执行时会先建组织再处理引用它的行，属预期行为。
+        <strong>预览不会保存数据。</strong
+        >请核对每行结果。遇到受阻项请先检查队员归属、组织代码及上级组织。
+        确认执行后，只有符合条件的行会写入，已存在的行会跳过。
       </p>
     </el-alert>
 
@@ -83,7 +85,7 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
         <el-button
           type="primary"
           :loading="previewing"
-          :disabled="!canPreview"
+          :disabled="!canPreview || executing"
           @click="runPreview"
         >
           预览
@@ -96,19 +98,31 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
         >
           确认执行
         </el-button>
-        <span v-if="!readyToExecute && canExecute" class="action-hint">
-          请先对当前内容预览通过（内容变更后需重新预览）
+        <span v-if="!executing && readyToExecute" class="action-hint"
+          >预览完成，请核对逐行结果后再执行。</span
+        >
+        <span
+          v-if="
+            !readyToExecute &&
+            canExecute &&
+            !executing &&
+            !previewing &&
+            !executed
+          "
+          class="action-hint"
+        >
+          执行前请先预览，修改内容后需重新预览。
         </span>
       </div>
     </el-card>
 
     <el-card v-if="result" class="mt-4" shadow="never">
       <template #header>
-        <span>结果</span>
+        <span>{{ executed ? "执行结果" : "预览结果（尚未写入）" }}</span>
       </template>
       <div class="summary-row">
         <span>总行数 {{ result.summary.total }}</span>
-        <span>可创建 {{ result.summary.ok }}</span>
+        <span>{{ statusLabels.ok }} {{ result.summary.ok }}</span>
         <span>已存在（跳过） {{ result.summary.alreadyExists }}</span>
         <span>受阻 {{ result.summary.blocked }}</span>
         <span>待人工确认 {{ result.summary.needsManual }}</span>
@@ -128,14 +142,15 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
             <template #default="{ row }">
               <SrvfStatusTag
                 :value="row.status"
-                :label-dict="IMPORT_ROW_STATUS_LABEL"
+                :label-dict="statusLabels"
                 :tag-dict="IMPORT_ROW_STATUS_TAG"
                 size="small"
               />
             </template>
           </el-table-column>
           <el-table-column
-            label="结果 id"
+            v-if="executed"
+            label="结果 ID"
             min-width="160"
             prop="organizationId"
           />
@@ -153,7 +168,7 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
             label="memberNo"
             min-width="110"
           />
-          <el-table-column prop="row.displayName" label="姓名" min-width="90" />
+          <el-table-column prop="row.realName" label="姓名" min-width="90" />
           <el-table-column prop="row.orgCode" label="orgCode" min-width="140" />
           <el-table-column
             prop="row.positionCode"
@@ -164,7 +179,7 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
             <template #default="{ row }">
               <SrvfStatusTag
                 :value="row.status"
-                :label-dict="IMPORT_ROW_STATUS_LABEL"
+                :label-dict="statusLabels"
                 :tag-dict="IMPORT_ROW_STATUS_TAG"
                 size="small"
               />
@@ -176,7 +191,8 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
             prop="suggestedMemberNo"
           />
           <el-table-column
-            label="结果 id"
+            v-if="executed"
+            label="结果 ID"
             min-width="160"
             prop="positionAssignmentId"
           />
@@ -194,7 +210,7 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
             label="supervisorMemberNo"
             min-width="140"
           />
-          <el-table-column prop="row.displayName" label="姓名" min-width="90" />
+          <el-table-column prop="row.realName" label="姓名" min-width="90" />
           <el-table-column prop="row.orgCode" label="orgCode" min-width="140" />
           <el-table-column
             prop="row.scopeMode"
@@ -205,7 +221,7 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
             <template #default="{ row }">
               <SrvfStatusTag
                 :value="row.status"
-                :label-dict="IMPORT_ROW_STATUS_LABEL"
+                :label-dict="statusLabels"
                 :tag-dict="IMPORT_ROW_STATUS_TAG"
                 size="small"
               />
@@ -217,7 +233,8 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
             prop="suggestedMemberNo"
           />
           <el-table-column
-            label="结果 id"
+            v-if="executed"
+            label="结果 ID"
             min-width="160"
             prop="supervisionAssignmentId"
           />

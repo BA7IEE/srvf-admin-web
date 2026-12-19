@@ -8,14 +8,13 @@ export type ProfileOption = { label: string; value: string };
 
 /**
  * 队员档案弹窗表单模型（字段对齐后端 Create/Update DTO，见 @/api/srvf-member-profile）。
- * **本轮（3b）= Create DTO 全字段减 medicalNotes**（共 37：必填 10 + 可选 27）。
+ * **本轮（3b）= Create DTO 全字段减 medicalNotes**（必填 7 + 可选 27）。
  * medicalNotes（高敏感医疗嵌套数组）本轮不放进表单、不提交，留作后续。
  * 系统字段（id / memberId / 时间戳）由后端维护，前端不提交。
  */
 export type ProfileFormModel = {
   isEdit: boolean;
-  /* 必填 10 */
-  realName: string;
+  /* 必填 7 */
   /** 性别字典 code（typeCode=gender；必填） */
   genderCode: string;
   /** 出生日期（YYYY-MM-DD；必填） */
@@ -25,10 +24,6 @@ export type ProfileFormModel = {
   documentNumber: string;
   mobile: string;
   email: string;
-  /** 加入日期（YYYY-MM-DD；必填） */
-  joinedDate: string;
-  /** 加入来源字典 code（typeCode=join_source；必填） */
-  joinSourceCode: string;
   /** 是否授权个人信息使用（必填；switch） */
   privacyConsentSigned: boolean;
   /* 可选 27（medicalNotes 除外） */
@@ -91,15 +86,12 @@ const props = withDefaults(
     canReadSensitive: true,
     formInline: () => ({
       isEdit: false,
-      realName: "",
       genderCode: "",
       birthDate: "",
       documentTypeCode: "",
       documentNumber: "",
       mobile: "",
       email: "",
-      joinedDate: "",
-      joinSourceCode: "",
       privacyConsentSigned: false,
       ethnicityCode: "",
       politicalStatusCode: "",
@@ -149,7 +141,7 @@ const sensitiveLocked = computed(
 const opts = (type: string): ProfileOption[] => props.dictOptions?.[type] ?? [];
 
 /**
- * 仅前端必填存在性校验（10 必填里 9 个文本 / 下拉 / 日期；privacyConsentSigned 为 switch 恒有值）。
+ * 仅前端必填存在性校验（7 必填里 6 个文本 / 下拉 / 日期；privacyConsentSigned 为 switch 恒有值）。
  * 格式 / 字典合法性 / 业务规则一律由后端裁决，前端不复刻。
  *
  * `birthDate` / `email` 的必填在 `sensitiveLocked` 时**去掉**：这两项在无敏感权限时
@@ -158,7 +150,6 @@ const opts = (type: string): ProfileOption[] => props.dictOptions?.[type] ?? [];
  * documentNumber / mobile 不在此列——它们回填的是非空掩码串，必填天然满足。
  */
 const rules = computed<FormRules>(() => ({
-  realName: [{ required: true, message: "请输入真实姓名", trigger: "blur" }],
   genderCode: [
     { required: true, message: "请选择 / 输入性别", trigger: "change" }
   ],
@@ -178,12 +169,6 @@ const rules = computed<FormRules>(() => ({
   mobile: [{ required: true, message: "请输入本人手机", trigger: "blur" }],
   email: [
     { required: !sensitiveLocked.value, message: "请输入邮箱", trigger: "blur" }
-  ],
-  joinedDate: [
-    { required: true, message: "请选择加入日期", trigger: "change" }
-  ],
-  joinSourceCode: [
-    { required: true, message: "请选择 / 输入加入来源", trigger: "change" }
   ]
 }));
 
@@ -205,17 +190,6 @@ defineExpose({ getRef });
       <!-- ===== 必填身份 ===== -->
       <re-col>
         <el-divider content-position="left">必填身份</el-divider>
-      </re-col>
-
-      <re-col :value="12">
-        <el-form-item label="真实姓名" prop="realName">
-          <el-input
-            v-model="newFormInline.realName"
-            clearable
-            maxlength="64"
-            placeholder="真实姓名（必填；≤ 64）"
-          />
-        </el-form-item>
       </re-col>
 
       <re-col :value="12">
@@ -330,45 +304,6 @@ defineExpose({ getRef });
           <div v-if="sensitiveLocked" class="sensitive-field-hint">
             需「敏感信息查看」权限方可查看和编辑；保存不会覆盖后端真实值
           </div>
-        </el-form-item>
-      </re-col>
-
-      <re-col :value="12">
-        <el-form-item label="加入日期" prop="joinedDate">
-          <el-date-picker
-            v-model="newFormInline.joinedDate"
-            class="w-full!"
-            type="date"
-            value-format="YYYY-MM-DD"
-            placeholder="选择加入日期"
-          />
-        </el-form-item>
-      </re-col>
-
-      <re-col :value="12">
-        <el-form-item label="加入来源" prop="joinSourceCode">
-          <el-select
-            v-if="opts('join_source').length"
-            v-model="newFormInline.joinSourceCode"
-            class="w-full!"
-            clearable
-            filterable
-            placeholder="选择加入来源（join_source 字典）"
-          >
-            <el-option
-              v-for="o in opts('join_source')"
-              :key="o.value"
-              :label="o.label"
-              :value="o.value"
-            />
-          </el-select>
-          <el-input
-            v-else
-            v-model="newFormInline.joinSourceCode"
-            clearable
-            maxlength="64"
-            placeholder="加入来源字典 code（type=join_source）"
-          />
         </el-form-item>
       </re-col>
 

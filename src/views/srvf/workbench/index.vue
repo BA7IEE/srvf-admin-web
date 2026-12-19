@@ -7,6 +7,7 @@ import { dayjs } from "element-plus";
 import { useMediaQuery } from "@vueuse/core";
 import { PureTableBar } from "@/components/RePureTableBar";
 import { hasPerms } from "@/utils/auth";
+import { useMemberCreateAccess } from "../members-domain/members/utils/create-access";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import {
   useSrvfRecentsStoreHook,
@@ -14,6 +15,10 @@ import {
 } from "@/store/modules/srvfRecents";
 import { getDashboardSummary, type DashboardSummary } from "@/api/srvf-meta";
 import { useApprovalRegistrations } from "./utils/hook";
+import {
+  registrationIsCancellable,
+  registrationIsRejectable
+} from "@/views/srvf/activities-domain/registrations/utils/row-actions";
 import {
   APPROVALS_PATH,
   visibleApprovalQueues,
@@ -23,6 +28,7 @@ import { useWorkbenchDashboard } from "./utils/dashboard-hook";
 import AttendanceTrendChart from "./attendance-trend-chart.vue";
 import SetupProgressCard from "./setup-progress-card.vue";
 import PendingPublishReviews from "./publish-review/pending-list.vue";
+import SettlementReviews from "./settlement-review/index.vue";
 
 defineOptions({
   name: "SrvfWorkbench"
@@ -69,25 +75,32 @@ function calendarDayLabel(day: string) {
  * 快捷发起（工作台 v2,UX 升级蓝图 §4.4）：按创建权限显隐;
  * 带 ?create=1 跳目标列表页,目标页 onMounted 直开新建弹窗。
  */
-const quickActions = [
-  {
-    label: "新建活动",
-    path: "/srvf/activities-domain/activities",
-    perm: "activity.create.record"
-  },
-  {
-    label: "发通知",
-    path: "/srvf/notification-domain/notifications",
-    perm: "notification.create.record"
-  },
-  {
-    label: "录队员",
-    path: "/srvf/members-domain/members",
-    perm: "member.create.record"
-  }
-].filter(action => hasPerms(action.perm));
+const { canCreate: canCreateMember } = useMemberCreateAccess();
+const quickActions = computed(() =>
+  [
+    {
+      label: "新建活动",
+      path: "/srvf/activities-domain/activities",
+      perm: "activity.create.record"
+    },
+    {
+      label: "发通知",
+      path: "/srvf/notification-domain/notifications",
+      perm: "notification.create.record"
+    },
+    {
+      label: "录队员",
+      path: "/srvf/members-domain/members",
+      perm: "member.create.record"
+    }
+  ].filter(action =>
+    action.perm === "member.create.record"
+      ? canCreateMember.value
+      : hasPerms(action.perm)
+  )
+);
 
-function quickCreate(action: (typeof quickActions)[number]) {
+function quickCreate(action: { path: string }) {
   router.push({ path: action.path, query: { create: "1" } });
 }
 
@@ -188,25 +201,30 @@ const summaryCards = computed<SummaryCard[]>(() => {
   return cards;
 });
 
+let latestSummaryRead = 0;
+
 async function loadDashboardSummary() {
+  const read = ++latestSummaryRead;
   summaryLoading.value = true;
   summaryError.value = "";
   try {
     const { code, data } = await getDashboardSummary();
+    if (read !== latestSummaryRead) return;
     if (code === 0) {
       summary.value = data;
       return;
     }
     summary.value = null;
     summaryError.value = "工作台摘要暂不可用，审批队列不受影响";
-  } catch (error: any) {
+  } catch (error: unknown) {
+    if (read !== latestSummaryRead) return;
     summary.value = null;
     summaryError.value = bizErrorMessage(
       error,
       "工作台摘要加载失败，审批队列不受影响"
     );
   } finally {
-    summaryLoading.value = false;
+    if (read === latestSummaryRead) summaryLoading.value = false;
   }
 }
 
@@ -233,7 +251,7 @@ const {
   goCockpit: regGoCockpit,
   handleSizeChange: regHandleSizeChange,
   handleCurrentChange: regHandleCurrentChange
-} = useApprovalRegistrations();
+} = useApprovalRegistrations(loadDashboardSummary);
 
 const taskQueue = ref<HTMLElement>();
 const ACTIVITY_LIST = "/srvf/activities-domain/activities";
@@ -332,6 +350,7 @@ onMounted(() => {
       >
     </nav>
     <PendingPublishReviews v-if="activeQueue?.kind === 'publish'" />
+    <SettlementReviews v-else-if="activeQueue?.kind === 'settlements'" />
     <PureTableBar
       v-else-if="activeQueue?.kind === 'registrations'"
       :key="narrowApprovalQueue ? 'registration-compact' : 'registration-wide'"
@@ -445,9 +464,8 @@ onMounted(() => {
               </el-button>
               <el-dropdown
                 v-if="
-                  (regCanReject && row.statusCode === 'pending') ||
-                  (regCanCancel &&
-                    (row.statusCode === 'pending' || row.statusCode === 'pass'))
+                  (regCanReject && registrationIsRejectable(row.statusCode)) ||
+                  (regCanCancel && registrationIsCancellable(row.statusCode))
                 "
                 trigger="click"
               >
@@ -455,7 +473,9 @@ onMounted(() => {
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item
-                      v-if="regCanReject && row.statusCode === 'pending'"
+                      v-if="
+                        regCanReject && registrationIsRejectable(row.statusCode)
+                      "
                       @click="regHandleReject(row)"
                     >
                       审核拒绝
@@ -463,10 +483,11 @@ onMounted(() => {
                     <el-dropdown-item
                       v-if="
                         regCanCancel &&
-                        (row.statusCode === 'pending' ||
-                          row.statusCode === 'pass')
+                        registrationIsCancellable(row.statusCode)
                       "
-                      :divided="regCanReject && row.statusCode === 'pending'"
+                      :divided="
+                        regCanReject && registrationIsRejectable(row.statusCode)
+                      "
                       @click="regHandleCancel(row)"
                     >
                       代队员取消报名
@@ -579,7 +600,7 @@ onMounted(() => {
         </template>
       </div>
       <el-empty
-        v-else-if="!summaryLoading"
+        v-else-if="!summaryLoading && !summaryError"
         description="当前账号暂无可展示的工作台摘要块"
       />
       <div v-if="recentItems.length" class="recent-row">

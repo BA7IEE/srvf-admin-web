@@ -17,14 +17,18 @@ const show = ref(false);
 const inputRef = ref<HTMLInputElement>();
 const rowRefs = new Map<string, HTMLElement>();
 
-const { keyword, loading, groups, onInput, reset, jump } =
+const { keyword, loading, groups, searchFailed, onInput, retry, reset, jump } =
   useSrvfGlobalSearch();
 const recents = useSrvfRecentsStoreHook();
 
 const hasQuery = computed(() => keyword.value.trim().length > 0);
 const showRecents = computed(() => !hasQuery.value && recents.items.length > 0);
 const showEmpty = computed(
-  () => hasQuery.value && !loading.value && groups.value.length === 0
+  () =>
+    hasQuery.value &&
+    !loading.value &&
+    !searchFailed.value &&
+    groups.value.length === 0
 );
 
 function keyOf(item: SrvfJumpTarget) {
@@ -144,6 +148,21 @@ onKeyStroke(e => {
 
       <div class="srvf-global-search-content">
         <el-scrollbar max-height="calc(80vh - 140px)">
+          <div
+            v-if="hasQuery && searchFailed && !loading"
+            class="mb-2 flex items-center gap-2 px-1"
+            role="status"
+          >
+            <span>{{
+              groups.length
+                ? "部分搜索结果暂时无法加载"
+                : "搜索结果暂时无法加载"
+            }}</span>
+            <el-button link type="primary" @click="retry" @keydown.enter.stop>
+              重试
+            </el-button>
+          </div>
+
           <el-empty
             v-if="showEmpty"
             description="没有找到匹配的记录"

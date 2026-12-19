@@ -45,6 +45,7 @@ const props = withDefaults(
 );
 const emit = defineEmits<{
   (e: "mark", code: ThresholdCode, completed: boolean): void;
+  (e: "certificate-changed", applicationId: string): void;
 }>();
 
 /** 仅 verified/pending_evaluation 可标门槛（后端口径） */
@@ -60,7 +61,7 @@ function fmt(t?: string | null) {
   return t ? dayjs(t).format("YYYY-MM-DD HH:mm") : "—";
 }
 function marked(code: string) {
-  return props.app?.thresholdMarks?.[code] === true;
+  return Boolean(props.app?.thresholdMarks?.[code]);
 }
 /**
  * 模板里 `v-for` 出的是全部五项，类型上无法收窄到「可手标的三项」，
@@ -113,6 +114,13 @@ function onToggle(code: string, val: boolean) {
       <el-descriptions-item label="淘汰阶段">
         {{ app.eliminationStage ?? "—" }}
       </el-descriptions-item>
+      <el-descriptions-item
+        v-if="app.reviewNote"
+        label="人工复核说明"
+        :span="2"
+      >
+        {{ app.reviewNote }}
+      </el-descriptions-item>
       <el-descriptions-item label="评定备注" :span="2">
         {{ app.evaluationNote ?? "—" }}
       </el-descriptions-item>
@@ -155,6 +163,7 @@ function onToggle(code: string, val: boolean) {
       v-if="showCertificateClaims"
       :application-id="app.id"
       :promoted-member-id="app.promotedMemberId"
+      @changed="emit('certificate-changed', $event)"
     />
   </div>
   <el-empty v-else description="暂无详情" />

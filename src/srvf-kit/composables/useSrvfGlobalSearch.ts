@@ -2,6 +2,7 @@ import { ref, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 import dayjs from "dayjs";
 import { useDebounceFn } from "@vueuse/core";
+import { loadSearchGroup } from "./global-search-request";
 import { getRecentAccountId, hasPerms, recentSessionEpoch } from "@/utils/auth";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
@@ -103,7 +104,7 @@ const ACTIVITY_STATUS_LABEL_FALLBACK: Record<string, string> = {
  * - 招新：任务书标注可选，本轮不纳入。
  *
  * 每类查询前先 `hasPerms` 预判（活动列表端点无 RBAC 读码，登录即可调，不设门）；
- * 请求失败（含 30100）静默丢弃该类型分组，不整体报错。
+ * 无权分组省略；其他读取失败由面板提示，同时保留已返回的分组。
  */
 export function useSrvfGlobalSearch() {
   const router = useRouter();
@@ -114,6 +115,8 @@ export function useSrvfGlobalSearch() {
   const keyword = ref("");
   const loading = ref(false);
   const groups = shallowRef<SrvfSearchResultGroup[]>([]);
+  const searchFailed = ref(false);
+  let generation = 0;
 
   function buildActivityStatusLabelDict(): Record<string, string> {
     return Object.fromEntries(
@@ -130,20 +133,17 @@ export function useSrvfGlobalSearch() {
     );
   }
 
-  async function searchMembers(
-    q: string
-  ): Promise<SrvfSearchResultGroup | null> {
+  function searchMembers(q: string) {
     if (!hasPerms("member.read.record")) return null;
-    try {
-      const { code, data } = await getMembers({ q, pageSize: SEARCH_LIMIT });
-      if (code !== 0 || data.items.length === 0) return null;
-      return {
+    return loadSearchGroup(
+      () => getMembers({ q, pageSize: SEARCH_LIMIT }),
+      (items): SrvfSearchResultGroup => ({
         type: "member",
         label: GROUP_LABEL.member,
         statusLabelDict: MEMBER_STATUS_LABEL,
         statusTagDict: MEMBER_STATUS_TAG,
-        items: data.items.map(m => ({
-          type: "member" as const,
+        items: items.map(m => ({
+          type: "member",
           id: m.id,
           title: formatVisibleMember(m),
           statusValue: m.status,
@@ -151,26 +151,21 @@ export function useSrvfGlobalSearch() {
           routeParams: { id: m.id },
           path: `/srvf/members-domain/members/${m.id}`
         }))
-      };
-    } catch {
-      return null;
-    }
+      })
+    );
   }
 
-  async function searchActivities(
-    q: string
-  ): Promise<SrvfSearchResultGroup | null> {
-    // 活动列表端点是 [auth]-only、无 RBAC 读码（对齐 activities/utils/hook.ts 同一结论），不设 hasPerms 门。
-    try {
-      const { code, data } = await getActivities({ q, pageSize: SEARCH_LIMIT });
-      if (code !== 0 || data.items.length === 0) return null;
-      return {
+  function searchActivities(q: string) {
+    // 活动列表端点仅要求登录。
+    return loadSearchGroup(
+      () => getActivities({ q, pageSize: SEARCH_LIMIT }),
+      (items): SrvfSearchResultGroup => ({
         type: "activity",
         label: GROUP_LABEL.activity,
         statusLabelDict: buildActivityStatusLabelDict(),
         statusTagDict: ACTIVITY_STATUS_TAG,
-        items: data.items.map(a => ({
-          type: "activity" as const,
+        items: items.map(a => ({
+          type: "activity",
           id: a.id,
           title: a.title,
           subtitle: dayjs(a.startAt).format("YYYY-MM-DD HH:mm"),
@@ -179,78 +174,63 @@ export function useSrvfGlobalSearch() {
           routeParams: { id: a.id },
           path: `/srvf/activities-domain/activities/${a.id}`
         }))
-      };
-    } catch {
-      return null;
-    }
+      })
+    );
   }
 
-  async function searchOrganizations(
-    q: string
-  ): Promise<SrvfSearchResultGroup | null> {
+  function searchOrganizations(q: string) {
     if (!hasPerms("org.read.node")) return null;
-    try {
-      const { code, data } = await getOrgOptions({ q, limit: SEARCH_LIMIT });
-      if (code !== 0 || data.items.length === 0) return null;
-      return {
+    return loadSearchGroup(
+      () => getOrgOptions({ q, limit: SEARCH_LIMIT }),
+      (items): SrvfSearchResultGroup => ({
         type: "organization",
         label: GROUP_LABEL.organization,
-        items: data.items.map(o => ({
-          type: "organization" as const,
+        items: items.map(o => ({
+          type: "organization",
           id: o.id,
           title: o.label,
           subtitle: o.code ?? undefined,
-          // 无独立作战室路由，跳组织架构页定位（现有列表页不支持按 id 高亮，见组件里的提示）
+          // 无独立详情路由，跳组织架构列表。
           path: "/srvf/base-data/organizations"
         }))
-      };
-    } catch {
-      return null;
-    }
+      })
+    );
   }
 
-  async function searchContents(
-    q: string
-  ): Promise<SrvfSearchResultGroup | null> {
+  function searchContents(q: string) {
     if (!hasPerms("content.read.record")) return null;
-    try {
-      const { code, data } = await getContents({
-        keyword: q,
-        pageSize: SEARCH_LIMIT
-      });
-      if (code !== 0 || data.items.length === 0) return null;
-      return {
+    return loadSearchGroup(
+      () => getContents({ keyword: q, pageSize: SEARCH_LIMIT }),
+      (items): SrvfSearchResultGroup => ({
         type: "content",
         label: GROUP_LABEL.content,
         statusLabelDict: CONTENT_STATUS_LABEL,
         statusTagDict: CONTENT_STATUS_TAG,
-        items: data.items.map(c => ({
-          type: "content" as const,
+        items: items.map(c => ({
+          type: "content",
           id: c.id,
           title: c.title,
           statusValue: c.statusCode,
-          // 无独立详情路由，跳内容列表页（现有列表页不支持按 id 高亮，见组件里的提示）
+          // 无独立详情路由，跳内容列表。
           path: "/srvf/content-domain/contents"
         }))
-      };
-    } catch {
-      return null;
-    }
+      })
+    );
   }
 
-  async function runSearch(raw: string, epoch: number) {
-    if (epoch !== recentSessionEpoch.value) return;
+  async function runSearch(
+    q: string,
+    epoch: number,
+    requestGeneration: number
+  ) {
     const account = getRecentAccountId();
-    const q = raw.trim();
-    if (!q) {
-      groups.value = [];
-      loading.value = false;
-      return;
-    }
     const isCurrent = () =>
+      requestGeneration === generation &&
       epoch === recentSessionEpoch.value &&
       account === getRecentAccountId() &&
       keyword.value.trim() === q;
+    if (!isCurrent()) return;
+
     loading.value = true;
     try {
       const settled = await Promise.all([
@@ -259,11 +239,12 @@ export function useSrvfGlobalSearch() {
         searchOrganizations(q),
         searchContents(q)
       ]);
-      // 仅当仍是最新关键词时落地，避免慢请求覆盖后输入的结果
       if (isCurrent()) {
         groups.value = settled.filter(
-          (g): g is SrvfSearchResultGroup => g !== null
+          (group): group is SrvfSearchResultGroup =>
+            group !== null && group !== "failed"
         );
+        searchFailed.value = settled.includes("failed");
       }
     } finally {
       if (isCurrent()) loading.value = false;
@@ -273,18 +254,23 @@ export function useSrvfGlobalSearch() {
   const debouncedSearch = useDebounceFn(runSearch, 300);
 
   function onInput() {
-    if (!keyword.value.trim()) {
-      groups.value = [];
-      loading.value = false;
-      return;
-    }
-    debouncedSearch(keyword.value, recentSessionEpoch.value);
+    const requestGeneration = ++generation;
+    const q = keyword.value.trim();
+    groups.value = [];
+    searchFailed.value = false;
+    loading.value = Boolean(q);
+    if (q) debouncedSearch(q, recentSessionEpoch.value, requestGeneration);
+  }
+
+  function retry() {
+    const q = keyword.value.trim();
+    if (!q || loading.value) return;
+    void runSearch(q, recentSessionEpoch.value, ++generation);
   }
 
   function reset() {
     keyword.value = "";
-    groups.value = [];
-    loading.value = false;
+    onInput();
   }
 
   watch(recentSessionEpoch, reset, { flush: "sync" });
@@ -325,7 +311,9 @@ export function useSrvfGlobalSearch() {
     keyword,
     loading,
     groups,
+    searchFailed,
     onInput,
+    retry,
     reset,
     jump
   };

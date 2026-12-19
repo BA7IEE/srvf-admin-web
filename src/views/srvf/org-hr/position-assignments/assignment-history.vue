@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import dayjs from "dayjs";
 import {
-  ASSIGNMENT_STATUS_LABEL,
-  ASSIGNMENT_STATUS_TAG,
+  ASSIGNMENT_DISPLAY_LABEL,
+  ASSIGNMENT_DISPLAY_TAG,
+  assignmentDisplayStatus,
   type PositionAssignmentItem
 } from "@/api/srvf-position-assignment";
 import { SrvfStatusTag } from "@/srvf-kit";
@@ -35,14 +36,14 @@ function fmt(v: string | null) {
       <el-timeline-item
         v-for="item in props.items"
         :key="item.id"
-        :type="ASSIGNMENT_STATUS_TAG[item.status]"
+        :type="ASSIGNMENT_DISPLAY_TAG[assignmentDisplayStatus(item)]"
         :timestamp="`${fmt(item.startedAt)} ~ ${fmt(item.endedAt)}`"
       >
         <div class="history-row">
           <SrvfStatusTag
-            :value="item.status"
-            :label-dict="ASSIGNMENT_STATUS_LABEL"
-            :tag-dict="ASSIGNMENT_STATUS_TAG"
+            :value="assignmentDisplayStatus(item)"
+            :label-dict="ASSIGNMENT_DISPLAY_LABEL"
+            :tag-dict="ASSIGNMENT_DISPLAY_TAG"
             size="small"
           />
           <span v-if="item.isConcurrent" class="history-tag">兼任</span>

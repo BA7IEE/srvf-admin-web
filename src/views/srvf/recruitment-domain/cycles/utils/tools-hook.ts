@@ -11,7 +11,7 @@ import {
   batchMarkThreshold,
   exportApplications,
   PROMOTE_SKIP_REASON_LABEL,
-  THRESHOLD_CODES,
+  MANUAL_THRESHOLD_CODES,
   THRESHOLD_LABEL,
   EXPORT_FILTER_LABEL,
   type RecruitmentCycleStats,
@@ -42,7 +42,10 @@ async function blobErrorMessage(error: any, fallback: string) {
  * 跨条目/工作台级操作，供招新作战室 cockpit.vue 引入。
  * @param cycleId 招新轮次 id（来自路由参数）。
  */
-export function useRecruitmentTools(cycleId: string) {
+export function useRecruitmentTools(
+  cycleId: string,
+  onBatchMarked: () => void
+) {
   const canReadStats = hasPerms("recruitment-application.read.record");
   const canPromote = hasPerms("recruitment-application.promote.member");
   const canMarkThreshold = hasPerms("recruitment-application.mark.threshold");
@@ -52,18 +55,22 @@ export function useRecruitmentTools(cycleId: string) {
   const stats = ref<RecruitmentCycleStats | null>(null);
   const statsLoading = ref(false);
 
+  let statsRequest = 0;
   async function loadStats() {
     if (!canReadStats || !cycleId) return;
+    const request = ++statsRequest;
     statsLoading.value = true;
     try {
       const { code, data } = await getCycleStats(cycleId);
-      if (code === 0) stats.value = data;
+      if (request === statsRequest) stats.value = code === 0 ? data : null;
     } catch (error: any) {
+      if (request !== statsRequest) return;
+      stats.value = null;
       message(bizErrorMessage(error, "加载工作台数据失败"), {
         type: "error"
       });
     } finally {
-      statsLoading.value = false;
+      if (request === statsRequest) statsLoading.value = false;
     }
   }
 
@@ -101,8 +108,14 @@ export function useRecruitmentTools(cycleId: string) {
       const { code, data } = await promoteRecruitmentCycle(cycleId);
       if (code === 0) {
         precheckVisible.value = false;
+        const ageSkipped = data.skipped.filter(
+          row => row.reason === "age-out-of-range"
+        ).length;
+        const ageSummary = ageSkipped
+          ? `，其中 ${ageSkipped} 人不符合发号日年龄条件`
+          : "";
         ElMessageBox.alert(
-          `已发放编号 ${data.promotedCount} 人；跳过 ${data.skippedCount} 人（缺登录方式或资料不全，需手动建档）。`,
+          `已发放编号 ${data.promotedCount} 人。跳过 ${data.skippedCount} 人${ageSummary}。`,
           "发放结果",
           { confirmButtonText: "知道了", type: "success" }
         );
@@ -119,8 +132,8 @@ export function useRecruitmentTools(cycleId: string) {
   const batchMarkVisible = ref(false);
   const batchMarkSubmitting = ref(false);
   const batchMarkResult = ref<BatchMarkThresholdResult | null>(null);
-  const batchMarkThresholdCode = ref<(typeof THRESHOLD_CODES)[number]>(
-    THRESHOLD_CODES[0]
+  const batchMarkThresholdCode = ref<(typeof MANUAL_THRESHOLD_CODES)[number]>(
+    MANUAL_THRESHOLD_CODES[0]
   );
   const batchMarkCompleted = ref(true);
   /** 每行一条，逗号分隔"手机,姓名"或纯"临时编号"；前端解析,不引入 xlsx 依赖(§4.2 红线)。 */
@@ -131,7 +144,7 @@ export function useRecruitmentTools(cycleId: string) {
     batchMarkVisible.value = true;
     batchMarkResult.value = null;
     batchMarkRawText.value = "";
-    batchMarkThresholdCode.value = THRESHOLD_CODES[0];
+    batchMarkThresholdCode.value = MANUAL_THRESHOLD_CODES[0];
     batchMarkCompleted.value = true;
   }
 
@@ -159,6 +172,7 @@ export function useRecruitmentTools(cycleId: string) {
       message("请至少输入一行匹配数据", { type: "warning" });
       return;
     }
+    batchMarkResult.value = null;
     batchMarkSubmitting.value = true;
     try {
       const { code, data } = await batchMarkThreshold({
@@ -169,6 +183,7 @@ export function useRecruitmentTools(cycleId: string) {
       });
       if (code === 0) {
         batchMarkResult.value = data;
+        onBatchMarked();
         message(
           `已标记 ${data.marked} / 共 ${data.total} 条（不匹配 ${data.unmatched}，失败 ${data.failed}）`,
           { type: data.failed || data.unmatched ? "warning" : "success" }
@@ -223,7 +238,7 @@ export function useRecruitmentTools(cycleId: string) {
     batchMarkThresholdCode,
     batchMarkCompleted,
     batchMarkRawText,
-    THRESHOLD_CODES,
+    MANUAL_THRESHOLD_CODES,
     THRESHOLD_LABEL,
     openBatchMark,
     submitBatchMark,

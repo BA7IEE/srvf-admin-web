@@ -21,7 +21,7 @@ const typeOptions = computed(() => {
   const options = new Map(COMMON_OWNER_TYPES);
   for (const entry of props.typeConfigs)
     options.set(entry.code, entry.displayName);
-  return options;
+  return [...options].filter(([code]) => props.canViewOwner(code));
 });
 const canSearchUsers = computed(() => hasPerms("user.read.account"));
 const ownerType = computed(() => model.value.ownerType);

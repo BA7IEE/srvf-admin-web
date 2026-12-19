@@ -1,3 +1,7 @@
+import type {
+  WechatSubscribeTemplateDto,
+  WechatSubscribeTemplateListItemDto
+} from "../../.generated/admin/types";
 import { http } from "@/utils/http";
 
 type Envelope<T> = { code: number; message: string; data: T };
@@ -85,15 +89,8 @@ export type SendSmsResult = {
   skipped: number;
 };
 
-/** 微信订阅模板配置项(后端 `WechatSubscribeTemplateDto`)。 */
-export type WechatTemplate = {
-  notificationTypeCode: string;
-  templateId: string | null;
-  enabled: boolean;
-  remarks: string | null;
-  updatedBy: string | null;
-  updatedAt: string;
-};
+export type WechatTemplate = WechatSubscribeTemplateDto;
+export type WechatTemplateListItem = WechatSubscribeTemplateListItemDto;
 
 export type NotificationListResult = Envelope<PageResult<NotificationListItem>>;
 export type NotificationDetailResult = Envelope<NotificationDetail>;
@@ -168,7 +165,7 @@ export const sendNotificationSms = (id: string, confirmed: boolean) =>
 
 /** 列微信订阅模板配置 `GET .../notification-wechat-templates`(rbac: `notification.read.record`)。 */
 export const getWechatTemplates = () =>
-  http.request<Envelope<WechatTemplate[]>>(
+  http.request<Envelope<WechatTemplateListItem[]>>(
     "get",
     "/api/admin/v1/notification-wechat-templates"
   );

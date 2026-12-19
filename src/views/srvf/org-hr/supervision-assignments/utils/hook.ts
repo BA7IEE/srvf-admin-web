@@ -75,26 +75,26 @@ export function useSupervisionAssignments() {
     { value: "", label: "全部（含历史）" },
     ...Object.keys(SUPERVISION_STATUS_LABEL).map(code => ({
       value: code,
-      label: SUPERVISION_STATUS_LABEL[code]
+      label:
+        code === "ACTIVE"
+          ? "在册（含未生效及过期）"
+          : SUPERVISION_STATUS_LABEL[code]
     }))
   ];
 
-  const memberOptions = ref<MemberOptionItem[]>([]);
   const orgOptions = ref<OrgOptionItem[]>([]);
   let formOptionsResolved = false;
   async function ensureFormOptions() {
     if (formOptionsResolved) return;
-    const [members, organizations] = await Promise.allSettled([
-      getMemberOptions({ limit: 100 }),
-      getOrgOptions({ limit: 100 })
-    ]);
-    const hasMembers =
-      members.status === "fulfilled" && members.value.code === 0;
-    const hasOrganizations =
-      organizations.status === "fulfilled" && organizations.value.code === 0;
-    if (hasMembers) memberOptions.value = members.value.data.items;
-    if (hasOrganizations) orgOptions.value = organizations.value.data.items;
-    formOptionsResolved = hasMembers && hasOrganizations;
+    try {
+      const organizations = await getOrgOptions({ limit: 100 });
+      if (organizations.code === 0) {
+        orgOptions.value = organizations.data.items;
+        formOptionsResolved = true;
+      }
+    } catch {
+      // 下次打开时可重试，不阻断分管人的独立读取。
+    }
   }
 
   const columns: TableColumnList = [
@@ -160,10 +160,7 @@ export function useSupervisionAssignments() {
     try {
       await ensureFormOptions();
       if (row) {
-        supervisor = memberOptions.value.find(
-          option => option.id === row.supervisorMemberId
-        );
-        if (!supervisor && row.supervisor?.memberNo) {
+        if (row.supervisor?.memberNo) {
           const result = await getMemberOptions({
             q: row.supervisor.memberNo,
             limit: 20
@@ -237,11 +234,7 @@ export function useSupervisionAssignments() {
       sureBtnLoading: true,
       props: {
         formInline: initial,
-        memberOptions:
-          supervisor &&
-          !memberOptions.value.some(option => option.id === supervisor.id)
-            ? [supervisor, ...memberOptions.value]
-            : memberOptions.value,
+        initialMemberOptions: supervisor ? [supervisor] : [],
         orgOptions: orgOptions.value,
         coveragePreview: null,
         coverageLoading: false

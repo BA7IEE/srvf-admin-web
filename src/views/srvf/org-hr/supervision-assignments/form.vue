@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import type { FormRules } from "element-plus";
-import type { MemberOptionItem } from "@/api/srvf-position-assignment";
+import MemberSearchSelect from "@/views/srvf/components/member-search-select.vue";
 import type { OrgOptionItem } from "@/api/srvf-organization";
 import type { SupervisionScopeMode } from "@/api/srvf-supervision";
 
@@ -17,7 +17,7 @@ export type SupervisionFormModel = {
 const props = withDefaults(
   defineProps<{
     formInline?: SupervisionFormModel;
-    memberOptions?: MemberOptionItem[];
+    initialMemberOptions?: Array<{ id: string; label: string }>;
     orgOptions?: OrgOptionItem[];
     /** 覆盖范围预演结果（展示型,非阻塞;父级调 coverage-preview 后写回同一份 options.props） */
     coveragePreview?: string[] | null;
@@ -32,7 +32,7 @@ const props = withDefaults(
       endedAt: "",
       note: ""
     }),
-    memberOptions: () => [],
+    initialMemberOptions: () => [],
     orgOptions: () => [],
     coveragePreview: null,
     coverageLoading: false
@@ -69,19 +69,10 @@ defineExpose({ getRef });
     <el-row :gutter="16">
       <el-col :xs="24" :sm="12">
         <el-form-item label="分管人" prop="supervisorMemberId">
-          <el-select
+          <MemberSearchSelect
             v-model="form.supervisorMemberId"
-            filterable
-            placeholder="选择分管人"
-            class="w-full"
-          >
-            <el-option
-              v-for="opt in props.memberOptions"
-              :key="opt.id"
-              :label="`${opt.label}（${opt.memberNo}）`"
-              :value="opt.id"
-            />
-          </el-select>
+            :initial-options="props.initialMemberOptions"
+          />
         </el-form-item>
       </el-col>
       <el-col :xs="24" :sm="12">

@@ -14,6 +14,7 @@ import {
   updateMemberEmergencyContact,
   deleteMemberEmergencyContact,
   type EmergencyContactItem,
+  type UpdateEmergencyContactBody,
   type CreateEmergencyContactBody
 } from "@/api/srvf-emergency-contact";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
@@ -125,7 +126,7 @@ export function useEmergencyContacts(externalMemberId: string) {
   }
 
   /** 掩码特征：后端四个 mask 函数产出的值都必然含 `*`（张* / 138****1234 / 广东省深圳市******）。 */
-  const looksMasked = (v?: string) => !!v && v.includes("*");
+  const looksMasked = (v?: string | null) => !!v && v.includes("*");
 
   /**
    * 编辑提交体 = buildBody 再剔除「掩码回写」风险字段（后端 v0.42 紧急联系人四出口掩码化）。
@@ -140,16 +141,32 @@ export function useEmergencyContacts(externalMemberId: string) {
    * 只用于编辑；新建走 buildBody 原样提交（新建时用户录的就是真实值，无掩码可言）。
    */
   function buildUpdateBody(
-    m: EmergencyContactFormModel
-  ): Partial<CreateEmergencyContactBody> {
-    const body: Partial<CreateEmergencyContactBody> = buildBody(m);
+    m: EmergencyContactFormModel,
+    original: EmergencyContactItem
+  ): UpdateEmergencyContactBody {
+    const body: UpdateEmergencyContactBody = buildBody(m);
     if (!canReadSensitive || looksMasked(body.contactName))
       delete body.contactName;
     if (!canReadSensitive || looksMasked(body.phonePrimary))
       delete body.phonePrimary;
-    if (!canReadSensitive || looksMasked(body.phoneBackup))
+    if (
+      !canReadSensitive ||
+      looksMasked(body.phoneBackup) ||
+      looksMasked(original.phoneBackup)
+    ) {
       delete body.phoneBackup;
-    if (!canReadSensitive || looksMasked(body.address)) delete body.address;
+    } else if (!m.phoneBackup && original.phoneBackup) {
+      body.phoneBackup = null;
+    }
+    if (
+      !canReadSensitive ||
+      looksMasked(body.address) ||
+      looksMasked(original.address)
+    ) {
+      delete body.address;
+    } else if (!m.address && original.address) {
+      body.address = "";
+    }
     return body;
   }
 
@@ -196,7 +213,7 @@ export function useEmergencyContacts(externalMemberId: string) {
               await updateMemberEmergencyContact(
                 memberId.value,
                 row.id,
-                buildUpdateBody(curData)
+                buildUpdateBody(curData, row)
               );
               message("修改成功", { type: "success" });
             } else {

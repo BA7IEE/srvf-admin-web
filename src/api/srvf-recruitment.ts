@@ -132,8 +132,8 @@ export const getPublicityList = (id: string) =>
 
 /* ============================ 招新报名 application ============================ */
 
-/** 门槛标记（后端 inline object,键为 THRESHOLD_CODES,值 boolean；松类型防御取值）。 */
-export type ThresholdMarks = Record<string, boolean> | null;
+/** 已完成门槛的标记，保留后端返回的完成时间和操作人。 */
+export type ThresholdMarks = Record<string, { at: string; by: string }> | null;
 
 /** 招新报名（后端 `RecruitmentApplicationAdminDto`）。列表掩码身份证/手机,详情全显（读 PII 记审计）。 */
 export type RecruitmentApplication = {
@@ -173,6 +173,8 @@ export type RecruitmentApplication = {
   hasIdCardImage: boolean;
   thresholdMarks: ThresholdMarks;
   thresholdsComplete: boolean;
+  /** 仅有敏感查看权的单条详情可读。 */
+  reviewNote?: string | null;
   evaluationNote: string | null;
   promotedMemberId: string | null;
   needsManualBuild: boolean;
@@ -347,6 +349,7 @@ export const PROMOTE_SKIP_REASON_LABEL: Record<string, string> = {
   "missing-login-channel": "没有微信也没有已验证手机，无法建登录账号",
   "duplicate-openid-in-batch": "同一微信号在本批里重复出现",
   "duplicate-phone-in-batch": "同一手机号在本批里重复出现",
+  "age-out-of-range": "发号日未达到 18 至 60 周岁条件",
   "missing-derived-field": "缺生日或性别等派生信息，需先补录",
   "incomplete-data": "报名资料不完整，需先补录"
 };
@@ -408,7 +411,7 @@ export type BatchMarkThresholdMatch = {
 export type BatchMarkThresholdBody = {
   /** 强烈建议限定轮次去歧义;缺省跨全部未软删报名匹配 */
   cycleId?: string;
-  thresholdCode: "patrol1" | "patrol2" | "training" | "redCross" | "bsafe";
+  thresholdCode: (typeof MANUAL_THRESHOLD_CODES)[number];
   completed: boolean;
   matches: BatchMarkThresholdMatch[];
 };

@@ -79,6 +79,7 @@ export function projectReview(
   if (policies) result.issues.push(...policies.issues);
   if (
     review.snapshot.schemaVersion === 9 &&
+    !policies?.activityContributionOnlyInitial &&
     [review.snapshot, review.snapshot.base].some(
       value =>
         !objectValue(value) ||
@@ -105,6 +106,14 @@ export function projectReview(
       result.issues.push("指标要求未配置或冻结选择不完整。");
   }
   if (review.requestType === "change") {
+    if (
+      Array.isArray(snapshot.sessions) &&
+      !snapshot.sessions.some(
+        session => objectValue(session) && session.statusCode === "scheduled"
+      )
+    ) {
+      result.issues.push("变更后至少需要保留一个有效场次。请退回修改。");
+    }
     const children = changeFacts(review);
     if (children) result.sections.unshift({ label: "本次变更", children });
     else

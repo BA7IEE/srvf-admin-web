@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { bizErrorMessage } from "@/api/srvf-error";
 import { ElMessageBox } from "element-plus";
-import { computed, ref, onMounted } from "vue";
+import { computed, onBeforeUnmount, ref, onMounted } from "vue";
 import { message } from "@/utils/message";
-import { hasPerms } from "@/utils/auth";
+import { hasPerms, recentSessionEpoch } from "@/utils/auth";
 import { getPermissions } from "@/api/srvf-permission";
 import {
+  confirmRolePermissionChange,
   getRolePermissionSet,
   previewRolePermissionSet,
   replaceRolePermissionSet,
   roleBizErrorMessage,
   ROLE_PERMISSION_WRITE_CODES,
+  type ReplaceRolePermissionsBody,
   type RoleItem,
   type RolePermissionSet
 } from "@/api/srvf-role";
@@ -49,6 +51,14 @@ const readOnlyReason = computed(() => {
 
 const PAGE_SIZE = 100;
 const MAX_TARGET_SIZE = 100;
+const STEP_UP_REQUIRED = 30112;
+const STEP_UP_INVALID = 10008;
+let disposed = false;
+
+function errorCode(error: unknown) {
+  return (error as { response?: { data?: { code?: number } } })?.response?.data
+    ?.code;
+}
 
 async function fetchCatalogCodes() {
   const codes: string[] = [];
@@ -115,8 +125,8 @@ async function handleRejection(code: number | undefined, detail: string) {
     return;
   }
   message(
-    code === 30112
-      ? "此变更需要二次验证，当前抽屉无法完成验证，未提交。"
+    code === STEP_UP_INVALID || code === STEP_UP_REQUIRED
+      ? "本次身份验证已失效，请重新验证后再保存。"
       : detail,
     { type: "error" }
   );
@@ -139,15 +149,73 @@ async function save(): Promise<boolean | undefined> {
     return;
   }
 
-  const body = {
+  const body: ReplaceRolePermissionsBody = {
     permissionCodes,
     expectedRevision: current.permissionRevision
   };
   const roleId = props.role.id;
+  const session = recentSessionEpoch.value;
+  const stillCurrent = () =>
+    !disposed &&
+    session === recentSessionEpoch.value &&
+    props.role.id === roleId &&
+    snapshot.value === current &&
+    canEdit.value;
+
   saving.value = true;
   try {
-    const preview = await previewRolePermissionSet(roleId, body);
-    if (preview.code !== 0 || !preview.data.valid || !preview.data.outcome) {
+    let preview = await previewRolePermissionSet(roleId, body);
+    if (!stillCurrent()) return;
+
+    let proofExpiresAt: number | undefined;
+    if (
+      preview.data?.blockingIssues?.[0]?.bizCode === STEP_UP_REQUIRED ||
+      preview.code === STEP_UP_REQUIRED
+    ) {
+      const prompt = await ElMessageBox.prompt(
+        "此权限变更需确认身份。请输入当前登录账号的密码。",
+        "验证当前密码",
+        {
+          inputType: "password",
+          inputPlaceholder: "当前密码",
+          inputValidator: value => value.length > 0 || "请输入当前密码",
+          confirmButtonText: "验证",
+          cancelButtonText: "取消",
+          closeOnClickModal: false,
+          type: "warning"
+        }
+      ).catch(() => undefined);
+      if (!prompt || !stillCurrent()) return;
+
+      const proof = await confirmRolePermissionChange(
+        roleId,
+        body,
+        prompt.value
+      ).catch(error => {
+        if (stillCurrent()) {
+          const detail =
+            errorCode(error) === STEP_UP_INVALID
+              ? "当前密码验证未通过，请重新输入密码。"
+              : bizErrorMessage(error, "身份验证失败");
+          message(detail, { type: "error" });
+        }
+      });
+      if (!proof || !stillCurrent()) return;
+      proofExpiresAt = Date.parse(proof.data?.expiresAt);
+      if (
+        proof.code !== 0 ||
+        !proof.data?.stepUpToken ||
+        !Number.isFinite(proofExpiresAt)
+      ) {
+        message("未取得有效的身份验证凭据，请重新验证。", { type: "error" });
+        return;
+      }
+      body.stepUpToken = proof.data.stepUpToken;
+      preview = await previewRolePermissionSet(roleId, body);
+      if (!stillCurrent()) return;
+    }
+
+    if (preview.code !== 0 || !preview.data?.valid || !preview.data?.outcome) {
       const issue = preview.data?.blockingIssues?.[0];
       await handleRejection(
         issue?.bizCode ?? preview.code,
@@ -173,9 +241,14 @@ async function save(): Promise<boolean | undefined> {
       () => true,
       () => false
     );
-    if (!confirmed || !canEdit.value) return;
+    if (!confirmed || !stillCurrent()) return;
+    if (proofExpiresAt !== undefined && Date.now() >= proofExpiresAt) {
+      await handleRejection(STEP_UP_INVALID, "");
+      return;
+    }
 
     const result = await replaceRolePermissionSet(roleId, body);
+    if (!stillCurrent()) return;
     if (result.code !== 0) {
       await handleRejection(result.code, result.message);
       return;
@@ -183,9 +256,12 @@ async function save(): Promise<boolean | undefined> {
     message("权限点已保存", { type: "success" });
     return true;
   } catch (error) {
-    const code = (error as { response?: { data?: { code?: number } } })
-      ?.response?.data?.code;
-    await handleRejection(code, roleBizErrorMessage(error, "保存权限点失败"));
+    if (stillCurrent()) {
+      await handleRejection(
+        errorCode(error),
+        roleBizErrorMessage(error, "保存权限点失败")
+      );
+    }
   } finally {
     saving.value = false;
   }
@@ -194,6 +270,9 @@ async function save(): Promise<boolean | undefined> {
 defineExpose({ save, saving });
 
 onMounted(loadData);
+onBeforeUnmount(() => {
+  disposed = true;
+});
 </script>
 
 <template>

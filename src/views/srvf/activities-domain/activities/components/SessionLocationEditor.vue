@@ -29,6 +29,14 @@ const selected = ref<ManagedSessionLocation>();
 const address = ref("");
 const point = ref<MapLocation>();
 const notice = ref("");
+
+class SessionLocationError extends Error {}
+
+function locationNotice(error: unknown, fallback: string) {
+  return error instanceof SessionLocationError
+    ? error.message
+    : bizErrorMessage(error, fallback);
+}
 let active = true;
 onBeforeUnmount(() => {
   active = false;
@@ -101,13 +109,14 @@ async function readPage(target: number) {
   const minimum = await minimumEditableSessions();
   if (minimum === null) {
     eligible.value = open.value = false;
-    throw new Error("活动状态或编辑权限有变化，请刷新核对。");
+    throw new SessionLocationError("活动状态或编辑权限有变化，请刷新核对。");
   }
   const response = await getManagedSessionLocations(props.activityId, target);
-  if (response.code !== 0) throw new Error("未能读取场次，请重试。");
+  if (response.code !== 0)
+    throw new SessionLocationError("未能读取场次，请重试。");
   if (response.data.total < minimum) {
     eligible.value = open.value = false;
-    throw new Error("场次已有变化，请刷新后在草稿中核对地点。");
+    throw new SessionLocationError("场次已有变化，请刷新后在草稿中核对地点。");
   }
   return response.data;
 }
@@ -132,7 +141,7 @@ async function load(target: number) {
     choose();
     open.value = true;
   } catch (error) {
-    if (active) notice.value = bizErrorMessage(error, "无法读取场次");
+    if (active) notice.value = locationNotice(error, "无法读取场次");
   } finally {
     busy.value = false;
   }
@@ -161,7 +170,9 @@ async function save() {
       latest.longitude !== original.longitude ||
       latest.latitude !== original.latitude
     )
-      throw new Error("本场地点或状态有变化，请关闭后重新打开核对。");
+      throw new SessionLocationError(
+        "本场地点或状态有变化，请关闭后重新打开核对。"
+      );
 
     if (props.status === "draft") {
       const result = await updateDraftSessionLocation(
@@ -171,7 +182,7 @@ async function save() {
       );
       if (!active) return;
       if (result.code !== 0 || result.data?.sessionId !== original.sessionId)
-        throw new Error("未取得本场次的保存回执，请刷新核对。");
+        throw new SessionLocationError("未取得本场次的保存回执，请刷新核对。");
       rows.value = items.map(row =>
         row.sessionId === original.sessionId ? result.data : row
       );
@@ -191,14 +202,14 @@ async function save() {
         result.data.requestType !== "change" ||
         result.data.status !== "pending"
       )
-        throw new Error("未取得本活动的待审回执，请刷新核对。");
+        throw new SessionLocationError("未取得本活动的待审回执，请刷新核对。");
       eligible.value = open.value = false;
       choose();
       notice.value = "本场次地点变更已提交审核，通过后生效。";
     }
   } catch (error) {
     if (active)
-      notice.value = bizErrorMessage(error, "请刷新核对场次及审核状态");
+      notice.value = locationNotice(error, "请刷新核对场次及审核状态");
   } finally {
     busy.value = false;
   }
