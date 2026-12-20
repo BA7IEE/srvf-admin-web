@@ -511,7 +511,9 @@ export function useCertificates(externalMemberId: string) {
     }
     addDialog({
       title: `${title}证书`,
-      width: "600px",
+      width: "720px",
+      top: "5vh",
+      class: "srvf-form-dialog",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

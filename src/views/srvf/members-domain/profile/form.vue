@@ -192,7 +192,7 @@ defineExpose({ getRef });
         <el-divider content-position="left">必填身份</el-divider>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="性别" prop="genderCode">
           <el-select
             v-if="opts('gender').length"
@@ -219,7 +219,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="出生日期" prop="birthDate">
           <el-date-picker
             v-model="newFormInline.birthDate"
@@ -235,7 +235,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="证件类型" prop="documentTypeCode">
           <el-select
             v-if="opts('document_type').length"
@@ -262,7 +262,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="证件号" prop="documentNumber">
           <el-input
             v-model="newFormInline.documentNumber"
@@ -277,7 +277,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="本人手机" prop="mobile">
           <el-input
             v-model="newFormInline.mobile"
@@ -292,7 +292,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="邮箱" prop="email">
           <el-input
             v-model="newFormInline.email"
@@ -307,7 +307,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="隐私授权" prop="privacyConsentSigned">
           <el-switch
             v-model="newFormInline.privacyConsentSigned"
@@ -323,7 +323,7 @@ defineExpose({ getRef });
         <el-divider content-position="left">个人</el-divider>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="民族">
           <el-select
             v-if="opts('ethnicity').length"
@@ -350,7 +350,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="政治面貌">
           <el-select
             v-if="opts('political_status').length"
@@ -377,7 +377,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="退伍军人">
           <el-switch
             v-model="newFormInline.isVeteran"
@@ -388,7 +388,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="婚姻状况">
           <el-select
             v-if="opts('marital_status').length"
@@ -415,7 +415,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="学历">
           <el-select
             v-if="opts('education').length"
@@ -442,7 +442,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="专业">
           <el-input
             v-model="newFormInline.major"
@@ -458,7 +458,7 @@ defineExpose({ getRef });
         <el-divider content-position="left">工作 / 居住</el-divider>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="工作性质">
           <el-select
             v-if="opts('work_nature').length"
@@ -485,7 +485,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="居住区">
           <el-input
             v-model="newFormInline.residenceArea"
@@ -496,7 +496,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="工作区">
           <el-input
             v-model="newFormInline.workArea"
@@ -512,7 +512,7 @@ defineExpose({ getRef });
         <el-divider content-position="left">联系</el-divider>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="座机">
           <el-input
             v-model="newFormInline.landline"
@@ -523,7 +523,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="QQ">
           <el-input
             v-model="newFormInline.qq"
@@ -534,7 +534,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="微信">
           <el-input
             v-model="newFormInline.wechat"
@@ -550,7 +550,7 @@ defineExpose({ getRef });
         <el-divider content-position="left">身体（高敏感医疗）</el-divider>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="身高 (cm)">
           <el-input-number
             v-model="newFormInline.heightCm"
@@ -562,7 +562,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="体重 (kg)">
           <el-input-number
             v-model="newFormInline.weightKg"
@@ -574,7 +574,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="血型">
           <el-select
             v-if="opts('blood_type').length"
@@ -601,7 +601,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="视力">
           <el-input
             v-model="newFormInline.eyesight"
@@ -617,7 +617,7 @@ defineExpose({ getRef });
         <el-divider content-position="left">车辆</el-divider>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="拥有车辆">
           <el-switch
             v-model="newFormInline.hasVehicle"
@@ -628,7 +628,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="车辆类型">
           <el-input
             v-model="newFormInline.vehicleType"
@@ -644,7 +644,7 @@ defineExpose({ getRef });
         <el-divider content-position="left">运动 / 急救</el-divider>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="运动频率">
           <el-select
             v-if="opts('exercise_frequency').length"
@@ -671,7 +671,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="主运动项目">
           <el-select
             v-if="opts('exercise_sport').length"
@@ -698,7 +698,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="运动方式">
           <el-select
             v-model="newFormInline.exerciseMethods"
@@ -719,7 +719,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="急救知识等级">
           <el-select
             v-if="opts('first_aid_knowledge').length"
@@ -746,7 +746,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="急救技能">
           <el-select
             v-model="newFormInline.firstAidSkills"
@@ -785,7 +785,7 @@ defineExpose({ getRef });
         <el-divider content-position="left">声明 / 其它</el-divider>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="无犯罪声明">
           <el-switch
             v-model="newFormInline.noCriminalRecordSigned"
@@ -796,7 +796,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="隐私授权时间">
           <el-date-picker
             v-model="newFormInline.privacyConsentSignedAt"
@@ -808,7 +808,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="义工号">
           <el-input
             v-model="newFormInline.volunteerNo"

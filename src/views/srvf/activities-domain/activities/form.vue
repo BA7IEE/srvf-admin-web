@@ -193,7 +193,7 @@ function getRef() {
 function keepEditFocusVisible({ target }: FocusEvent) {
   if (!(target instanceof HTMLElement)) return;
   const body = target.closest<HTMLElement>(
-    ".srvf-activity-edit-dialog > .el-dialog__body"
+    ".srvf-form-dialog > .el-dialog__body"
   );
   if (!body) return;
   // When a field is partially visible, native focus scrolling can leave it
@@ -256,7 +256,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="活动类型" prop="activityTypeCode">
           <el-select
             v-if="activityTypeOptions.length"
@@ -283,7 +283,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="承办组织" prop="organizationId">
           <el-select
             v-if="organizationOptions.length"
@@ -310,7 +310,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="开始时间（北京时间）" prop="startAt">
           <el-date-picker
             v-model="newFormInline.startAt"
@@ -323,7 +323,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="结束时间" prop="endAt">
           <el-date-picker
             v-model="newFormInline.endAt"
@@ -361,7 +361,7 @@ defineExpose({ getRef });
           报名设置
         </el-divider>
       </re-col>
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="名额上限">
           <el-input-number
             v-model="newFormInline.capacity"
@@ -374,7 +374,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="性别限制">
           <el-select
             v-if="genderRequirementOptions.length"
@@ -423,7 +423,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="报名截止" prop="registrationDeadline">
           <el-date-picker
             v-model="newFormInline.registrationDeadline"
@@ -439,7 +439,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="公开报名">
           <el-switch
             v-model="publicRegistration"
@@ -455,7 +455,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="要求保险">
           <el-switch
             v-model="newFormInline.requiresInsurance"
@@ -471,7 +471,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="活动对谁可见">
           <el-select
             v-model="newFormInline.visibilityCode"
@@ -487,7 +487,7 @@ defineExpose({ getRef });
           </el-select>
         </el-form-item>
       </re-col>
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="要求定位签到">
           <el-switch
             v-model="newFormInline.defaultLocationRequired"
@@ -496,7 +496,7 @@ defineExpose({ getRef });
           />
         </el-form-item>
       </re-col>
-      <re-col v-if="newFormInline.defaultLocationRequired" :value="12">
+      <re-col v-if="newFormInline.defaultLocationRequired" :value="12" :xs="24">
         <el-form-item label="允许距离（米）">
           <el-input-number
             v-model="newFormInline.defaultCheckInRadiusMeters"
@@ -577,29 +577,6 @@ defineExpose({ getRef });
 </style>
 
 <style>
-/* Only the existing-activity editor scrolls between its header and footer. */
-.srvf-activity-edit-dialog.el-dialog {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100dvh - 24px);
-}
-
-.srvf-activity-edit-dialog.el-dialog.is-fullscreen {
-  max-height: 100dvh;
-}
-
-.srvf-activity-edit-dialog > .el-dialog__body {
-  min-height: 0;
-  padding: 4px 16px;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-
-.srvf-activity-edit-dialog > .el-dialog__header,
-.srvf-activity-edit-dialog > .el-dialog__footer {
-  flex: none;
-}
-
 .srvf-activity-edit-dialog > .el-dialog__footer {
   padding-top: 12px;
 }

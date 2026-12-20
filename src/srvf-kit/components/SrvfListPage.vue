@@ -109,8 +109,12 @@ const columnSlotNames = computed(() =>
 </template>
 
 <style scoped lang="scss">
-.main {
+.main.main-content {
   margin: 24px 24px 0 !important;
+
+  @media (width <= 760px) {
+    margin: 12px 12px 0 !important;
+  }
 }
 
 :deep(.srvf-list-link) {

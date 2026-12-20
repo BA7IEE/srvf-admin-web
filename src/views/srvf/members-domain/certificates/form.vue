@@ -240,7 +240,7 @@ defineExpose({ getRef, getStandard: () => selectedStandard.value });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="颁发日期" prop="issuedAt">
           <el-date-picker
             v-model="newFormInline.issuedAt"
@@ -252,7 +252,7 @@ defineExpose({ getRef, getStandard: () => selectedStandard.value });
         </el-form-item>
       </re-col>
 
-      <re-col :value="12">
+      <re-col :value="12" :xs="24">
         <el-form-item label="有效期至" prop="expiredAt">
           <el-date-picker
             v-if="!expiredAtHidden"

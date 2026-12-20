@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { bizErrorMessage } from "@/api/srvf-error";
 import { ref, reactive } from "vue";
+import { useMediaQuery } from "@vueuse/core";
 import type { FormInstance, FormRules } from "element-plus";
 import { message } from "@/utils/message";
 import { useUserStoreHook } from "@/store/modules/user";
@@ -11,6 +12,7 @@ defineOptions({
 });
 
 const user = useUserStoreHook();
+const narrow = useMediaQuery("(max-width: 640px)");
 
 /**
  * 系统角色 code → 中文展示（与 system/users 的 ROLE_META 同源：docs-json 固定枚举
@@ -75,14 +77,14 @@ function onSubmit() {
     <h1 class="mb-3 text-lg font-semibold">个人中心</h1>
     <el-card shadow="never" class="mb-2">
       <template #header>账号信息</template>
-      <el-descriptions :column="2" border>
+      <el-descriptions :column="narrow ? 1 : 2" border>
         <el-descriptions-item label="用户名">
           {{ user.username || "—" }}
         </el-descriptions-item>
         <el-descriptions-item label="昵称">
           {{ user.nickname || "—" }}
         </el-descriptions-item>
-        <el-descriptions-item label="系统角色" :span="2">
+        <el-descriptions-item label="系统角色" :span="narrow ? 1 : 2">
           <el-tag
             v-for="r in user.roles"
             :key="r"
@@ -103,6 +105,7 @@ function onSubmit() {
         ref="pwdRef"
         :model="pwdForm"
         :rules="rules"
+        :label-position="narrow ? 'top' : 'right'"
         label-width="96px"
         class="pwd-form"
       >
@@ -146,6 +149,10 @@ function onSubmit() {
 <style scoped lang="scss">
 .main {
   margin: 24px 24px 0 !important;
+}
+
+.main :deep(.el-descriptions__content) {
+  overflow-wrap: anywhere;
 }
 
 .pwd-form {

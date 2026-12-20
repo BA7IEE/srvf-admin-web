@@ -294,7 +294,9 @@ export function useMemberProfile(
     for (const t of PROFILE_DICT_TYPES) dictOptions[t] = dict.options(t);
     addDialog({
       title: `${title}队员档案`,
-      width: "800px",
+      width: "min(920px, calc(100vw - 32px))",
+      top: "5vh",
+      class: "srvf-form-dialog",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,
