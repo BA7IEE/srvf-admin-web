@@ -176,7 +176,7 @@ defineExpose({ getRef });
       </ul>
     </el-alert>
     <el-row :gutter="16">
-      <el-col :span="12">
+      <el-col :span="12" :xs="24">
         <el-form-item prop="principalType">
           <template #label>
             <FormLabelTip
@@ -195,7 +195,7 @@ defineExpose({ getRef });
           </el-select>
         </el-form-item>
       </el-col>
-      <el-col v-if="needsPrincipalId" :span="12">
+      <el-col v-if="needsPrincipalId" :span="12" :xs="24">
         <el-form-item label="主体" prop="principalId">
           <MemberSearchSelect
             v-if="form.principalType === 'MEMBER'"
@@ -235,7 +235,7 @@ defineExpose({ getRef });
           </el-select>
         </el-form-item>
       </el-col>
-      <el-col :span="12">
+      <el-col :span="12" :xs="24">
         <el-form-item label="角色" prop="roleId">
           <el-select
             v-model="form.roleId"
@@ -252,7 +252,7 @@ defineExpose({ getRef });
           </el-select>
         </el-form-item>
       </el-col>
-      <el-col :span="12">
+      <el-col :span="12" :xs="24">
         <el-form-item prop="scopeType">
           <template #label>
             <FormLabelTip
@@ -273,7 +273,7 @@ defineExpose({ getRef });
           </el-select>
         </el-form-item>
       </el-col>
-      <el-col v-if="needsScopeOrg" :span="12">
+      <el-col v-if="needsScopeOrg" :span="12" :xs="24">
         <el-form-item label="范围组织" prop="scopeOrgId">
           <el-select
             v-model="form.scopeOrgId"
@@ -290,7 +290,7 @@ defineExpose({ getRef });
           </el-select>
         </el-form-item>
       </el-col>
-      <el-col v-if="needsScopeActivity" :span="12">
+      <el-col v-if="needsScopeActivity" :span="12" :xs="24">
         <el-form-item label="范围活动" prop="scopeActivityId">
           <SrvfRemoteSelect
             v-model="form.scopeActivityId"
@@ -301,7 +301,7 @@ defineExpose({ getRef });
         </el-form-item>
       </el-col>
       <template v-if="needsScopeResource">
-        <el-col :span="12">
+        <el-col :span="12" :xs="24">
           <el-form-item prop="scopeResourceType">
             <template #label>
               <FormLabelTip
@@ -324,7 +324,7 @@ defineExpose({ getRef });
             </el-select>
           </el-form-item>
         </el-col>
-        <el-col :span="12">
+        <el-col :span="12" :xs="24">
           <el-form-item prop="scopeResourceId">
             <template #label>
               <FormLabelTip
@@ -340,7 +340,7 @@ defineExpose({ getRef });
           </el-form-item>
         </el-col>
       </template>
-      <el-col :span="12">
+      <el-col :span="12" :xs="24">
         <el-form-item label="任期起">
           <el-date-picker
             v-model="form.startedAt"
@@ -351,7 +351,7 @@ defineExpose({ getRef });
           />
         </el-form-item>
       </el-col>
-      <el-col :span="12">
+      <el-col :span="12" :xs="24">
         <el-form-item label="任期止">
           <el-date-picker
             v-model="form.endedAt"

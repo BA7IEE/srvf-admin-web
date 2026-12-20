@@ -31,7 +31,126 @@
 @media (width <= 760px) {
   .h-15.justify-between > .flex-ac {
     flex-wrap: wrap;
-    row-gap: 8px;
+    row-gap: 12px;
+    max-width: 100%;
+
+    > .flex.mr-4:has(.el-input, .el-select, .el-date-editor) {
+      flex: 1 1 100%;
+      gap: 8px;
+      justify-content: flex-start;
+      margin-right: 0;
+
+      > .el-button + .el-button {
+        margin-left: 0;
+      }
+
+      > :is(.el-select, .el-input, .el-input-group, .el-date-editor) {
+        flex: 1 1 128px;
+        min-width: 0;
+        max-width: 100%;
+        margin-right: 0;
+      }
+
+      > :is(.el-input, .el-input-group, .el-date-editor) {
+        flex-basis: 100%;
+      }
+    }
+  }
+
+  /* 富文本按钮和实际选图区域一起放大，避免只增加图标间距。 */
+  .srvf-form-dialog .vditor-toolbar {
+    --toolbar-height: 44px;
+
+    .vditor-toolbar__item {
+      padding: 0;
+
+      > .vditor-tooltipped {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        padding: 0;
+
+        input[type="file"] {
+          width: 100%;
+        }
+      }
+    }
+  }
+
+  .settings-location a,
+  .guide-entry {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  /* iOS 在小字号输入框获得焦点时会放大页面。保留浏览器手动缩放。 */
+  :is(.main-content, .el-dialog, .el-drawer, .login-form)
+    :is(
+      .el-input__inner,
+      .el-textarea__inner,
+      .el-select__input,
+      .el-range-input
+    ) {
+    font-size: max(16px, 1rem) !important;
+  }
+}
+
+@media (width <= 480px) {
+  /* 主操作和表格工具分行，刷新、列设置等图标留在一起。 */
+  .h-15.justify-between > .flex-ac > .flex.mr-4:has(> .el-button + .el-button) {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    margin-right: 0;
+  }
+
+  /* 数量、每页条数和跳页在上，两个翻页键与页码始终放在同一组。 */
+  .pure-pagination.is-background:has(> .el-pager) {
+    --el-pagination-item-gap: 4px;
+
+    row-gap: 4px;
+    align-items: center;
+
+    > :is(.el-pagination__total, .el-pagination__sizes, .el-pagination__jump) {
+      order: -2;
+    }
+
+    > .el-pagination__total {
+      margin-right: auto;
+      margin-left: 0;
+    }
+
+    > .el-pagination__sizes > .el-select {
+      max-width: 96px;
+    }
+
+    > .el-pagination__jump .el-pagination__editor {
+      width: 48px;
+    }
+
+    &::before {
+      flex-basis: 100%;
+      order: -1;
+      content: "";
+    }
+
+    > .el-pager {
+      flex: 1 1 0;
+      flex-wrap: wrap;
+      gap: 4px;
+      justify-content: center;
+      min-width: 0;
+    }
+
+    > .btn-prev,
+    > .btn-next,
+    > .el-pager > li {
+      align-self: flex-start;
+      min-width: 40px;
+      min-height: 40px;
+      margin-inline: 0;
+    }
   }
 }
 
@@ -75,6 +194,43 @@
     bottom: 0;
     z-index: 1;
     padding-top: 12px;
+    background: var(--el-dialog-bg-color);
+    box-shadow: 0 -1px 0 var(--el-border-color-lighter);
+  }
+}
+
+/* 仅用于需要滚动的业务表单。包含在正文里的操作栏也要随时可见。 */
+.el-dialog.srvf-form-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 2 * var(--el-dialog-margin-top, 5vh));
+  margin-bottom: 0;
+
+  &.is-fullscreen {
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+
+  > .el-dialog__header,
+  > .el-dialog__footer {
+    flex: none;
+  }
+
+  > .el-dialog__body {
+    flex: 1 1 auto;
+    min-height: 0;
+
+    /* 给表单栅格两侧各 15px 的负边距留出位置。 */
+    padding: 4px 16px;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .srvf-dialog-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    padding-block: 10px 2px;
     background: var(--el-dialog-bg-color);
     box-shadow: 0 -1px 0 var(--el-border-color-lighter);
   }

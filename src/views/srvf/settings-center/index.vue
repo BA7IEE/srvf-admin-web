@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  type Component,
   computed,
   onMounted,
   onActivated,
@@ -7,6 +8,21 @@ import {
   onBeforeUnmount
 } from "vue";
 import { ElCollapse, ElCollapseItem } from "element-plus";
+import UserSettingsIcon from "~icons/ri/user-settings-line";
+import ShieldKeyholeIcon from "~icons/ri/shield-keyhole-line";
+import LinksIcon from "~icons/ri/links-line";
+import BriefcaseIcon from "~icons/ri/briefcase-4-line";
+import ListSettingsIcon from "~icons/ri/list-settings-line";
+import MedalIcon from "~icons/ri/medal-line";
+import AwardIcon from "~icons/ri/award-line";
+import BookIcon from "~icons/ri/book-2-line";
+import KeyIcon from "~icons/ri/key-2-line";
+import WechatIcon from "~icons/ri/wechat-line";
+import AttachmentIcon from "~icons/ri/attachment-2";
+import FolderIcon from "~icons/ri/folder-2-line";
+import SettingsIcon from "~icons/ri/settings-3-line";
+import FileShieldIcon from "~icons/ri/file-shield-2-line";
+import MessageIcon from "~icons/ri/message-2-line";
 import ArrowRight from "~icons/ep/arrow-right";
 import { useLibraryAccess } from "../content-domain/attachments/utils/access";
 import { hasPerms } from "@/utils/auth";
@@ -36,6 +52,7 @@ onBeforeUnmount(leave);
 
 type SettingEntry = {
   visible?: () => boolean;
+  icon: Component;
   title: string;
   desc: string;
   path: string;
@@ -55,18 +72,21 @@ const SECTIONS: SettingSection[] = [
     entries: [
       {
         title: "系统账号",
+        icon: UserSettingsIcon,
         desc: "创建登录账号、重置密码、调整系统角色",
         path: "/srvf/system/users",
         roles: ["SUPER_ADMIN", "ADMIN"]
       },
       {
         title: "角色权限",
+        icon: ShieldKeyholeIcon,
         desc: "设置一个角色可以办理哪些事项",
         path: "/srvf/system/rbac",
         auths: ["rbac.role.read"]
       },
       {
         title: "角色绑定",
+        icon: LinksIcon,
         desc: "为账号、队员和任职设置权限范围",
         path: "/srvf/org-hr/role-bindings",
         auths: ["role-binding.read.record"]
@@ -78,23 +98,27 @@ const SECTIONS: SettingSection[] = [
     entries: [
       {
         title: "职务定义",
+        icon: BriefcaseIcon,
         desc: "维护中队长、组长等可任命职务",
         path: "/srvf/base-data/positions",
         auths: ["position.read.definition"]
       },
       {
         title: "职务规则",
+        icon: ListSettingsIcon,
         desc: "每类组织可设哪些职务、人数上下限",
         path: "/srvf/base-data/position-rules",
         auths: ["position-rule.read.record"]
       },
       {
         title: "贡献值规则",
+        icon: MedalIcon,
         desc: "按活动和服务时长设置计分规则",
         path: "/srvf/base-data/contribution-rules"
       },
       {
         title: "证书标准库",
+        icon: AwardIcon,
         desc: "维护队伍认可的证书和认定条件",
         path: "/srvf/base-data/certificate-standards",
         auths: ["certificate-standard.read.record"]
@@ -107,12 +131,14 @@ const SECTIONS: SettingSection[] = [
     entries: [
       {
         title: "字典管理",
+        icon: BookIcon,
         desc: "维护活动类型、证件类型等选项",
         path: "/srvf/base-data/dictionaries"
       },
       {
         title: "权限点管理",
-        desc: "查阅和维护系统权限目录",
+        icon: KeyIcon,
+        desc: "查看权限名称、用途和权限码",
         path: "/srvf/system/permissions",
         auths: ["rbac.permission.read"]
       }
@@ -124,11 +150,13 @@ const SECTIONS: SettingSection[] = [
     entries: [
       {
         title: "微信模板配置",
+        icon: WechatIcon,
         desc: "各类通知对应的微信推送模板与启用开关",
         path: "/srvf/notification-domain/wechat-templates"
       },
       {
         title: "附件配置",
+        icon: AttachmentIcon,
         visible: () =>
           [
             "attachment-config.read.type",
@@ -140,6 +168,7 @@ const SECTIONS: SettingSection[] = [
       },
       {
         title: "附件库",
+        icon: FolderIcon,
         visible: () => library.allowed.value,
         desc: "按业务归属查找已上传文件",
         path: "/srvf/content-domain/attachments"
@@ -152,17 +181,20 @@ const SECTIONS: SettingSection[] = [
     entries: [
       {
         title: "系统设置",
+        icon: SettingsIcon,
         desc: "管理全队的存储、短信、微信和实名服务",
         path: "/srvf/system/settings"
       },
       {
         title: "审计日志",
+        icon: FileShieldIcon,
         desc: "按时间、事件或资源查找操作记录",
         path: "/srvf/system/audit-logs",
         auths: ["audit-log.read.entry"]
       },
       {
         title: "短信日志",
+        icon: MessageIcon,
         desc: "短信发送记录与失败原因排查",
         path: "/srvf/system/sms-logs"
       }
@@ -199,7 +231,12 @@ const groups = computed(() => {
 
 <template>
   <div class="main settings-center">
-    <h1>队务设置</h1>
+    <header class="settings-head">
+      <h1>队务设置</h1>
+      <p v-if="groups.some(group => group.advanced)">
+        系统配置和日志在下方的「高级设置与日志」里。
+      </p>
+    </header>
     <component
       :is="group.advanced ? ElCollapse : 'div'"
       v-for="group in groups"
@@ -209,13 +246,25 @@ const groups = computed(() => {
       <component
         :is="group.advanced ? ElCollapseItem : 'div'"
         :name="group.advanced ? 'advanced' : undefined"
-        :title="group.advanced ? '高级设置与日志' : undefined"
+        :title="
+          group.advanced
+            ? '高级设置与日志（' +
+              group.sections.reduce(
+                (sum, section) => sum + section.entries.length,
+                0
+              ) +
+              '）'
+            : undefined
+        "
       >
         <section v-for="section in group.sections" :key="section.title">
           <h2>{{ section.title }}</h2>
           <ul class="settings-links">
             <li v-for="entry in section.entries" :key="entry.path">
               <RouterLink :to="entry.path" class="settings-link">
+                <span class="settings-link-icon" aria-hidden="true"
+                  ><component :is="entry.icon"
+                /></span>
                 <div class="settings-link-copy">
                   <span class="settings-link-title">{{ entry.title }}</span>
                   <small>{{ entry.desc }}</small>
@@ -231,24 +280,37 @@ const groups = computed(() => {
 </template>
 
 <style scoped lang="scss">
-.settings-center {
-  width: min(100% - 32px, 1040px);
-  margin: 16px;
+.main.settings-center {
+  margin: 24px 24px 0 !important;
+}
+
+.settings-head {
+  margin-bottom: 20px;
 
   h1 {
-    margin: 0 0 20px;
+    margin: 0;
     font-size: var(--el-font-size-extra-large);
     font-weight: 600;
+    line-height: 1.4;
+  }
+
+  p {
+    margin: 4px 0 0;
+    font-size: var(--el-font-size-small);
+    color: var(--el-text-color-secondary);
+  }
+}
+
+.settings-section {
+  & + & {
+    margin-top: 20px;
   }
 
   h2 {
-    margin: 0 0 8px;
+    margin: 0 0 10px;
     font-size: var(--el-font-size-base);
     font-weight: 600;
-  }
-
-  section + section {
-    margin-top: 20px;
+    color: var(--el-text-color-primary);
   }
 }
 
@@ -256,8 +318,8 @@ const groups = computed(() => {
   display: grid;
 
   /* auto-fill：空出来的格子保留，同组 2 条和 4 条时卡片等宽；auto-fit 会把最后一行拉满 */
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 12px;
   padding: 0;
   margin: 0;
   list-style: none;
@@ -267,17 +329,24 @@ const groups = computed(() => {
   display: flex;
   gap: 12px;
   align-items: center;
-  justify-content: space-between;
   height: 100%;
-  min-height: 76px;
-  padding: 12px 14px;
+  min-height: 80px;
+  padding: 14px 16px;
   background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color-light);
+  border: 1px solid var(--el-border-color-lighter);
   border-radius: var(--el-border-radius-base);
+  transition:
+    border-color var(--el-transition-duration),
+    box-shadow var(--el-transition-duration);
 
   &:hover {
-    background: var(--el-fill-color-light);
     border-color: var(--srvf-navy-mid);
+    box-shadow: var(--el-box-shadow-lighter);
+
+    .settings-link-arrow {
+      color: var(--srvf-navy-mid);
+      transform: translateX(2px);
+    }
   }
 
   &:focus-visible {
@@ -286,19 +355,39 @@ const groups = computed(() => {
   }
 }
 
+.settings-link-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  font-size: 18px;
+  color: var(--srvf-navy);
+  background: var(--srvf-navy-tint);
+  border-radius: var(--el-border-radius-base);
+}
+
 .settings-link-copy {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
 
   small {
-    font-size: var(--el-font-size-small);
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
+    font-size: var(--el-font-size-extra-small);
     line-height: 1.5;
     color: var(--el-text-color-secondary);
+    -webkit-box-orient: vertical;
   }
 }
 
 .settings-link-title {
+  font-size: var(--el-font-size-base);
   font-weight: 500;
   color: var(--srvf-navy);
 }
@@ -306,30 +395,55 @@ const groups = computed(() => {
 .settings-link-arrow {
   flex-shrink: 0;
   font-size: var(--el-font-size-small);
-  color: var(--el-text-color-secondary);
+  color: var(--el-text-color-placeholder);
+  transition:
+    color var(--el-transition-duration),
+    transform var(--el-transition-duration);
 }
 
 .dark .settings-link-title {
   color: var(--srvf-navy-tint);
 }
 
-.settings-advanced {
-  --el-collapse-border-color: var(--el-border-color);
-  --el-collapse-header-height: 44px;
+.dark .settings-link-icon {
+  color: var(--srvf-navy-tint);
+  background: rgb(44 91 166 / 25%);
+}
 
-  /* 浅灰底把「折叠面板」和里面的白卡片分开（报告 2.2：白面板包白卡片，看不出谁包着谁） */
-  padding: 0 12px 12px;
-  margin-top: 20px;
-  background: var(--el-fill-color-light);
+/*
+ * 高级区：复用 Element Plus 原生 ElCollapse，清掉其内部默认白底（避免旧版「浅灰框套白条再套白卡片」的三重嵌套），
+ * 让浅沉底直接承托里面的白色卡片，收起时是规整单条面板，展开后与上方卡片风格一致且层次清晰。
+ */
+.settings-advanced {
+  --el-collapse-border-color: transparent;
+  --el-collapse-header-bg-color: transparent;
+  --el-collapse-content-bg-color: transparent;
+  --el-collapse-header-height: 52px;
+
+  padding: 0 16px;
+  margin-top: 24px;
+  background: var(--srvf-bg-sunken);
+  border: 1px solid var(--el-border-color-light);
   border-radius: 8px;
 
   :deep(.el-collapse-item__header) {
-    font-weight: 600;
+    height: auto;
+    min-height: 52px;
+    padding: 10px 0;
+    line-height: 1.5;
+  }
+
+  :deep(.el-collapse-item.is-active > .el-collapse-item__header) {
+    border-bottom: 1px solid var(--el-border-color-light);
   }
 
   :deep(.el-collapse-item__content) {
-    padding: 12px 0;
+    padding: 16px 0;
     line-height: normal;
   }
+}
+
+.dark .settings-advanced {
+  background: var(--el-fill-color-light);
 }
 </style>

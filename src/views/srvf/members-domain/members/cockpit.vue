@@ -868,7 +868,11 @@ onMounted(() => {
           label="概览"
           name="overview"
         >
-          <el-descriptions :column="narrow ? 2 : 3" border class="mt-3">
+          <el-descriptions
+            :column="narrow ? 1 : 3"
+            border
+            class="mt-3 member-info"
+          >
             <el-descriptions-item label="队员编号">
               {{ detail.memberNo }}
             </el-descriptions-item>
@@ -885,10 +889,72 @@ onMounted(() => {
             <el-descriptions-item label="主属部门">
               {{ primaryOrgName || "—" }}
             </el-descriptions-item>
-            <el-descriptions-item label="在任职务" :span="2">
+            <el-descriptions-item label="在任职务" :span="narrow ? 1 : 2">
               {{ activePositionsText || "—" }}
             </el-descriptions-item>
           </el-descriptions>
+          <nav
+            v-if="certCanRead || insCanRead || contribCanRead || regCanRead"
+            aria-label="活动与资质快捷入口"
+            class="member-shortcuts"
+          >
+            <button
+              v-if="certCanRead"
+              type="button"
+              @click="activeTab = 'certificates'"
+            >
+              <strong>证书</strong>
+              <span v-if="certLoading">读取中</span>
+              <span v-else-if="certDataList.length"
+                >共 {{ certDataList.length }} 张</span
+              >
+              <span v-else>查看证书</span>
+            </button>
+            <button
+              v-if="insCanRead"
+              type="button"
+              @click="activeTab = 'insurances'"
+            >
+              <strong>保险</strong>
+              <span v-if="insLoading">读取中</span>
+              <span v-else-if="insSummary && !insLoadFailed">{{
+                insSummary.hasConfirmedCoverage
+                  ? "已有确认的保险来源"
+                  : "暂无确认的保险来源"
+              }}</span>
+              <span v-else>查看保险</span>
+            </button>
+            <button
+              v-if="contribCanRead"
+              type="button"
+              @click="activeTab = 'contribution'"
+            >
+              <strong>累计贡献值</strong>
+              <span v-if="contribLoading">读取中</span>
+              <span v-else-if="contribEmpty">暂无已生效的参与记录</span>
+              <span v-else-if="contribPoints !== null"
+                >{{ Number(contribPoints).toFixed(2) }} 分</span
+              >
+              <span v-else>查看参与汇总</span>
+            </button>
+            <button
+              v-if="regCanRead"
+              type="button"
+              @click="activeTab = 'registrations-history'"
+            >
+              <strong>最近报名</strong>
+              <span v-if="regLoading">读取中</span>
+              <span
+                v-else-if="
+                  !regStatusFilter &&
+                  regPagination.currentPage === 1 &&
+                  regDataList[0]?.activityTitle
+                "
+                >{{ regDataList[0].activityTitle }}</span
+              >
+              <span v-else>查看报名履历</span>
+            </button>
+          </nav>
         </el-tab-pane>
         <!-- Tab：档案（1:1 扩展档案，读 + 新建/编辑；字典字段已翻中文；无档案 → 空态 + 新建） -->
         <el-tab-pane
@@ -908,7 +974,11 @@ onMounted(() => {
                     编辑档案
                   </el-button>
                 </div>
-                <el-descriptions :column="2" border>
+                <el-descriptions
+                  :column="narrow ? 1 : 2"
+                  border
+                  class="member-info"
+                >
                   <el-descriptions-item
                     v-for="row in profileDisplayRows"
                     :key="row.label"
@@ -1841,6 +1911,50 @@ onMounted(() => {
 </template>
 
 <style scoped lang="scss">
+.member-info {
+  :deep(.el-descriptions__label) {
+    white-space: nowrap;
+  }
+
+  :deep(.el-descriptions__content) {
+    overflow-wrap: anywhere;
+  }
+}
+
+.member-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 12px;
+  margin-top: 16px;
+
+  button {
+    display: grid;
+    gap: 6px;
+    align-content: start;
+    min-width: 0;
+    padding: 14px 16px;
+    font-size: var(--el-font-size-base);
+    line-height: 1.5;
+    color: var(--el-text-color-regular);
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    background: var(--el-bg-color);
+    border: 1px solid var(--el-border-color-light);
+    border-radius: var(--el-border-radius-base);
+
+    strong {
+      color: var(--el-color-primary);
+    }
+
+    &:focus-visible,
+    &:hover {
+      background: var(--el-fill-color-lighter);
+      border-color: var(--el-color-primary);
+    }
+  }
+}
+
 :deep(.selected-membership-row) {
   --el-table-tr-bg-color: var(--el-color-primary-light-9);
 }
@@ -1919,6 +2033,16 @@ onMounted(() => {
   gap: 6px;
   padding-block: 10px;
   border-bottom: 1px solid var(--el-border-color-lighter);
+
+  @media (width <= 520px) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    .el-button {
+      min-height: 40px;
+      padding-inline: 4px;
+    }
+  }
 
   .el-button + .el-button {
     margin-left: 0;

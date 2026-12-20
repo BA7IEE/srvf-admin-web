@@ -227,6 +227,8 @@ export function useSupervisionAssignments() {
     addDialog({
       title: "新建分管",
       width: "800px",
+      top: "5vh",
+      class: "srvf-form-dialog",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

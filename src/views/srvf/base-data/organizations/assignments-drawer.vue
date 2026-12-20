@@ -138,6 +138,8 @@ async function openAssignDialog() {
   addDialog({
     title: `任命 · ${props.orgName}`,
     width: "800px",
+    top: "5vh",
+    class: "srvf-form-dialog",
     draggable: true,
     fullscreen: deviceDetection(),
     fullscreenIcon: true,

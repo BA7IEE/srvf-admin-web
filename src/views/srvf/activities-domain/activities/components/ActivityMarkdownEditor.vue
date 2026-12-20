@@ -67,6 +67,11 @@ async function resolveImages(body: string) {
       :upload-image="uploadImage"
       :resolve-images="activityId ? resolveImages : undefined"
     />
-    <p v-if="!activityId" class="mt-2 text-sm">创建草稿后可插入图片。</p>
+    <p
+      v-if="!activityId"
+      class="mt-1 text-xs/normal text-(--el-text-color-secondary)"
+    >
+      创建草稿后可插入图片。
+    </p>
   </div>
 </template>

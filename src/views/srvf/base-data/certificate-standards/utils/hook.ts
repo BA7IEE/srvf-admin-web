@@ -331,7 +331,9 @@ export function useCertificateStandards() {
     const editable = isEdit && row ? canEditIdentity(row) : true;
     addDialog({
       title: `${title}证书标准`,
-      width: "600px",
+      width: "720px",
+      top: "5vh",
+      class: "srvf-form-dialog",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,
@@ -563,7 +565,9 @@ export function useCertificateStandards() {
     const standardId = selectedStandard.value.id;
     addDialog({
       title: isEdit ? `编辑认定规则 v${row?.version}` : "新建认定规则版本",
-      width: "600px",
+      width: "720px",
+      top: "5vh",
+      class: "srvf-form-dialog",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

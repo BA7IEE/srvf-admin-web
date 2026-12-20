@@ -338,9 +338,9 @@ export function useNotifications() {
     };
     addDialog({
       title: title + "通知",
-      width: "800px",
+      width: "min(1040px, calc(100vw - 32px))",
       top: "5vh",
-      bodyClass: "srvf-notification-form-body",
+      class: "srvf-form-dialog",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,

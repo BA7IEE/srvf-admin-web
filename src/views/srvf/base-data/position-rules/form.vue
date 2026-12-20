@@ -58,7 +58,7 @@ defineExpose({ getRef });
 <template>
   <el-form ref="formRef" :model="form" :rules="rules" label-width="96px">
     <el-row :gutter="16">
-      <el-col :span="12">
+      <el-col :span="12" :xs="24">
         <el-form-item prop="nodeTypeCode">
           <template #label>
             <FormLabelTip
@@ -85,7 +85,7 @@ defineExpose({ getRef });
           </el-select>
         </el-form-item>
       </el-col>
-      <el-col :span="12">
+      <el-col :span="12" :xs="24">
         <el-form-item label="职务" prop="positionId">
           <!-- 唯一键,编辑禁改 -->
           <el-select
@@ -104,7 +104,7 @@ defineExpose({ getRef });
           </el-select>
         </el-form-item>
       </el-col>
-      <el-col :span="12">
+      <el-col :span="12" :xs="24">
         <el-form-item prop="minCount">
           <template #label>
             <FormLabelTip
@@ -121,7 +121,7 @@ defineExpose({ getRef });
           />
         </el-form-item>
       </el-col>
-      <el-col :span="12">
+      <el-col :span="12" :xs="24">
         <el-form-item prop="maxCount">
           <template #label>
             <FormLabelTip
@@ -138,7 +138,7 @@ defineExpose({ getRef });
           />
         </el-form-item>
       </el-col>
-      <el-col :span="8">
+      <el-col :span="8" :xs="24">
         <el-form-item prop="required">
           <template #label>
             <FormLabelTip
@@ -149,7 +149,7 @@ defineExpose({ getRef });
           <el-switch v-model="form.required" />
         </el-form-item>
       </el-col>
-      <el-col :span="8">
+      <el-col :span="8" :xs="24">
         <el-form-item prop="requireMembership">
           <template #label>
             <FormLabelTip
@@ -160,7 +160,7 @@ defineExpose({ getRef });
           <el-switch v-model="form.requireMembership" />
         </el-form-item>
       </el-col>
-      <el-col :span="8">
+      <el-col :span="8" :xs="24">
         <el-form-item prop="allowConcurrent">
           <template #label>
             <FormLabelTip
@@ -171,7 +171,7 @@ defineExpose({ getRef });
           <el-switch v-model="form.allowConcurrent" />
         </el-form-item>
       </el-col>
-      <el-col :span="12">
+      <el-col :span="12" :xs="24">
         <el-form-item label="状态" prop="status">
           <el-select v-model="form.status" class="w-full">
             <el-option label="启用 ACTIVE" value="ACTIVE" />

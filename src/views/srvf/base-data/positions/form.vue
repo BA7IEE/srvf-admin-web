@@ -74,7 +74,7 @@ defineExpose({ getRef });
 <template>
   <el-form ref="formRef" :model="form" :rules="rules" label-width="96px">
     <el-row :gutter="16">
-      <el-col :span="12">
+      <el-col :span="12" :xs="24">
         <el-form-item label="职务 code" prop="code">
           <el-input
             v-model="form.code"
@@ -84,12 +84,12 @@ defineExpose({ getRef });
           />
         </el-form-item>
       </el-col>
-      <el-col :span="12">
+      <el-col :span="12" :xs="24">
         <el-form-item label="名称" prop="name">
           <el-input v-model="form.name" clearable placeholder="如 队长" />
         </el-form-item>
       </el-col>
-      <el-col :span="12">
+      <el-col :span="12" :xs="24">
         <el-form-item label="类别" prop="categoryCode">
           <el-select v-model="form.categoryCode" class="w-full">
             <el-option
@@ -101,7 +101,7 @@ defineExpose({ getRef });
           </el-select>
         </el-form-item>
       </el-col>
-      <el-col :span="12">
+      <el-col :span="12" :xs="24">
         <el-form-item label="状态" prop="status">
           <el-select v-model="form.status" class="w-full">
             <el-option label="启用 ACTIVE" value="ACTIVE" />
@@ -109,27 +109,27 @@ defineExpose({ getRef });
           </el-select>
         </el-form-item>
       </el-col>
-      <el-col :span="12">
+      <el-col :span="12" :xs="24">
         <el-form-item label="职级排序" prop="rank">
           <el-input-number v-model="form.rank" :min="0" class="w-full!" />
         </el-form-item>
       </el-col>
-      <el-col :span="12">
+      <el-col :span="12" :xs="24">
         <el-form-item label="排序" prop="sortOrder">
           <el-input-number v-model="form.sortOrder" :min="0" class="w-full!" />
         </el-form-item>
       </el-col>
-      <el-col :span="8">
+      <el-col :span="8" :xs="24">
         <el-form-item label="领导职务" prop="isLeadership">
           <el-switch v-model="form.isLeadership" />
         </el-form-item>
       </el-col>
-      <el-col :span="8">
+      <el-col :span="8" :xs="24">
         <el-form-item label="多人在任" prop="allowMultiple">
           <el-switch v-model="form.allowMultiple" />
         </el-form-item>
       </el-col>
-      <el-col :span="8">
+      <el-col :span="8" :xs="24">
         <el-form-item label="允许兼任" prop="allowConcurrent">
           <el-switch v-model="form.allowConcurrent" />
         </el-form-item>

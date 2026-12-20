@@ -390,8 +390,14 @@ onMounted(() => {
 
 .gate-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+  max-width: 100%;
+
+  > .el-select {
+    max-width: 100%;
+  }
 }
 
 .funnel {
