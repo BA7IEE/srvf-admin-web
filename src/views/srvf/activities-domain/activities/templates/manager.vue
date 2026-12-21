@@ -510,7 +510,7 @@ defineExpose({ canClose });
               v-bind="o"
           /></el-select>
         </el-form-item>
-        <el-form-item label="可见范围">
+        <el-form-item label="活动可见范围">
           <el-select v-model="form.visibility"
             ><el-option
               v-for="o in activityVisibilityOptions"

@@ -6,9 +6,16 @@ export const registrationModeOptions = [
 ] as const;
 
 export const activityVisibilityOptions = [
-  { value: "internal", label: "队员可见" },
-  { value: "invitation", label: "仅受邀人员可见" }
+  { value: "internal", label: "全队可见" },
+  { value: "department", label: "仅本部门可见" },
+  { value: "invitation", label: "仅受邀人可见" }
 ] as const;
+
+export function activityVisibilityLabel(code: string | null | undefined) {
+  return activityVisibilityOptions.find(
+    item => item.value === (code ?? "internal")
+  )?.label;
+}
 
 export type RegistrationMode =
   (typeof registrationModeOptions)[number]["value"];

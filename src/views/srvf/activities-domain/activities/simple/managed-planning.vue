@@ -32,7 +32,12 @@ import {
 import ActivityMarkdownEditor from "../components/ActivityMarkdownEditor.vue";
 import ActivityMarkdownView from "../components/ActivityMarkdownView.vue";
 import ActivityLocationField from "../components/ActivityLocationField.vue";
-import type { LocationSelection } from "../components/participation-settings";
+import {
+  activityVisibilityLabel,
+  activityVisibilityOptions,
+  type ActivityVisibility,
+  type LocationSelection
+} from "../components/participation-settings";
 
 const props = defineProps<{ detail: ManagedChangeState; userId: string }>();
 const emit = defineEmits<{
@@ -107,6 +112,7 @@ const editable = computed(
 const needsProtection = computed(() => busy.value || !!editing.value);
 const form = reactive({
   title: "",
+  visibilityCode: "internal" as ActivityVisibility,
   description: "",
   body: "",
   name: "",
@@ -165,6 +171,7 @@ function begin(
   selected.value = row;
   Object.assign(form, {
     title: a.title,
+    visibilityCode: a.visibilityCode ?? "internal",
     description: a.description ?? "",
     body: initialBody.value,
     start: beijingInput(a.startAt).slice(0, 16),
@@ -272,6 +279,9 @@ async function saveDetails() {
   if (!form.title.trim()) throw new DraftIssue("请填写活动标题");
   const patch = {
     ...(form.title.trim() !== a.title ? { title: form.title.trim() } : {}),
+    ...(form.visibilityCode !== (a.visibilityCode ?? "internal")
+      ? { visibilityCode: form.visibilityCode }
+      : {}),
     ...(form.description.trim() !== (a.description ?? "")
       ? { description: form.description.trim() }
       : {}),
@@ -369,7 +379,7 @@ async function perform(kind: "save" | "submit" | "position") {
       return;
     busy.value = true;
     const confirmed = await ElMessageBox.confirm(
-      `提交「${activity.value.title}」的 ${total.value} 个场次？审核通过后才会发布。`,
+      `提交「${activity.value.title}」的 ${total.value} 个场次？审核通过后，活动范围为「${activityVisibilityLabel(activity.value.visibilityCode) ?? "无法识别"}」。`,
       "提交发布审核",
       { confirmButtonText: "确认提交", cancelButtonText: "再检查一下" }
     ).then(
@@ -504,6 +514,11 @@ async function refresh() {
         </div>
       </template>
       <div class="space-y-2 wrap-break-word">
+        <p>
+          活动可见范围　{{
+            activityVisibilityLabel(activity.visibilityCode) ?? "无法识别"
+          }}
+        </p>
         <p>
           {{ displayTime(activity.startAt) }} 至
           {{ displayTime(activity.endAt) }}（北京时间）
@@ -671,6 +686,16 @@ async function refresh() {
           <el-form-item label="活动标题"
             ><el-input v-model="form.title" maxlength="100"
           /></el-form-item>
+          <el-form-item label="活动可见范围">
+            <el-select v-model="form.visibilityCode" class="w-full!">
+              <el-option
+                v-for="option in activityVisibilityOptions"
+                :key="option.value"
+                :value="option.value"
+                :label="option.label"
+              />
+            </el-select>
+          </el-form-item>
           <el-form-item label="简短说明"
             ><el-input
               v-model="form.description"

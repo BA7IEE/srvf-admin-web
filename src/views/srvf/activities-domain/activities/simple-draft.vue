@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { activityVisibilityLabel } from "./components/participation-settings";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import {
   onBeforeRouteLeave,
@@ -900,6 +901,9 @@ onBeforeUnmount(() => {
             label="具体集合点"
             >{{ draft.locationSupplement }}</el-descriptions-item
           >
+          <el-descriptions-item label="活动可见范围">{{
+            activityVisibilityLabel(draft.instance.visibilityCode) ?? "无法识别"
+          }}</el-descriptions-item>
           <el-descriptions-item label="地点安排（地址及可见范围）"
             ><p v-for="place in draft.places" :key="place.roleCode">
               {{ roleLabels[place.roleCode] }}：{{ placeLabel(place.inline) }} ·

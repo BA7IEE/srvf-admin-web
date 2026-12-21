@@ -1,4 +1,5 @@
 /** 只展示已识别的冻结字段。未知内容必须阻止审核通过。 */
+import { activityVisibilityLabel } from "../../activities-domain/activities/components/participation-settings";
 import { metricFacts } from "./metrics";
 import { qualificationRuleFacts } from "./qualification-rules";
 import {
@@ -37,7 +38,7 @@ const activity: Shape = {
   locationLongitude: "经度|s?",
   locationLatitude: "纬度|s?",
   registrationModeCode: "报名方式|s?",
-  visibilityCode: "可见范围|s?",
+  visibilityCode: "活动可见范围|activityVisibility",
   defaultCheckInRadiusMeters: "默认签到半径（米）|n?",
   defaultLocationRequired: "默认要求定位|b?",
   archiveWaitingDays: "归档等待（天）|n"
@@ -150,7 +151,7 @@ const place: Shape = {
   coordinateSystemCode: "坐标系|s?",
   providerCode: "地图来源|s?",
   providerPlaceId: "地图地点标识|s?",
-  visibilityCode: "可见范围|s",
+  visibilityCode: "地点可见范围|s",
   checkInEligible: "可用于签到|b",
   radiusMeters: "签到半径（米）|n?",
   sourcePresetId: "来源预设标识|s?",
@@ -178,7 +179,7 @@ const target: Record<string, Shape> = {
   selectedTemplateVersionId: "原选择模板版本标识|s?",
   activityPlaces: [place],
   contentVisibilitySummary: {
-    visibilityCode: "可见范围|s?",
+    visibilityCode: "活动可见范围|activityVisibility",
     isPublicRegistration: "公开报名|b"
   },
   metricRequirementCode: "指标要求|s?",
@@ -277,6 +278,11 @@ export function formatReviewTime(value: unknown) {
   return Number.isFinite(date) ? reviewTime.format(date) + "（北京时间）" : "";
 }
 
+export function frozenActivityVisibility(value: unknown) {
+  if (value === null) return activityVisibilityLabel(null);
+  return typeof value === "string" ? activityVisibilityLabel(value) : undefined;
+}
+
 export function frozenTitle(snapshot: Record<string, unknown>) {
   const activity = snapshot.activity;
   return objectValue(activity) &&
@@ -314,6 +320,12 @@ function render(
   if (typeof shape === "string") {
     const type = shape.split("|")[1];
     if (value === undefined) return invalid("缺少冻结字段");
+    if (type === "activityVisibility") {
+      const display = frozenActivityVisibility(value);
+      return display
+        ? { label, value: display, rawValue: String(value) }
+        : invalid("无法识别活动可见范围");
+    }
     if (type === "markdown") {
       if (value === null) return { label, value: "未填写" };
       if (

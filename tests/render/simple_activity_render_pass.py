@@ -3,7 +3,7 @@
 
 Run against this worktree's pnpm dev:
   RP_BASE=http://127.0.0.1:8848 uv run --offline --with playwright python tests/render/simple_activity_render_pass.py
-This is not a live backend integration test. Fixtures model the verified 15421e9 contract.
+This is not a live backend integration test. Covers template defaults, new location visibility and previously restricted places.
 """
 import copy
 import json
@@ -31,7 +31,8 @@ def snapshot(body):
         "activityId": ID, "title": body["title"], "organizationId": ORG,
         "activityTypeCode": "training", "allocationModeCode": "first_come",
         "startAt": body["startAt"], "endAt": body["endAt"], "location": body["location"],
-        "instance": {"capacity": 12, "registrationDeadline": None, "description": None, "registrationNotes": "带水"},
+        "isOnline": body["isOnline"],
+        "instance": {"capacity": 12, "registrationDeadline": None, "description": None, "registrationNotes": "带水", "visibilityCode": "department", "defaultLocationRequired": False},
         "statusCode": "draft", "review": None, "editable": True, "draftHash": "a" * 64,
         "selectedTemplateVersionId": TEMPLATE, "definitionHash": "b" * 64,
         "session": {"id": "session-fixture-0001", "code": "main", "name": "本次活动", "startAt": body["startAt"], "endAt": body["endAt"], "capacity": 12,
@@ -78,6 +79,8 @@ class Fixture:
             return ok({"userId": self.user, "username": "fixture", "email": None, "nickname": "测试组织者", "avatarKey": None, "role": "USER", "status": "ACTIVE", "lastLoginAt": None, "memberId": "member-fixture-0001"})
         if path == "/api/system/v1/authz/me/effective-permissions":
             return ok({"permissions": self.permissions})
+        if path.endswith("/activity-type-options"):
+            return ok([{"code": "training", "label": "培训活动"}])
         if path.endswith("/organization-options"):
             if self.org_mode == "denied": return fail(20019, "当前身份不是有效正式成员")
             return ok([] if self.org_mode == "empty" else [{"organizationId": ORG, "name": "测试组织", "pathLabel": "测试队 / 测试组织", "source": "membership", "membershipType": "PRIMARY"}])
@@ -87,13 +90,15 @@ class Fixture:
             assert query["organizationId"] == [ORG]
             page = int(query.get("page", [1])[0])
             template = {"id": TEMPLATE if page == 1 else "template-version-fixture-0002", "code": "basic", "name": "常规培训", "version": page,
-                        "schemaVersion": 5, "definitionHash": "b" * 64, "statusCode": "active", "activityTypeCode": "training",
+                        "schemaVersion": 5, "definitionHash": "b" * 64, "statusCode": "active", "activityTypeCode": "training", "visibilityCode": "department",
                         "family": {"id": "family-fixture-0001", "code": "training", "name": "培训活动", "categoryCode": "routine"},
                         "effectiveFrom": NOW, "effectiveTo": None, "createdAt": NOW, "updatedAt": NOW}
             return ok({"items": [] if self.template_mode == "empty" else [template], "total": 0 if self.template_mode == "empty" else 21, "page": page, "pageSize": 20})
         if path.endswith("/from-template") and method == "POST":
             body = request.post_data_json
-            assert set(body) == {"title", "organizationId", "startAt", "endAt", "location", "templateVersionId", "operationKey", "defaultPlaceVisibilityCode"}
+            assert set(body) == {"title", "organizationId", "startAt", "endAt", "location", "templateVersionId", "operationKey", "defaultPlaceVisibilityCode", "instance", "isOnline"}
+            assert body["isOnline"] and body["defaultPlaceVisibilityCode"] == "public"
+            assert body["instance"] == {"visibilityCode": "department", "defaultLocationRequired": False}
             self.creates.append(body)
             if self.draft is None: self.draft = snapshot(body)
             if self.create_mode == "lost":
@@ -108,7 +113,7 @@ class Fixture:
             if method == "PUT":
                 body = request.post_data_json
                 self.saves.append(body)
-                assert set(body) == {"title", "organizationId", "startAt", "endAt", "location", "expectedDraftHash", "instance", "places"}
+                assert set(body) == {"title", "organizationId", "startAt", "endAt", "location", "isOnline", "expectedDraftHash", "instance", "places"}
                 assert set(body["instance"]) == {"capacity", "registrationDeadline", "description", "registrationNotes"}
                 assert body["places"][1:] == self.draft["places"][1:]
                 if self.save_mode == "stale":
@@ -117,7 +122,10 @@ class Fixture:
                     return fail(20255, "草稿指纹已过期", 409)
                 if self.save_mode == "denied": return fail(30100, "没有对应组织的修改权限")
                 assert body["expectedDraftHash"] == self.draft["draftHash"]
-                for key in ("title", "organizationId", "startAt", "endAt", "location", "instance", "places"):
+                assert body["isOnline"] is True
+                assert body["places"][0]["visibilityCode"] == "public"
+                self.draft["instance"].update(body["instance"])
+                for key in ("title", "organizationId", "startAt", "endAt", "location", "isOnline", "places"):
                     self.draft[key] = copy.deepcopy(body[key])
                 self.draft["draftHash"] = "d" * 64
                 self.draft["session"].update(startAt=body["startAt"], endAt=body["endAt"], capacity=body["instance"]["capacity"])
@@ -191,32 +199,37 @@ def main():
         entry.get_by_role("button", name="筹备单场次活动", exact=True).click()
         expect(page.get_by_text("当前账号不能发起活动", exact=False)).to_be_visible()
         f.org_mode = "ok"
+        f.template_mode = "error"
         page.get_by_role("button", name="重试组织加载").click()
         expect(page.get_by_text("当前账号不能发起活动", exact=False)).not_to_be_visible()
-        f.template_mode = "error"
-        choose(page, "承办组织", "测试队 / 测试组织")
+        expect(page.get_by_test_id("simple-create")).to_contain_text("测试队 / 测试组织")
         expect(page.get_by_text("模板服务暂不可用", exact=False)).to_be_visible()
         f.template_mode = "empty"
         page.get_by_role("button", name="重试模板加载").click()
-        expect(page.get_by_text("该组织当前没有可用的常规单场次模板", exact=False)).to_be_visible()
+        expect(page.get_by_text("还没有可用模板", exact=False)).to_be_visible()
+        expect(page.get_by_role("radio", name="直接创建")).to_be_checked()
+        expect(page.get_by_test_id("simple-create")).to_contain_text("全队可见")
         page.get_by_role("button", name="取消", exact=True).click()
         f.template_mode = "ok"
         expect(entry.get_by_role("button", name="筹备单场次活动", exact=True)).to_be_enabled()
         entry.get_by_role("button", name="筹备单场次活动", exact=True).click()
         submit = page.get_by_role("button", name="创建草稿并核对场次")
         submit.click()
-        expect(page.get_by_text("请选择承办组织", exact=True)).to_be_visible()
+        expect(page.get_by_text("请选择活动类型", exact=True).last).to_be_visible()
         assert not f.creates
-        choose(page, "承办组织", "测试队 / 测试组织")
+        expect(page.get_by_test_id("simple-create")).to_contain_text("测试队 / 测试组织")
+        page.get_by_text("使用模板", exact=True).click()
         page.get_by_test_id("simple-create").locator(".el-pagination .btn-next").click()
-        choose(page, "活动模板版本", "培训活动 · 常规培训（第 2 版）")
+        choose(page, "常用模板", "培训活动 · 常规培训（第 2 版） · URE-0001")
         page.get_by_test_id("simple-create").locator(".el-pagination .btn-prev").click()
-        choose(page, "活动模板版本", "培训活动 · 常规培训（第 1 版）")
+        choose(page, "常用模板", "培训活动 · 常规培训（第 1 版） · URE-0001")
         field(page, "活动标题").fill("周末急救培训")
         date_field(page, "开始时间", "2026-12-01 09:00")
         date_field(page, "结束时间", "2026-12-02 11:00")
-        field(page, "活动地点").fill("社区活动中心")
-        choose(page, "地点对谁可见", "录取后可见")
+        expect(page.get_by_test_id("simple-create")).to_contain_text("仅本部门可见")
+        expect(page.get_by_text("地点对谁可见", exact=True)).to_have_count(0)
+        page.get_by_text("线上活动", exact=True).click()
+        page.get_by_label("线上参与方式", exact=True).fill("演练线上会议")
         date_field(page, "报名截止", "2026-12-01 09:01")
         submit.click()
         expect(page.get_by_text("报名截止时间不能晚于活动开始", exact=True)).to_be_visible()
@@ -313,7 +326,7 @@ def main():
         print("PASS recovery: matching/mismatching lost PUT readback without retry; denied save retains input; pending review remains draft and readonly")
 
         page.get_by_role("button", name="返回活动与本机草稿入口").click()
-        recent = entry.get_by_role("button", name="最近打开的草稿", exact=True)
+        recent = entry.get_by_role("button", name="我的草稿", exact=True)
         recent.click()
         expect(entry.get_by_role("button", name="读回时已有其他修改", exact=True)).to_be_visible()
         f.get_fail = True

@@ -5,6 +5,7 @@ import ts from "typescript";
 import * as vue from "vue";
 import { compileScript, compileTemplate, parse } from "vue/compiler-sfc";
 import * as defaults from "../src/views/srvf/activities-domain/activities/utils/activity-defaults.ts";
+import * as participation from "../src/views/srvf/activities-domain/activities/components/participation-settings.ts";
 import * as state from "../src/views/srvf/activities-domain/activities/simple/state.ts";
 
 const filename = "managed-planning.vue";
@@ -41,12 +42,14 @@ async function fixture({
   sessionCount = 1,
   metric = "not_required",
   pending = false,
+  visibilityCode,
   positionFails = false
 } = {}) {
   const data = {
     activity: {
       id: "a",
       title: "联训",
+      visibilityCode,
       statusCode: "draft",
       organizationId: "org",
       updatedAt: "v1",
@@ -118,6 +121,7 @@ async function fixture({
         return ok(ctx.draft);
       }
     },
+    "../components/participation-settings": participation,
     "./state": state,
     "../utils/activity-defaults": defaults,
     "../components/ActivityLocationField.vue": {},
@@ -136,6 +140,15 @@ async function fixture({
   await mount();
   return { ctx, editor, calls, events };
 }
+
+test("电脑续编保留手机的范围，单独修改不重写地点及报名设置", async () => {
+  const { editor, calls } = await fixture({ visibilityCode:"department" });
+  editor.begin("details");
+  assert.equal(editor.form.visibilityCode,"department");
+  editor.form.visibilityCode="invitation";
+  await editor.perform("save");
+  assert.deepEqual(calls.shift(),["save","a",{expectedUpdatedAt:"v1",visibilityCode:"invitation"}]);
+});
 
 test("手机草稿在电脑端只改正文时不覆盖位置，新增场次继承位置和集合说明", async () => {
   const { editor, calls } = await fixture({ sessionCount: 0 });

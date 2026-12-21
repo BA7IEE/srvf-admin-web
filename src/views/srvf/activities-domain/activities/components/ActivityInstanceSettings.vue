@@ -74,7 +74,7 @@ const genderOptions = [
         />
       </el-select>
     </el-form-item>
-    <el-form-item label="活动对谁可见">
+    <el-form-item label="活动可见范围">
       <el-select v-model="visibility" class="w-full!" placeholder="沿用模板">
         <el-option
           v-for="option in activityVisibilityOptions"

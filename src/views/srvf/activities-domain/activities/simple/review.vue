@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { activityVisibilityLabel } from "../components/participation-settings";
 import { locationError } from "../utils/activity-defaults";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { getAdminMe } from "@/api/user";
@@ -471,6 +472,10 @@ onBeforeUnmount(() => {
             }}</el-descriptions-item>
             <el-descriptions-item label="承办组织">{{
               organizationName || "请核对活动详情中的承办组织"
+            }}</el-descriptions-item>
+            <el-descriptions-item label="活动可见范围">{{
+              activityVisibilityLabel(preview.instance.visibilityCode) ??
+              "无法识别"
             }}</el-descriptions-item>
             <el-descriptions-item label="唯一场次（北京时间）"
               >{{ displayTime(preview.startAt) }} 至

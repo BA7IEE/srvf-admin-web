@@ -3,6 +3,7 @@ import { computed } from "vue";
 import type { PublishReview } from "@/api/srvf-activity-publish-review";
 import {
   formatReviewTime,
+  frozenActivityVisibility,
   frozenValueLabels,
   objectValue,
   type FrozenFact
@@ -92,6 +93,15 @@ function previewChange(before: string, after: string) {
       <dd>
         {{ formatReviewTime(activity.startAt) || "开始时间暂不可用" }} 至
         {{ formatReviewTime(activity.endAt) || "结束时间暂不可用" }}
+      </dd>
+    </div>
+    <div>
+      <dt>活动可见范围</dt>
+      <dd data-testid="review-activity-visibility">
+        {{
+          frozenActivityVisibility(activity.visibilityCode) ||
+          "可见范围暂不可用"
+        }}
       </dd>
     </div>
     <div class="summary-change">

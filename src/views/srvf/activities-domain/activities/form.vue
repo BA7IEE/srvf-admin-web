@@ -520,7 +520,7 @@ defineExpose({ getRef });
       </re-col>
 
       <re-col :value="12" :xs="24">
-        <el-form-item label="活动对谁可见">
+        <el-form-item label="活动可见范围">
           <el-select
             v-model="newFormInline.visibilityCode"
             :disabled="terminalLocked"
