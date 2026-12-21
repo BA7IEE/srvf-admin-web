@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
 import ActivityMarkdownEditor from "./components/ActivityMarkdownEditor.vue";
-import MapLocationPicker from "./components/MapLocationPicker.vue";
+import ActivityLocationField from "./components/ActivityLocationField.vue";
+import { locationError } from "./utils/activity-defaults";
 import {
   activityVisibilityOptions,
   type LocationSelection
@@ -27,6 +28,8 @@ export type ActivityFormModel = {
   locationLongitude?: number;
   locationLatitude?: number;
   locationMoved?: boolean;
+  isOnline: boolean;
+  locationSupplement: string;
   content: string;
   /** 编辑态的活动状态 code：completed / cancelled 时后端只收五个展示字段 */
   statusCode: string;
@@ -58,7 +61,7 @@ const props = withDefaults(
     activityTypeOptions?: ActivityOption[];
     /** 性别限制字典下拉（type=gender_requirement；空 = 禁用选择） */
     genderRequirementOptions?: ActivityOption[];
-    /** 组织下拉（org.read.node；空 = 退化文本输入） */
+    /** 仅列出有发起资格的组织 */
     organizationOptions?: ActivityOption[];
   }>(),
   {
@@ -76,6 +79,8 @@ const props = withDefaults(
       startAt: "",
       endAt: "",
       location: "",
+      isOnline: false,
+      locationSupplement: "",
       description: "",
       capacity: undefined,
       genderRequirementCode: "",
@@ -91,6 +96,7 @@ const props = withDefaults(
 
 const ruleFormRef = ref();
 const newFormInline = ref(props.formInline);
+const originalLocationRequired = props.formInline.defaultLocationRequired;
 const nonPublicMode =
   props.formInline.registrationModeCode === "open_apply"
     ? "admin_only"
@@ -104,7 +110,20 @@ const publicRegistration = computed({
   }
 });
 
+function changeMode(value: boolean) {
+  const form = newFormInline.value;
+  form.isOnline = value;
+  form.location = "";
+  form.locationLatitude = undefined;
+  form.locationLongitude = undefined;
+  form.locationSupplement = "";
+  form.locationMoved = true;
+  form.defaultLocationRequired = false;
+  form.defaultCheckInRadiusMeters = null;
+  ruleFormRef.value?.clearValidate("location");
+}
 function selectLocation(value: LocationSelection) {
+  ruleFormRef.value?.clearValidate("location");
   newFormInline.value.location = value.address;
   newFormInline.value.locationLongitude = value.longitude;
   newFormInline.value.locationLatitude = value.latitude;
@@ -163,7 +182,7 @@ const rules: FormRules = {
     { required: true, message: "请选择 / 输入活动类型", trigger: "change" }
   ],
   organizationId: [
-    { required: true, message: "请选择 / 输入承办组织", trigger: "change" }
+    { required: true, message: "请选择承办组织", trigger: "change" }
   ],
   startAt: [{ required: true, message: "请选择开始时间", trigger: "change" }],
   endAt: [
@@ -183,7 +202,33 @@ const rules: FormRules = {
       trigger: "change"
     }
   ],
-  location: [{ required: true, message: "请输入活动地点", trigger: "blur" }]
+  location: [
+    {
+      required: true,
+      validator: (_rule, _value, done) => {
+        const model = newFormInline.value;
+        if (
+          terminalLocked.value ||
+          (model.isEdit &&
+            !model.locationMoved &&
+            (!model.defaultLocationRequired || originalLocationRequired))
+        )
+          return done();
+        const issue = locationError(
+          model.isOnline,
+          model.location,
+          model.locationLongitude != null && model.locationLatitude != null
+            ? {
+                longitude: model.locationLongitude,
+                latitude: model.locationLatitude
+              }
+            : null
+        );
+        done(issue ? new Error(issue) : undefined);
+      },
+      trigger: "change"
+    }
+  ]
 };
 
 function getRef() {
@@ -292,7 +337,7 @@ defineExpose({ getRef });
             class="w-full!"
             clearable
             filterable
-            placeholder="选择承办组织（不可选根节点）"
+            placeholder="选择承办组织"
           >
             <el-option
               v-for="opt in organizationOptions"
@@ -305,7 +350,7 @@ defineExpose({ getRef });
             v-else
             v-model="newFormInline.organizationId"
             disabled
-            placeholder="组织选项不可用（需组织读取权限），请联系管理员"
+            placeholder="当前没有可发起活动的组织"
           />
         </el-form-item>
       </re-col>
@@ -338,20 +383,23 @@ defineExpose({ getRef });
 
       <re-col>
         <el-form-item label="活动地点" prop="location">
-          <el-input
-            v-model="newFormInline.location"
+          <ActivityLocationField
+            :online="newFormInline.isOnline"
             :disabled="terminalLocked"
-            clearable
-            maxlength="200"
-            placeholder="活动地点（必填；≤ 200）"
-          />
-          <MapLocationPicker
-            v-if="!terminalLocked"
             :address="newFormInline.location"
+            :supplement="newFormInline.locationSupplement"
             :longitude="newFormInline.locationLongitude"
             :latitude="newFormInline.locationLatitude"
-            coordinate-system="wgs84"
+            @mode="changeMode"
             @select="selectLocation"
+            @address="
+              newFormInline.location = $event;
+              newFormInline.locationMoved = true;
+            "
+            @supplement="
+              newFormInline.locationSupplement = $event;
+              newFormInline.locationMoved = true;
+            "
           />
         </el-form-item>
       </re-col>
@@ -487,7 +535,7 @@ defineExpose({ getRef });
           </el-select>
         </el-form-item>
       </re-col>
-      <re-col :value="12" :xs="24">
+      <re-col v-if="!newFormInline.isOnline" :value="12" :xs="24">
         <el-form-item label="要求定位签到">
           <el-switch
             v-model="newFormInline.defaultLocationRequired"

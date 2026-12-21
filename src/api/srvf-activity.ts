@@ -26,6 +26,8 @@ export type ActivityItem = {
   startAt: string;
   endAt: string;
   location: string;
+  isOnline: boolean;
+  locationSupplement: string | null;
   description: string | null;
   capacity: number | null;
   genderRequirementCode: string | null;
@@ -161,6 +163,8 @@ export type CreateActivityBody = {
   endAt: string;
   /** 活动地点（必填；≤ 200） */
   location: string;
+  isOnline?: boolean;
+  locationSupplement?: string;
   /** 短说明（可选；≤ 500） */
   description?: string;
   /** 名额上限（可选；不传 = 不限名额；≥ 1） */

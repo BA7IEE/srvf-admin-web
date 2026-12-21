@@ -10,7 +10,14 @@ import {
 } from "vue";
 import type { FormInstance, FormRules } from "element-plus";
 import ActivityInstanceSettings from "../components/ActivityInstanceSettings.vue";
-import MapLocationPicker from "../components/MapLocationPicker.vue";
+import ActivityLocationField from "../components/ActivityLocationField.vue";
+import {
+  locationError,
+  lastOrganization,
+  defaultActivityTime,
+  resolveOrganization,
+  rememberOrganization
+} from "../utils/activity-defaults";
 import type { LocationSelection } from "../components/participation-settings";
 import ReCol from "@/components/ReCol";
 import { SrvfFlowSteps } from "@/srvf-kit";
@@ -42,6 +49,7 @@ import {
 
 const props = defineProps<{ userId: string }>();
 const ownerId = props.userId;
+const organizationKey = `srvf:activity-org:${ownerId}`;
 const emit = defineEmits<{ created: [id: string]; cancel: [] }>();
 const store = recoveryStore(
   localStorage,
@@ -67,9 +75,10 @@ const fields = reactive({
   organizationId: "",
   templateVersionId: "",
   title: "",
-  startAt: "",
-  endAt: "",
+  ...defaultActivityTime(),
   location: "",
+  isOnline: false,
+  locationSupplement: "",
   coordinate: undefined as AdminSimplePlaceCoordinateDto | undefined,
   registrationDeadline: "",
   description: "",
@@ -85,7 +94,17 @@ const fields = reactive({
     | ""
     | AdminCreateSimpleActivityDto["defaultPlaceVisibilityCode"]
 });
+function changeMode(online: boolean) {
+  fields.isOnline = online;
+  fields.coordinate = undefined;
+  fields.location = "";
+  fields.locationSupplement = "";
+  fields.defaultLocationRequired = online ? false : undefined;
+  fields.defaultCheckInRadiusMeters = undefined;
+  formRef.value?.clearValidate("location");
+}
 function selectLocation(value: LocationSelection) {
+  formRef.value?.clearValidate("location");
   fields.location = value.address;
   fields.coordinate = {
     longitude: value.longitude,
@@ -119,7 +138,18 @@ const rules: FormRules = {
   startAt: required("请选择开始时间"),
   endAt: required("请选择结束时间"),
   location: [
-    { required: true, whitespace: true, message: "请填写地点", trigger: "blur" }
+    {
+      required: true,
+      validator: (_rule, _value, done) => {
+        const problem = locationError(
+          fields.isOnline,
+          fields.location,
+          fields.coordinate
+        );
+        done(problem ? new Error(problem) : undefined);
+      },
+      trigger: "change"
+    }
   ],
   visibility: required("请明确地点对谁可见")
 };
@@ -129,6 +159,17 @@ async function loadOrganizations() {
   organizationError.value = "";
   try {
     organizations.value = (await getSimpleOrganizations()).data;
+    if (!pending.value && !blocked.value) {
+      const id = resolveOrganization(
+        organizations.value,
+        fields.organizationId,
+        lastOrganization(organizationKey)
+      );
+      if (id !== fields.organizationId) {
+        fields.organizationId = id;
+        await loadTemplates(1);
+      }
+    }
   } catch (e) {
     const status = (e as { response?: { status?: number } })?.response?.status;
     // 403 是后端的既定行为：这个接口只返回「本人可发起」的组织，要求正式成员身份 + 对应组织的发起资格，
@@ -172,6 +213,12 @@ function restore() {
       const b = pending.value.body;
       Object.assign(fields, {
         ...b,
+        isOnline: b.isOnline ?? false,
+        locationSupplement:
+          b.places?.find(place => place.roleCode === "primary")?.inline
+            ?.instruction ?? "",
+        coordinate: b.places?.find(place => place.roleCode === "primary")
+          ?.inline?.coordinate,
         startAt: beijingInput(b.startAt),
         endAt: beijingInput(b.endAt),
         visibility: b.defaultPlaceVisibilityCode
@@ -249,6 +296,7 @@ async function submit() {
           startAt: beijingIso(fields.startAt),
           endAt: beijingIso(fields.endAt),
           location: fields.location.trim(),
+          isOnline: fields.isOnline,
           defaultPlaceVisibilityCode:
             fields.visibility as AdminCreateSimpleActivityDto["defaultPlaceVisibilityCode"],
           ...(Object.values(instance).some(value => value !== undefined)
@@ -264,6 +312,8 @@ async function submit() {
                     inline: {
                       name: fields.location.trim(),
                       addressText: fields.location.trim(),
+                      instruction:
+                        fields.locationSupplement.trim() || undefined,
                       coordinate: fields.coordinate,
                       checkInEligible: fields.defaultLocationRequired === true,
                       ...(typeof fields.defaultCheckInRadiusMeters === "number"
@@ -288,6 +338,7 @@ async function submit() {
       pending.value = { ...pending.value, activityId: id };
       store.putPending(pending.value);
     }
+    rememberOrganization(organizationKey, pending.value.body.organizationId);
     store.remember(id);
     store.clearPending();
     if (!accountInvalid.value) emit("created", id);
@@ -572,18 +623,18 @@ defineExpose({ busy });
         <el-row :gutter="16">
           <re-col :value="16" :xs="24">
             <el-form-item label="活动地点" prop="location">
-              <el-input
-                v-model="fields.location"
-                maxlength="200"
-                show-word-limit
-                placeholder="填写便于参与者找到的地点"
-              />
-              <MapLocationPicker
+              <ActivityLocationField
+                :online="fields.isOnline"
+                :disabled="busy || !!pending || blocked"
                 :address="fields.location"
+                :supplement="fields.locationSupplement"
                 :longitude="fields.coordinate?.longitude"
                 :latitude="fields.coordinate?.latitude"
                 :coordinate-system="fields.coordinate?.coordinateSystemCode"
+                @mode="changeMode"
+                @address="fields.location = $event"
                 @select="selectLocation"
+                @supplement="fields.locationSupplement = $event"
               />
             </el-form-item>
           </re-col>
@@ -618,6 +669,7 @@ defineExpose({ busy });
           v-model:visibility="fields.visibilityCode"
           v-model:location-required="fields.defaultLocationRequired"
           v-model:radius="fields.defaultCheckInRadiusMeters"
+          :online="fields.isOnline"
           class="lg:grid-cols-3"
           inheritable
         />

@@ -1,4 +1,4 @@
-/** Read-only coverage of ea4a3579 proposal fields. Unknown/complex facts never disappear into approval. */
+/** 只展示已识别的冻结字段。未知内容必须阻止审核通过。 */
 import { metricFacts } from "./metrics";
 import { qualificationRuleFacts } from "./qualification-rules";
 import {
@@ -20,7 +20,9 @@ const activity: Shape = {
   organizationId: "承办组织标识|s",
   startAt: "开始时间|s",
   endAt: "结束时间|s",
-  location: "主地点|s",
+  location: "主地点或线上参与方式|s",
+  isOnline: "线上活动|b",
+  locationSupplement: "具体集合点|s?",
   description: "活动说明|s?",
   capacity: "人数上限|n?",
   genderRequirementCode: "性别要求|s?",
@@ -73,6 +75,7 @@ const session = {
   startAt: "场次开始|s",
   endAt: "场次结束|s",
   locationText: "场次地点|s",
+  locationSupplement: "场次具体集合点|s?",
   meetingPoint: "集合点|s?",
   executionPoint: "执行点|s?",
   evacuationPoint: "撤离点|s?",
@@ -425,8 +428,10 @@ function render(
   }
   if (!objectValue(value)) return invalid("缺少有效冻结内容");
   const children = Object.entries(shape).flatMap(([name, child]) => {
+    // 线下和未填写的集合点在快照里可以省略；其他缺字段仍拦截。
+    if (!Object.hasOwn(value, name) && name === "locationSupplement") return [];
     const fact = render(
-      value[name],
+      !Object.hasOwn(value, name) && name === "isOnline" ? false : value[name],
       child,
       name,
       `${path}.${name}`,

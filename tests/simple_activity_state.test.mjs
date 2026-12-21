@@ -4,17 +4,17 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { simpleChangeChildren } from "../src/views/srvf/activities-domain/activities/simple/published-layout.ts";
 import {
-  beijingInput, beijingIso, timeProblem, fieldsFromDraft, saveBody,
-  matchesTarget, recoveryStore, canEditTextPlace, policyLine, reviewLabel
+  beijingInput, beijingIso, timeProblem, fieldsFromDraft, placeLabel, saveBody,
+  matchesTarget, recoveryStore, canEditPrimaryPlace, policyLine, reviewLabel
 } from "../src/views/srvf/activities-domain/activities/simple/state.ts";
 
 const draft = {
   activityId: "activity-fixture", title: "测试活动", organizationId: "organization-fixture",
   startAt: "2026-12-01T01:00:00.123Z", endAt: "2026-12-01T03:00:00.123Z",
-  location: "主地点", draftHash: "a".repeat(64),
+  isOnline:false,locationSupplement:null,location: "主地点", draftHash: "a".repeat(64),
   instance: { capacity: 10, registrationDeadline: null, description: null, registrationNotes: "准备水" },
   places: [
-    { roleCode: "primary", visibilityCode: "accepted", inline: { name: "主地点", addressText: "主地点", checkInEligible: false } },
+    { roleCode: "primary", visibilityCode: "accepted", inline: { name: "主地点", addressText: "主地点",coordinate:{longitude:114.002,latitude:22.56,coordinateSystemCode:"wgs84"}, checkInEligible: false } },
     { roleCode: "meeting", visibilityCode: "staff", inline: { name: "集合", addressText: "集合地址", checkInEligible: true, radiusMeters: 30, coordinate: { longitude: 112, latitude: 23, coordinateSystemCode: "gcj02" }, instruction: "保留说明" } }
   ]
 };
@@ -32,12 +32,15 @@ test("Beijing timestamps round-trip independently of machine timezone, retaining
 
 test("complete save preserves nullable instance fields, secondary places and coordinate metadata", () => {
   const fields = fieldsFromDraft(draft);
-  fields.location = "新的文字地址"; fields.capacity = null;
+  fields.location = "新的地图地址"; fields.capacity = null;
+  fields.coordinate={longitude:114.22,latitude:22.55,coordinateSystemCode:"wgs84"};
+  fields.pointMoved=true;fields.locationSupplement=" 北门停车场 ";
   const body = saveBody(draft, fields);
   assert.equal(body.expectedDraftHash, draft.draftHash);
   assert.deepEqual(body.instance, { capacity: null, registrationDeadline: null, description: null, registrationNotes: "准备水" });
   assert.deepEqual(body.places[1], draft.places[1]);
   assert.equal(body.places[0].inline.addressText, fields.location);
+  assert.equal(body.places[0].inline.instruction,"北门停车场");
   assert.equal(draft.places[0].inline.addressText, "主地点");
   assert(!("allocationModeCode" in body));
 });
@@ -62,15 +65,13 @@ test("published date changes submit session time and preparation without rewriti
   );
 });
 
-test("a written display address preserves coordinates while moving the pin updates both", () => {
+test("手写地点不能沿用旧坐标，地图改点同时更新地址和经纬度", () => {
   const mapped = structuredClone(draft);
   mapped.places[0].inline.coordinate = { longitude: 112, latitude: 23, coordinateSystemCode: "gcj02" };
-  assert.equal(canEditTextPlace(mapped), true);
+  assert.equal(canEditPrimaryPlace(mapped), true);
   const fields = fieldsFromDraft(mapped);
   fields.location = "另一城市";
-  const body = saveBody(mapped, fields);
-  assert.equal(body.location, "另一城市");
-  assert.deepEqual(body.places[0].inline.coordinate, mapped.places[0].inline.coordinate);
+  assert.throws(()=>saveBody(mapped,fields),/地图/);
   fields.location = "地图定位地址";
   fields.pointMoved = true;
   fields.coordinate = { longitude: 113, latitude: 24, coordinateSystemCode: "wgs84" };
@@ -145,4 +146,27 @@ test("simple draft policy display distinguishes inherited settings and named ver
   assert.equal(policyLine({ ...policy, layerCode: "position" }), "岗位时长：沿用上级设置");
   assert.equal(policyLine({ ...policy, mode: "explicit", layerCode: "template", name: "日常", version: 2 }), "模板时长：日常（第 2 版）");
   assert.equal(policyLine({ ...policy, mode: "explicit" }), "活动时长：未提供政策名称");
+});
+
+test("线上活动无需地图，原坐标、半径、旧集合点不能带过去",()=>{
+ const fields=fieldsFromDraft(draft);
+ fields.isOnline=true;fields.location="线上直播";fields.pointMoved=true;
+ const body=saveBody(draft,fields);
+ assert.equal(body.isOnline,true);
+ assert.equal(body.places[0].inline.coordinate,undefined);
+ assert.equal(body.places[0].inline.instruction,undefined);
+ assert.equal(body.places[0].inline.checkInEligible,false);
+ assert.equal(body.places[0].inline.addressText,"线上直播");
+ assert.equal(matchesTarget(draft,body),false);
+});
+test("改期时完整传递同址活动和场次的地图点与集合点",()=>{
+ const result = simpleChangeChildren({location:"培训中心",locationLongitude:114.1,locationLatitude:22.51,locationSupplement:"北门"},{},{});
+ assert.deepEqual(result,{session:{locationText:"培训中心",longitude:114.1,latitude:22.51,locationSupplement:"北门"},position:{}});
+});
+
+test("地点摘要保留不同的名称和地址，同名时只展示一遍", () => {
+  assert.equal(placeLabel({name:" 体育馆 ",addressText:"体育馆"}),"体育馆");
+  assert.equal(placeLabel({name:"体育馆", addressText:"合成路 3 号"}),"体育馆 · 合成路 3 号");
+  assert.equal(placeLabel({addressText:"历史地点"}),"历史地点");
+  assert.equal(placeLabel(undefined),"未填写");
 });

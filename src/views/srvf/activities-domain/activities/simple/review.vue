@@ -11,6 +11,7 @@ import {
   displayTime,
   policyLine,
   reviewLabel,
+  placeLabel,
   roleLabels,
   visibilityOptions
 } from "./state";
@@ -519,8 +520,10 @@ onBeforeUnmount(() => {
                 class="mb-2"
               >
                 <p>
-                  {{ roleLabels[place.roleCode] }}：{{ place.inline?.name }} ·
-                  {{ place.inline?.addressText }} ·
+                  {{ roleLabels[place.roleCode] }}：{{
+                    placeLabel(place.inline)
+                  }}
+                  ·
                   {{
                     visibilityOptions.find(
                       v => v.value === place.visibilityCode

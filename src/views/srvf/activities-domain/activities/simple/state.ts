@@ -24,6 +24,15 @@ export const visibilityOptions = [
   { value: "command", label: "指挥人员可见" }
 ] as const;
 
+export function placeLabel(
+  place?: { name?: string | null; addressText?: string | null } | null
+) {
+  const name = place?.name?.trim();
+  const address = place?.addressText?.trim();
+  if (name && address && name !== address) return `${name} · ${address}`;
+  return address || name || "未填写";
+}
+
 export const roleLabels: Record<
   AdminSimpleActivityPlaceDto["roleCode"],
   string
@@ -113,6 +122,8 @@ export type DraftFields = {
   startAt: string;
   endAt: string;
   location: string;
+  isOnline: boolean;
+  locationSupplement: string;
   capacity: number | null;
   registrationDeadline: string;
   description: string;
@@ -148,6 +159,11 @@ export function fieldsFromDraft(
     startAt: beijingInput(draft.startAt),
     endAt: beijingInput(draft.endAt),
     location: draft.location,
+    isOnline: draft.isOnline ?? false,
+    locationSupplement:
+      draft.locationSupplement ??
+      draft.places.find(p => p.roleCode === "primary")?.inline?.instruction ??
+      "",
     capacity: draft.instance.capacity,
     registrationDeadline: beijingInput(draft.instance.registrationDeadline),
     description: draft.instance.description ?? "",
@@ -165,7 +181,7 @@ export function fieldsFromDraft(
   };
 }
 
-export function canEditTextPlace(draft: AdminSimpleDraftResponseDto) {
+export function canEditPrimaryPlace(draft: AdminSimpleDraftResponseDto) {
   const primary = draft.places.find(p => p.roleCode === "primary")?.inline;
   return !!primary;
 }
@@ -178,20 +194,30 @@ export function saveBody(
   const places: AdminSimpleActivityPlaceDto[] = JSON.parse(
     JSON.stringify(draft.places)
   );
-  const location = canEditTextPlace(draft)
-    ? fields.location.trim()
-    : draft.location;
+  const location = fields.location.trim();
   const primary = places.find(p => p.roleCode === "primary")?.inline;
-  const locationChanged = location !== draft.location;
-  if (primary && (locationChanged || fields.pointMoved)) {
-    if (primary.name === primary.addressText || fields.pointMoved)
+  const modeChanged = fields.isOnline !== (draft.isOnline ?? false);
+  if (primary) {
+    if (
+      !fields.isOnline &&
+      (!fields.coordinate ||
+        ((location !== draft.location || modeChanged) && !fields.pointMoved))
+    )
+      throw new Error("请在地图上选点，或选择常用地点");
+    if (location !== draft.location || fields.pointMoved || modeChanged) {
       primary.name = location;
-    primary.addressText = location;
-    if (fields.pointMoved && fields.coordinate) {
-      primary.coordinate = fields.coordinate;
+      primary.addressText = location;
       delete primary.providerCode;
       delete primary.providerPlaceId;
     }
+    if (fields.isOnline) {
+      delete primary.coordinate;
+      delete primary.radiusMeters;
+      primary.checkInEligible = false;
+    } else if (fields.pointMoved) primary.coordinate = fields.coordinate;
+    if (fields.locationSupplement.trim() && !fields.isOnline)
+      primary.instruction = fields.locationSupplement.trim();
+    else delete primary.instruction;
   }
   const settings: Partial<AdminSaveSimpleActivityDto["instance"]> = {};
   const keys = [
@@ -214,6 +240,7 @@ export function saveBody(
     startAt: beijingIso(fields.startAt),
     endAt: beijingIso(fields.endAt),
     location,
+    isOnline: fields.isOnline,
     expectedDraftHash: draft.draftHash,
     instance: {
       capacity: fields.capacity,
@@ -251,6 +278,7 @@ export function matchesTarget(
     startAt: draft.startAt,
     endAt: draft.endAt,
     location: draft.location,
+    isOnline: draft.isOnline ?? false,
     instance: Object.fromEntries(
       Object.keys(desired.instance).map(key => [
         key,
@@ -273,7 +301,10 @@ export function matchesTarget(
       a.roleCode.localeCompare(b.roleCode)
     )
   });
-  return canonical(normalize(actual)) === canonical(normalize(desired));
+  return (
+    canonical(normalize(actual)) ===
+    canonical(normalize({ ...desired, isOnline: desired.isOnline ?? false }))
+  );
 }
 
 export type PendingCreate = {

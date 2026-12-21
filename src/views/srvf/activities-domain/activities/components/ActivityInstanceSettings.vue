@@ -6,7 +6,7 @@ import {
   type RegistrationMode
 } from "./participation-settings";
 
-defineProps<{ inheritable?: boolean }>();
+defineProps<{ inheritable?: boolean; online?: boolean }>();
 const gender = defineModel<string | null>("gender");
 const insurance = defineModel<boolean>("insurance");
 const registrationMode = defineModel<RegistrationMode>("registrationMode");
@@ -84,7 +84,7 @@ const genderOptions = [
         />
       </el-select>
     </el-form-item>
-    <el-form-item label="要求定位签到">
+    <el-form-item v-if="!online" label="要求定位签到">
       <el-select
         v-if="inheritable"
         v-model="locationRequired"
@@ -97,7 +97,7 @@ const genderOptions = [
       </el-select>
       <el-switch v-else v-model="locationRequired" aria-label="要求定位签到" />
     </el-form-item>
-    <el-form-item v-if="locationRequired" label="允许距离（米）">
+    <el-form-item v-if="!online && locationRequired" label="允许距离（米）">
       <el-input-number
         v-model="radius"
         :min="50"

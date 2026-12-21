@@ -449,8 +449,15 @@ onMounted(async () => {
             </dd>
           </div>
           <div>
-            <dt>地点</dt>
+            <dt>{{ detail.isOnline ? "线上参与方式" : "地点" }}</dt>
             <dd>{{ detail.location || "—" }}</dd>
+            <template
+              v-if="
+                !detail.isOnline && detail.location && detail.locationSupplement
+              "
+              ><dt>具体集合点</dt>
+              <dd>{{ detail.locationSupplement }}</dd></template
+            >
           </div>
           <div>
             <dt>开始时间</dt>

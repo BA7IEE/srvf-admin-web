@@ -21,6 +21,9 @@ import {
 } from "./state";
 import ActivityMarkdownEditor from "../components/ActivityMarkdownEditor.vue";
 import { simpleChangeChildren } from "./published-layout";
+import ActivityLocationField from "../components/ActivityLocationField.vue";
+import { locationError } from "../utils/activity-defaults";
+import type { LocationSelection } from "../components/participation-settings";
 const props = defineProps<{
   draft: AdminSimpleDraftResponseDto;
   userId: string;
@@ -36,9 +39,29 @@ const title = ref(""),
   end = ref(""),
   location = ref(""),
   capacity = ref("");
+const primary = computed(
+  () => props.draft.places.find(item => item.roleCode === "primary")?.inline
+);
+const moved = ref<LocationSelection>();
+const supplement = ref("");
+const coordinate = computed(() => moved.value ?? primary.value?.coordinate);
+function move(value: LocationSelection) {
+  moved.value = value;
+  location.value = value.address;
+}
 const problem = computed(() => {
-  if (!title.value.trim() || !location.value.trim())
-    return "请填写活动标题和地点文字。";
+  if (!title.value.trim()) return "请填写活动标题。";
+  const issue = locationError(
+    props.draft.isOnline,
+    location.value,
+    coordinate.value
+  );
+  if (issue) return issue;
+  if (
+    !props.draft.isOnline &&
+    location.value !== (moved.value?.address ?? props.draft.location)
+  )
+    return "请重新在地图上选点";
   if (
     capacity.value !== "" &&
     (!/^\d+$/.test(capacity.value) ||
@@ -65,8 +88,15 @@ const patch = computed(() => {
     changed.description = description.value.trim();
   if (content.value !== markdownBody(d.instance.content))
     changed.content = asMarkdownContent(content.value);
-  if (location.value !== d.location && location.value.trim() !== d.location)
+  if (location.value.trim() !== d.location || moved.value) {
     changed.location = location.value.trim();
+    if (moved.value && !d.isOnline) {
+      changed.locationLongitude = moved.value.longitude;
+      changed.locationLatitude = moved.value.latitude;
+    }
+  }
+  if (supplement.value.trim() !== (d.locationSupplement ?? ""))
+    changed.locationSupplement = supplement.value.trim();
   const startAt = beijingIso(start.value),
     endAt = beijingIso(end.value),
     nextCapacity = capacity.value === "" ? null : Number(capacity.value);
@@ -105,6 +135,8 @@ async function load() {
   description.value = d.instance.description ?? "";
   content.value = markdownBody(d.instance.content);
   location.value = d.location;
+  moved.value = undefined;
+  supplement.value = d.locationSupplement ?? "";
   start.value = beijingInput(d.startAt);
   end.value = beijingInput(d.endAt);
   capacity.value = String(d.instance.capacity ?? "");
@@ -231,15 +263,22 @@ async function submit() {
           :disabled="busy"
       /></label>
       <p>
-        活动和场次地点文字：{{
-          draft.location
-        }}。签到地址、地图点和地点可见范围沿用原安排。
+        {{ draft.isOnline ? "活动和场次的线上参与方式" : "活动和场次的新地点" }}
       </p>
-      <el-input
-        v-model="location"
-        aria-label="申请的地点文字"
-        maxlength="200"
+      <ActivityLocationField
+        fixed-mode
+        :online="draft.isOnline"
         :disabled="busy"
+        :address="location"
+        :supplement="supplement"
+        :longitude="coordinate?.longitude"
+        :latitude="coordinate?.latitude"
+        :coordinate-system="
+          moved ? 'wgs84' : primary?.coordinate?.coordinateSystemCode
+        "
+        @address="location = $event"
+        @supplement="supplement = $event"
+        @select="move"
       />
       <p>
         活动、场次和默认岗位人数上限：{{

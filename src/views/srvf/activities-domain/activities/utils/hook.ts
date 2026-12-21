@@ -33,7 +33,14 @@ import {
   beijingInput,
   beijingIso
 } from "../simple/state";
-import { getOrganizations } from "@/api/srvf-organization";
+import { getSimpleOrganizations } from "@/api/srvf-simple-activity";
+import { getAdminMe } from "@/api/user";
+import {
+  defaultActivityTime,
+  resolveOrganization,
+  lastOrganization,
+  rememberOrganization
+} from "./activity-defaults";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 import {
   openPublishDialog,
@@ -113,7 +120,6 @@ export function useActivities() {
   const activityTypeOptions = ref<ActivityOption[]>([]);
   const genderRequirementOptions = ref<ActivityOption[]>([]);
   const organizationOptions = ref<ActivityOption[]>([]);
-  let optionsResolved = false;
 
   const {
     dataList,
@@ -316,29 +322,29 @@ export function useActivities() {
     };
   }
 
-  /**
-   * 懒加载下拉数据：activity_type / gender_requirement 字典 + 组织列表。
-   * 无对应读权限 / 查不到 type / 后端不可达 → 静默保持空 → 表单退化为文本输入。
-   */
-  async function ensureFormOptions() {
+  async function ensureFormOptions(isEdit: boolean) {
     await dict.ensureTypes(["activity_type", "gender_requirement"]);
     activityTypeOptions.value = dict.options("activity_type");
     genderRequirementOptions.value = dict.options("gender_requirement");
-    if (optionsResolved) return;
-    optionsResolved = true;
+    organizationOptions.value = [];
     try {
-      const { code, data } = await getOrganizations({
-        status: "ACTIVE",
-        pageSize: 100
-      });
-      if (code === 0) {
-        organizationOptions.value = data.items.map(o => ({
-          label: o.name,
-          value: o.id
-        }));
-      }
+      const [{ data: options }, me] = await Promise.all([
+        getSimpleOrganizations(),
+        isEdit ? null : getAdminMe()
+      ]);
+      const key = me?.data.userId
+        ? `srvf:activity-org:${me.data.userId}`
+        : null;
+      organizationOptions.value = options.map(o => ({
+        label: o.pathLabel,
+        value: o.organizationId
+      }));
+      return {
+        key,
+        selected: resolveOrganization(options, "", lastOrganization(key))
+      };
     } catch {
-      // 无 org.read.node / 后端不可达 → 保持空 → 表单退化为文本输入
+      return { key: null, selected: "" };
     }
   }
 
@@ -351,6 +357,8 @@ export function useActivities() {
       startAt: beijingIso(m.startAt),
       endAt: beijingIso(m.endAt),
       location: m.location.trim(),
+      isOnline: m.isOnline,
+      locationSupplement: m.locationSupplement.trim() || undefined,
       registrationModeCode: m.registrationModeCode,
       visibilityCode: m.visibilityCode,
       isPublicRegistration: m.registrationModeCode === "open_apply",
@@ -360,7 +368,7 @@ export function useActivities() {
       typeof m.defaultCheckInRadiusMeters === "number"
         ? { defaultCheckInRadiusMeters: m.defaultCheckInRadiusMeters }
         : {}),
-      ...(m.locationMoved
+      ...(!m.isOnline && m.locationMoved
         ? {
             locationLongitude: m.locationLongitude,
             locationLatitude: m.locationLatitude
@@ -397,6 +405,8 @@ export function useActivities() {
       "activityTypeCode",
       "organizationId",
       "location",
+      "isOnline",
+      "locationSupplement",
       "registrationModeCode",
       "visibilityCode",
       "requiresInsurance",
@@ -418,7 +428,8 @@ export function useActivities() {
         : null;
     if (m.defaultCheckInRadiusMeters !== original.defaultCheckInRadiusMeters)
       update.defaultCheckInRadiusMeters = m.defaultCheckInRadiusMeters ?? null;
-    if (m.locationMoved) {
+    if (m.locationMoved) update.location = m.location.trim();
+    if (m.locationMoved && !m.isOnline) {
       update.locationLongitude = m.locationLongitude;
       update.locationLatitude = m.locationLatitude;
     }
@@ -429,8 +440,8 @@ export function useActivities() {
 
   /** 编辑时读取完整活动详情，按实际变更提交。 */
   async function openDialog(title: "新建" | "编辑", row?: ActivityItem) {
-    await ensureFormOptions();
     const isEdit = title === "编辑";
+    const organization = await ensureFormOptions(isEdit);
     let detail: ActivityDetail | undefined;
     if (isEdit && row) {
       try {
@@ -444,6 +455,7 @@ export function useActivities() {
         return;
       }
     }
+    const times = defaultActivityTime();
     const original: ActivityFormModel = {
       isEdit,
       activityId: detail?.id,
@@ -451,10 +463,16 @@ export function useActivities() {
       title: detail?.title ?? "",
       activityTypeCode: detail?.activityTypeCode ?? "",
       allocationModeCode: "first_come",
-      organizationId: detail?.organizationId ?? "",
-      startAt: detail?.startAt ? beijingInput(detail.startAt).slice(0, 19) : "",
-      endAt: detail?.endAt ? beijingInput(detail.endAt).slice(0, 19) : "",
+      organizationId: detail?.organizationId ?? organization.selected,
+      startAt: detail?.startAt
+        ? beijingInput(detail.startAt).slice(0, 19)
+        : times.startAt,
+      endAt: detail?.endAt
+        ? beijingInput(detail.endAt).slice(0, 19)
+        : times.endAt,
       location: detail?.location ?? "",
+      isOnline: detail?.isOnline ?? false,
+      locationSupplement: detail?.locationSupplement ?? "",
       locationLongitude:
         detail?.locationLongitude == null
           ? undefined
@@ -541,6 +559,7 @@ export function useActivities() {
             } else {
               const result = await createActivity(buildBody(curData));
               if (result.code !== 0) throw new Error("创建活动失败");
+              rememberOrganization(organization.key, curData.organizationId);
               message("草稿已创建，可继续设置封面和报名表", {
                 type: "success"
               });

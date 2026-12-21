@@ -7,7 +7,6 @@ import {
   useRouter
 } from "vue-router";
 import { ElMessageBox, type FormInstance, type FormRules } from "element-plus";
-import { isAxiosError } from "axios";
 import { SrvfDetailShell } from "@/srvf-kit";
 import { hasPerms } from "@/utils/auth";
 import { getAdminMe } from "@/api/user";
@@ -17,13 +16,13 @@ import ActivityMarkdownEditor from "./components/ActivityMarkdownEditor.vue";
 import ActivityRegistrationQuestions from "./components/ActivityRegistrationQuestions.vue";
 import ActivityMarkdownView from "./components/ActivityMarkdownView.vue";
 import ActivityCover from "./components/ActivityCover.vue";
-import MapLocationPicker from "./components/MapLocationPicker.vue";
+import ActivityLocationField from "./components/ActivityLocationField.vue";
+import { canPlanDraft, locationError } from "./utils/activity-defaults";
 import SessionLocationEditor from "./components/SessionLocationEditor.vue";
 import type { LocationSelection } from "./components/participation-settings";
-import {
-  getManagedChangeState,
-  getManagedSessionLocations
-} from "@/api/srvf-activity-publish-review";
+import { getManagedChangeState } from "@/api/srvf-activity-publish-review";
+import ManagedPlanning from "./simple/managed-planning.vue";
+import type { ManagedChangeState } from "@/api/srvf-activity-publish-review";
 import PublishedChange from "./simple/published-change.vue";
 import ReviewSubmission from "./simple/review.vue";
 import ReturnedReview from "./simple/returned-review.vue";
@@ -37,13 +36,14 @@ import {
 } from "@/api/srvf-simple-activity";
 import {
   activityListPath,
-  canEditTextPlace,
+  canEditPrimaryPlace,
   displayTime,
   fieldsFromDraft,
   matchesTarget,
   recoveryStore,
   policyLine,
   reviewLabel,
+  placeLabel,
   roleLabels,
   saveBody,
   statusLabel,
@@ -57,6 +57,8 @@ const route = useRoute();
 const router = useRouter();
 const id = computed(() => String(route.params.id));
 const draft = ref<AdminSimpleDraftResponseDto | null>(null);
+const ownDraft = ref<ManagedChangeState>();
+const planner = ref<InstanceType<typeof ManagedPlanning>>();
 const managedDraft = ref<{ title: string; allowSingleSession: boolean }>();
 const userId = ref("");
 const organizationName = ref("");
@@ -73,6 +75,8 @@ const fields = reactive<DraftFields>({
   startAt: "",
   endAt: "",
   location: "",
+  isOnline: false,
+  locationSupplement: "",
   capacity: null,
   registrationDeadline: "",
   description: "",
@@ -80,22 +84,18 @@ const fields = reactive<DraftFields>({
 });
 const coverImageUrl = ref<string | null>(null);
 const visibleContent = ref<unknown>(null);
-async function loadCover(activityId: string) {
-  coverImageUrl.value = null;
-  visibleContent.value = null;
-  try {
-    const { data } = await getManagedChangeState(activityId);
-    if (id.value === activityId && data.activity?.id === activityId) {
-      coverImageUrl.value = data.activity.coverImageUrl ?? null;
-      visibleContent.value = data.activity.content;
-    }
-  } catch {
-    // The draft read remains authoritative if detail is unavailable.
-  }
+function changeMode(online: boolean) {
+  fields.isOnline = online;
+  fields.pointMoved = true;
+  fields.location = "";
+  fields.coordinate = undefined;
+  fields.locationSupplement = "";
+  fields.defaultLocationRequired = false;
+  fields.defaultCheckInRadiusMeters = null;
+  formRef.value?.clearValidate("location");
 }
-watch(id, loadCover, { immediate: true });
-
 function selectLocation(value: LocationSelection) {
+  formRef.value?.clearValidate("location");
   fields.location = value.address;
   fields.coordinate = {
     longitude: value.longitude,
@@ -149,7 +149,18 @@ const rules: FormRules = {
   startAt: [{ required: true, message: "请选择开始时间", trigger: "change" }],
   endAt: [{ required: true, message: "请选择结束时间", trigger: "change" }],
   location: [
-    { required: true, whitespace: true, message: "请填写地点", trigger: "blur" }
+    {
+      required: true,
+      validator: (_rule, _v, done) => {
+        const issue = locationError(
+          fields.isOnline,
+          fields.location,
+          fields.coordinate
+        );
+        done(issue ? new Error(issue) : undefined);
+      },
+      trigger: "change"
+    }
   ],
   capacity: [
     {
@@ -180,16 +191,52 @@ async function load() {
   error.value = "";
   draft.value = null;
   managedDraft.value = undefined;
+  ownDraft.value = undefined;
   organizationName.value = "";
   editing.value = false;
   latest.value = null;
   uncertainTarget.value = null;
   conflict.value = false;
   try {
-    const [me, result] = await Promise.all([
+    coverImageUrl.value = null;
+    visibleContent.value = null;
+    const [me, managed] = await Promise.all([
       getAdminMe(),
-      getSimpleDraft(id.value)
+      getManagedChangeState(id.value).catch(() => null)
     ]);
+    if (round !== generation) return;
+    const detail = managed?.code === 0 ? managed.data : null;
+    if (detail?.activity?.id === id.value) {
+      coverImageUrl.value = detail.activity.coverImageUrl ?? null;
+      visibleContent.value = detail.activity.content;
+      if (
+        me.code === 0 &&
+        me.data.memberId &&
+        detail.initiator?.id === me.data.memberId &&
+        detail.activity.statusCode === "draft"
+      ) {
+        const count = detail.counts?.sessions ?? 0;
+        const single =
+          count === 1 &&
+          ["lottery", "qualification_rank"].includes(
+            detail.activity.allocationModeCode
+          );
+        userId.value = me.data.userId;
+        accountInvalid.value = false;
+        if (canPlanDraft(id.value, me.data.memberId, detail)) {
+          ownDraft.value = detail;
+          return;
+        }
+        if (count > 1 || single) {
+          managedDraft.value = {
+            title: detail.activity.title,
+            allowSingleSession: single
+          };
+          return;
+        }
+      }
+    }
+    const result = await getSimpleDraft(id.value);
     if (round !== generation) return;
     userId.value = me.data.userId;
     accountInvalid.value = false;
@@ -217,50 +264,6 @@ async function load() {
         /* Draft remains readable if the optional organization label is unavailable. */
       });
   } catch (e) {
-    if (
-      round === generation &&
-      isAxiosError<{ code?: number }>(e) &&
-      e.response?.status === 400
-    ) {
-      try {
-        const [me, managed] = await Promise.all([
-          getAdminMe(),
-          getManagedChangeState(id.value)
-        ]);
-        if (
-          round === generation &&
-          me.code === 0 &&
-          me.data.memberId &&
-          managed.code === 0 &&
-          managed.data.initiator?.id === me.data.memberId &&
-          managed.data.activity.id === id.value &&
-          managed.data.activity.statusCode === "draft"
-        ) {
-          const sessions = await getManagedSessionLocations(id.value, 1);
-          const allocation = managed.data.activity.allocationModeCode;
-          const allowSingleSession =
-            sessions.code === 0 &&
-            sessions.data.total === 1 &&
-            e.response?.data?.code === 40000 &&
-            (allocation === "lottery" || allocation === "qualification_rank");
-          if (
-            round === generation &&
-            sessions.code === 0 &&
-            (sessions.data.total > 1 || allowSingleSession)
-          ) {
-            userId.value = me.data.userId;
-            accountInvalid.value = false;
-            managedDraft.value = {
-              title: managed.data.activity.title,
-              allowSingleSession
-            };
-            return;
-          }
-        }
-      } catch {
-        // Keep the original error when the managed draft cannot be verified.
-      }
-    }
     if (round === generation)
       error.value = bizErrorMessage(
         e,
@@ -281,6 +284,7 @@ async function beginEdit() {
 }
 
 async function confirmLeave() {
+  if (planner.value && !(await planner.value.confirmLeave())) return false;
   if (saving.value || checking.value || reviewState.value.busy) return false;
   if (reviewState.value.pending) {
     try {
@@ -407,7 +411,20 @@ async function submit() {
     draft.value = data;
     editing.value = false;
     notice.value = "草稿已保存，请核对下方场次和下一步。";
-    void loadCover(id.value);
+    void getManagedChangeState(id.value)
+      .then(({ data: state }) => {
+        if (
+          round !== generation ||
+          accountInvalid.value ||
+          state.activity?.id !== id.value
+        )
+          return;
+        coverImageUrl.value = state.activity.coverImageUrl ?? null;
+        visibleContent.value = state.activity.content;
+      })
+      .catch(() => {
+        /* 已保存的草稿仍可继续编辑。 */
+      });
   } catch (e) {
     if (round !== generation || accountInvalid.value) {
       error.value = "登录信息已改变，请以原账号重新读取草稿核对保存结果";
@@ -446,6 +463,7 @@ function invalidateAccount() {
   accountInvalid.value = true;
   draft.value = null;
   managedDraft.value = undefined;
+  ownDraft.value = undefined;
   latest.value = null;
   editing.value = false;
   error.value = "登录信息已改变，请重新加载草稿";
@@ -455,6 +473,7 @@ function accountChanged(e: StorageEvent) {
 }
 function preventClose(e: BeforeUnloadEvent) {
   if (
+    planner.value?.needsProtection ||
     dirty.value ||
     saving.value ||
     uncertainTarget.value ||
@@ -488,7 +507,7 @@ onBeforeUnmount(() => {
   <div class="m-6" data-testid="simple-draft">
     <SrvfDetailShell
       :loading="loading"
-      :found="!!draft || !!managedDraft"
+      :found="!!draft || !!managedDraft || !!ownDraft"
       not-found-text="暂时无法打开此草稿，请重试或联系管理员核实本人资格"
       back-text="返回活动与本机草稿入口"
       wrap
@@ -496,7 +515,7 @@ onBeforeUnmount(() => {
     >
       <template #title
         ><h1 class="text-xl font-semibold">
-          {{ draft?.title || managedDraft?.title }}
+          {{ draft?.title || managedDraft?.title || ownDraft?.activity.title }}
         </h1>
         <el-tag>{{
           statusLabel(draft?.statusCode ?? "draft")
@@ -510,7 +529,7 @@ onBeforeUnmount(() => {
           @click="beginEdit"
           >配置本次场次</el-button
         ><el-button
-          v-if="!editing"
+          v-if="!editing && !ownDraft"
           :disabled="loading || reviewState.locked"
           @click="load"
           >刷新状态</el-button
@@ -544,6 +563,16 @@ onBeforeUnmount(() => {
         </template>
       </template>
     </SrvfDetailShell>
+    <ManagedPlanning
+      v-if="ownDraft && !accountInvalid"
+      :key="id"
+      ref="planner"
+      :detail="ownDraft"
+      :user-id="userId"
+      @reload="load"
+      @changed="ownDraft = $event"
+      @invalidate="invalidateAccount"
+    />
     <el-alert
       v-if="error"
       class="mb-3"
@@ -553,7 +582,7 @@ onBeforeUnmount(() => {
       role="alert"
     />
     <el-button
-      v-if="!draft && !managedDraft && !loading"
+      v-if="!draft && !managedDraft && !ownDraft && !loading"
       class="mb-3"
       @click="load"
       >重新加载草稿</el-button
@@ -702,18 +731,18 @@ onBeforeUnmount(() => {
               />
             </el-form-item>
             <el-form-item label="主地点" prop="location" class="lg:col-span-2">
-              <el-input
-                v-model="fields.location"
-                maxlength="200"
-                :disabled="!canEditTextPlace(draft)"
-              />
-              <MapLocationPicker
-                v-if="canEditTextPlace(draft)"
+              <ActivityLocationField
+                :online="fields.isOnline"
+                :disabled="!canEditPrimaryPlace(draft) || saving"
                 :address="fields.location"
+                :supplement="fields.locationSupplement"
                 :longitude="fields.coordinate?.longitude"
                 :latitude="fields.coordinate?.latitude"
                 :coordinate-system="fields.coordinate?.coordinateSystemCode"
+                @mode="changeMode"
+                @address="fields.location = $event"
                 @select="selectLocation"
+                @supplement="fields.locationSupplement = $event"
               />
             </el-form-item>
           </div>
@@ -724,6 +753,7 @@ onBeforeUnmount(() => {
             v-model:visibility="fields.visibilityCode"
             v-model:location-required="fields.defaultLocationRequired"
             v-model:radius="fields.defaultCheckInRadiusMeters"
+            :online="fields.isOnline"
             class="lg:grid-cols-3"
           />
           <div class="grid gap-x-4 sm:grid-cols-2">
@@ -846,17 +876,27 @@ onBeforeUnmount(() => {
               displayTime(draft.session.preparationStartAt)
             }}</el-descriptions-item
           >
-          <el-descriptions-item label="活动地点文字">{{
-            draft.location
-          }}</el-descriptions-item>
+          <el-descriptions-item
+            :label="draft.isOnline ? '线上参与方式' : '地图标准地址'"
+            >{{ draft.location }}</el-descriptions-item
+          >
+          <el-descriptions-item
+            v-if="draft.locationSupplement && !draft.isOnline"
+            label="具体集合点"
+            >{{ draft.locationSupplement }}</el-descriptions-item
+          >
           <el-descriptions-item label="地点安排（地址及可见范围）"
             ><p v-for="place in draft.places" :key="place.roleCode">
-              {{ roleLabels[place.roleCode] }}：{{ place.inline?.name }} ·
-              {{ place.inline?.addressText }} ·
+              {{ roleLabels[place.roleCode] }}：{{ placeLabel(place.inline) }} ·
               {{
                 visibilityOptions.find(v => v.value === place.visibilityCode)
                   ?.label
-              }}<span v-if="!place.inline?.coordinate">（文字地点）</span>
+              }}<span v-if="place.inline?.coordinate"
+                >（{{ place.inline.coordinate.longitude }},
+                {{ place.inline.coordinate.latitude }}）</span
+              ><span v-else-if="!draft.isOnline && place.roleCode === 'primary'"
+                >（未选点）</span
+              >
             </p></el-descriptions-item
           >
           <el-descriptions-item label="活动说明"
