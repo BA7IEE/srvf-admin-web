@@ -76,21 +76,62 @@ export function locationError(
   return "";
 }
 
+type DraftContext = {
+  counts?: { sessions?: number };
+  activity: { id: string; statusCode: string; allocationModeCode?: string };
+  draftCreationMode?: "template" | "direct" | "managed";
+  initiator?: { id: string } | null;
+};
+
 export function canPlanDraft(
   id: string,
   memberId: string | null | undefined,
-  state: {
-    activity: { id: string; statusCode: string };
-    hasTemplate?: boolean;
-    initiator?: { id: string } | null;
-  }
+  state: DraftContext,
+  expectedMode?: NonNullable<DraftContext["draftCreationMode"]>
 ) {
+  if (
+    !memberId ||
+    state.initiator?.id !== memberId ||
+    state.activity.id !== id ||
+    state.activity.statusCode !== "draft"
+  )
+    return false;
+  const mode = state.draftCreationMode;
+  if (expectedMode !== undefined) return mode === expectedMode;
+  if (mode === "managed") return true;
+  // 手机删除最后一场或补建第二场后，重新打开也要保留完整编排能力。
+  const count = state.counts?.sessions;
   return (
-    !!memberId &&
-    state.initiator?.id === memberId &&
-    state.activity.id === id &&
-    state.activity.statusCode === "draft" &&
-    state.hasTemplate === false
+    (mode === "template" || mode === "direct") &&
+    count !== undefined &&
+    (count === 0 ||
+      count > 1 ||
+      (count === 1 &&
+        (state.activity.allocationModeCode === "lottery" ||
+          state.activity.allocationModeCode === "qualification_rank")))
+  );
+}
+
+// 单场模板若在手机分别修改过活动与场次，简表无法再无损表达它。
+// 只有本人读到的同一份草稿且简表明确拒绝布局，才使用原有的完整编排接口。
+export function canResumeSeparateDraft(
+  id: string,
+  memberId: string | null | undefined,
+  state: DraftContext | null,
+  error: unknown
+) {
+  const response = (
+    error as {
+      response?: { status?: number; data?: { code?: number } };
+    }
+  )?.response;
+  return (
+    response?.status === 400 &&
+    response.data?.code === 40000 &&
+    state?.counts?.sessions === 1 &&
+    (state.draftCreationMode === "direct" ||
+      state.draftCreationMode === "template") &&
+    canPlanDraft(id, memberId, state, state.draftCreationMode)
   );
 }
 

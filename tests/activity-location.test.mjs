@@ -5,6 +5,7 @@ import {
   resolveOrganization,
   locationError,
   canPlanDraft,
+  canResumeSeparateDraft,
   sessionDefaults
 } from "../src/views/srvf/activities-domain/activities/utils/activity-defaults.ts";
 
@@ -42,17 +43,20 @@ test("新建活动与手机一致，用北京时间次日 9 至 17 点，跨年�
     endAt: "2027-01-01T17:00:00"
   });
 });
-test("电脑端只将本人无模板草稿送进自主编排，不通过界面扩大权限", () => {
+test("电脑仅为本人自主编排的草稿打开续编，模板和直接单场草稿保留原编辑页", () => {
   const state = {
     activity: { id: "a", statusCode: "draft" },
-    hasTemplate: false,
+    draftCreationMode: "managed",
     initiator: { id: "member" }
   };
   assert.equal(canPlanDraft("a", "member", state), true);
   for (const id of ["other", null, undefined])
     assert.equal(canPlanDraft("a", id, state), false);
-  for (const hasTemplate of [true, undefined])
-    assert.equal(canPlanDraft("a", "member", { ...state, hasTemplate }), false);
+  for (const draftCreationMode of ["template", "direct", undefined])
+    assert.equal(
+      canPlanDraft("a", "member", { ...state, draftCreationMode }),
+      false
+    );
   assert.equal(
     canPlanDraft("a", "member", {
       ...state,
@@ -61,6 +65,76 @@ test("电脑端只将本人无模板草稿送进自主编排，不通过界面�
     false
   );
   assert.equal(canPlanDraft("b", "member", state), false);
+});
+test("本人删至零场或添至多场后，刷新仍可编排，单场沿用原表单，未知来源和其他账号不放行", () => {
+  for (const draftCreationMode of ["direct", "template"]) {
+    const state = {
+      activity: { id: "a", statusCode: "draft" },
+      initiator: { id: "me" },
+      draftCreationMode
+    };
+    for (const sessions of [0, 1, 2, 15, undefined]) {
+      const detail = { ...state, counts: { sessions } };
+      assert.equal(
+        canPlanDraft("a", "me", detail),
+        [0, 2, 15].includes(sessions)
+      );
+      assert.equal(canPlanDraft("a", "other", detail), false);
+      assert.equal(
+        canPlanDraft("a", "me", { ...detail, draftCreationMode: undefined }),
+        false
+      );
+    }
+  }
+});
+test("有来源的单场抽签和资格排序模板直接进入完整编排，未知来源仍保留原入口", () => {
+  for (const allocationModeCode of ["lottery", "qualification_rank"]) {
+    const state = {
+      activity: { id: "a", statusCode: "draft", allocationModeCode },
+      counts: { sessions: 1 },
+      initiator: { id: "me" },
+      draftCreationMode: "template"
+    };
+    assert.equal(canPlanDraft("a", "me", state), true);
+    assert.equal(
+      canPlanDraft("a", "me", { ...state, draftCreationMode: undefined }),
+      false
+    );
+    assert.equal(canPlanDraft("a", "other", state), false);
+  }
+});
+test("只有本人单场草稿的简表明确不适用时才转到完整编排，权限或网络错误保留原错误", () => {
+  const state = {
+    activity: { id: "a", statusCode: "draft" },
+    initiator: { id: "me" },
+    counts: { sessions: 1 },
+    draftCreationMode: "template"
+  };
+  const problem = (status = 400, code = 40000) => ({
+    response: { status, data: { code } }
+  });
+  const retry = (s, e = problem()) => canResumeSeparateDraft("a", "me", s, e);
+  assert.equal(retry(state), true);
+  assert.equal(retry({ ...state, draftCreationMode: "direct" }), true);
+  for (const invalid of [
+    null,
+    { ...state, initiator: { id: "other" } },
+    { ...state, activity: { id: "b", statusCode: "draft" } },
+    { ...state, activity: { id: "a", statusCode: "published" } },
+    { ...state, counts: { sessions: 2 } },
+    { ...state, draftCreationMode: "managed" },
+    { ...state, draftCreationMode: undefined }
+  ])
+    assert.equal(retry(invalid), false);
+  for (const error of [
+    {},
+    null,
+    problem(400, 20161),
+    problem(403),
+    problem(404),
+    problem(500)
+  ])
+    assert.equal(retry(state, error), false);
 });
 test("电脑续编时默认沿用地图点、集合说明和定位策略，换成线上不能夹带旧坐标", () => {
   const draft = {

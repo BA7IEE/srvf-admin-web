@@ -37,6 +37,7 @@ const compiled = ts.transpileModule(
 
 async function fixture({
   allowed = true,
+  draftCreationMode = "managed",
   sessionCount = 1,
   metric = "not_required",
   pending = false,
@@ -57,7 +58,7 @@ async function fixture({
       locationLatitude: 22.3,
       locationSupplement: "北门"
     },
-    hasTemplate: false,
+    draftCreationMode,
     initiator: { id: "m" },
     publishReview: { status: pending ? "pending" : null }
   };
@@ -208,6 +209,30 @@ test("确认后核对身份和草稿版本，切换账号或版本变化须停�
   }
 });
 
+test("独立地点的模板草稿可编辑正文，不写场次，草稿来源发生变化就中止", async () => {
+  const { editor, calls, ctx, events } = await fixture({
+    draftCreationMode: "template"
+  });
+  editor.begin("details");
+  editor.form.body = "更新正文";
+  await editor.perform("save");
+  assert.deepEqual(calls, [
+    [
+      "save",
+      "a",
+      {
+        expectedUpdatedAt: "v1",
+        content: { format: "markdown", body: "更新正文" }
+      }
+    ]
+  ]);
+  ctx.draft.draftCreationMode = "direct";
+  editor.begin("details");
+  editor.form.body = "不能保存";
+  await editor.perform("save");
+  assert.equal(calls.length, 1);
+  assert.equal(events.at(-1)[0], "invalidate");
+});
 test("连点送审只确认和提交一次，读回审核中状态", async () => {
   const { editor, calls, events } = await fixture();
   await Promise.all([editor.perform("submit"), editor.perform("submit")]);

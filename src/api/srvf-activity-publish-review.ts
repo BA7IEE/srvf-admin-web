@@ -165,7 +165,7 @@ export type PositionChange = Partial<
   Pick<ActivityChangeFields, "startAt" | "endAt" | "capacity">
 >;
 export type ManagedChangeState = {
-  hasTemplate?: boolean;
+  draftCreationMode?: "template" | "direct" | "managed";
   counts?: { sessions?: number };
   activity: ActivityChangeFields & {
     isOnline: boolean;

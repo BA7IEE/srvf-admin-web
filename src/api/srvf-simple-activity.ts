@@ -116,7 +116,7 @@ export type ActivityPublishReviewResponseDto = {
   affectedMemberCount?: number;
 };
 
-/** 单场次接口的表单输入与服务端读取结果。 */
+/** 模板创建必须传入具体版本。直接创建使用生成客户端的独立接口。 */
 export type AdminCreateSimpleActivityDto = {
   /** 本次活动标题 */
   title: string;
@@ -234,14 +234,13 @@ export type AdminSimpleDraftResponseDto = {
   statusCode: string;
   /** 最新审核；null 尚无审核 */
   review: AdminSimpleDraftReviewDto | null;
-  /** 仅当前草稿无待审且模板仍可选时为 true，操作仍重新鉴权 */
+  /** 无待审且所用模板仍可选，直接创建的草稿无模板要求。 */
   editable: boolean;
   /** 本次读取的完整并发指纹 */
   draftHash: string;
-  /** 原精确模板版本 ID */
-  selectedTemplateVersionId: string;
-  /** 原精确模板定义摘要 */
-  definitionHash: string;
+  /** 直接创建时没有模板版本及其摘要。 */
+  selectedTemplateVersionId: string | null;
+  definitionHash: string | null;
   /** 唯一场次最终事实 */
   session: AdminSimpleDraftSessionDto;
   /** 唯一默认岗位最终事实 */

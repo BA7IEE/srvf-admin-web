@@ -1,3 +1,4 @@
+import type { AdminCreateDirectActivityDto } from "@/api/srvf-activity-templates";
 import type {
   AdminCreateSimpleActivityDto,
   AdminSaveSimpleActivityDto,
@@ -308,7 +309,7 @@ export function matchesTarget(
 }
 
 export type PendingCreate = {
-  body: AdminCreateSimpleActivityDto;
+  body: AdminCreateSimpleActivityDto | AdminCreateDirectActivityDto;
   activityId?: string;
 };
 
@@ -344,7 +345,13 @@ export function recoveryStore(
       const raw = session.getItem(pendingKey);
       if (!raw) return null;
       const parsed: PendingCreate = JSON.parse(raw);
-      if (!parsed?.body?.operationKey || !parsed.body.templateVersionId)
+      const body = parsed?.body;
+      if (
+        !body?.operationKey ||
+        ("templateVersionId" in body
+          ? !body.templateVersionId || "activityTypeCode" in body
+          : !body.activityTypeCode)
+      )
         throw new Error(
           "无法读取本标签页的待确认创建记录，请保留页面并联系管理员核实"
         );

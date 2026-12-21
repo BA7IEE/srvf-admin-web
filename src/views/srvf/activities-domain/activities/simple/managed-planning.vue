@@ -42,6 +42,7 @@ const emit = defineEmits<{
 }>();
 const activity = computed(() => props.detail.activity);
 const id = activity.value.id;
+const initialMode = props.detail.draftCreationMode;
 const sessions = ref<ManagedSessionLocation[]>([]);
 const page = ref(1),
   total = ref(0);
@@ -200,7 +201,7 @@ async function current() {
     me.code !== 0 ||
     me.data.userId !== props.userId ||
     state.code !== 0 ||
-    !canPlanDraft(id, me.data.memberId, state.data)
+    !canPlanDraft(id, me.data.memberId, state.data, initialMode)
   ) {
     if (active) emit("invalidate");
     throw new DraftIssue("账号或草稿状态有变化，请重新打开。");
@@ -476,6 +477,18 @@ async function refresh() {
           : '审核已退回，修改后可以重新提交。'
       "
       type="warning"
+      :closable="false"
+    />
+    <el-alert
+      v-if="!pending && !hasPerms('activity.update.record')"
+      title="当前账号只能在这里查看。如需修改，请联系活动管理员。"
+      type="info"
+      :closable="false"
+    />
+    <el-alert
+      v-else-if="initialMode !== 'managed' && editable"
+      title="活动地点和场次地点可分别设置。修改后请核对每场的集合点。"
+      type="info"
       :closable="false"
     />
     <el-card shadow="never">

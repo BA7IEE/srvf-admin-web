@@ -17,7 +17,11 @@ import ActivityRegistrationQuestions from "./components/ActivityRegistrationQues
 import ActivityMarkdownView from "./components/ActivityMarkdownView.vue";
 import ActivityCover from "./components/ActivityCover.vue";
 import ActivityLocationField from "./components/ActivityLocationField.vue";
-import { canPlanDraft, locationError } from "./utils/activity-defaults";
+import {
+  canPlanDraft,
+  canResumeSeparateDraft,
+  locationError
+} from "./utils/activity-defaults";
 import SessionLocationEditor from "./components/SessionLocationEditor.vue";
 import type { LocationSelection } from "./components/participation-settings";
 import { getManagedChangeState } from "@/api/srvf-activity-publish-review";
@@ -134,7 +138,7 @@ const nextStep = computed(() => {
   if (d.review?.status === "returned")
     return "审核已退回。请先阅读上方退回意见，修改并保存草稿，再核对提交新的审核申请。";
   if (!d.editable)
-    return "当前草稿暂不可编辑。请核实审核状态、模板有效性或联系管理员。";
+    return "当前草稿暂不可编辑。请核实审核状态和本人的修改权限。";
   return "核对场次、名额和地点后，可在下方提交发布审核。审核期间不能修改草稿，审核通过后才会发布。";
 });
 const rules: FormRules = {
@@ -236,8 +240,19 @@ async function load() {
         }
       }
     }
-    const result = await getSimpleDraft(id.value);
-    if (round !== generation) return;
+    const result = await getSimpleDraft(id.value).catch((cause: unknown) => {
+      if (
+        round === generation &&
+        me.code === 0 &&
+        detail &&
+        canResumeSeparateDraft(id.value, me.data.memberId, detail, cause)
+      ) {
+        ownDraft.value = detail;
+        return null;
+      }
+      throw cause;
+    });
+    if (round !== generation || !result) return;
     userId.value = me.data.userId;
     accountInvalid.value = false;
     if (result.code !== 0) throw new Error("未能读取有效草稿，请重试。");
@@ -635,7 +650,7 @@ onBeforeUnmount(() => {
         show-icon
         title="名额分配：先到先得"
       >
-        满足资格条件后，按服务端受理顺序分配本场次名额，满额可候补。此流程只有一个场次和一个默认岗位，分配方式由模板流程固定。
+        满足资格条件后，按服务端受理顺序分配本场次名额，满额可候补。本次只有一个场次和一个默认岗位。
       </el-alert>
       <el-card
         v-if="!editing && (coverImageUrl || canSave)"
@@ -919,7 +934,11 @@ onBeforeUnmount(() => {
           >
         </el-descriptions>
         <p v-if="!canSave" class="mt-3">
-          当前不能编辑：需本人草稿、对应组织的修改权限、可用模板且没有待审请求。最终操作资格由服务端核实。
+          只有发起人能修改草稿，且须有该组织的修改权限。审核中不能修改。{{
+            draft.selectedTemplateVersionId
+              ? "已选模板还需要处于启用状态。"
+              : ""
+          }}
         </p>
       </el-card>
       <el-alert
