@@ -577,7 +577,12 @@ onBeforeUnmount(() => {
             :title="issue"
           />
           <p class="my-3 text-sm">
-            以上是同一次读取的已保存安排。新提交绑定本次确认的版本，变更后须重新核对。简单流程保留模板默认配置；本页不展示完整审核快照，资格和专业配置仍由服务端核验。
+            请按以上已保存的安排核对。修改后需要重新确认。{{
+              preview.selectedTemplateVersionId
+                ? "未改动的设置沿用所选模板。"
+                : "本次活动未使用模板。"
+            }}
+            提交时还会核对资格和其他设置。
           </p>
         </template>
         <el-checkbox

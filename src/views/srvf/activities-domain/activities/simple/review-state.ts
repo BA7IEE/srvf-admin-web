@@ -97,7 +97,11 @@ export function reviewIssues(
   if (draft.review?.status === "pending")
     issues.push("已有发布审核正在处理，请等待审核结果。");
   if (!draft.editable)
-    issues.push("当前草稿不可编辑，请核实审核状态和模板有效性。");
+    issues.push(
+      draft.selectedTemplateVersionId
+        ? "当前草稿不可编辑，请核实审核状态、修改权限和模板是否仍然启用。"
+        : "当前草稿不可编辑，请核实审核状态和修改权限。"
+    );
   if (!draft.title.trim() || !draft.location.trim())
     issues.push("请先完善活动标题和地点，再保存草稿。");
   const start = Date.parse(draft.startAt),

@@ -116,10 +116,7 @@ export type ActivityPublishReviewResponseDto = {
   affectedMemberCount?: number;
 };
 
-/** Live export from API 15421e9 (2026-11-06), subset SHA-256:
- * 48ff27edc0fea03ffe4c30cc2a5c617a600bb5cc093e43034076b6a8ad25c858.
- * DTO nullability follows the verified export; review can be null.
- */
+/** Template requests retain their explicit version. Direct creation uses the generated client. */
 export type AdminCreateSimpleActivityDto = {
   /** 本次活动标题 */
   title: string;
@@ -233,14 +230,13 @@ export type AdminSimpleDraftResponseDto = {
   statusCode: string;
   /** 最新审核；null 尚无审核 */
   review: AdminSimpleDraftReviewDto | null;
-  /** 仅当前草稿无待审且模板仍可选时为 true，操作仍重新鉴权 */
+  /** 无待审且所用模板仍可选，直接创建的草稿无模板要求。 */
   editable: boolean;
   /** 本次读取的完整并发指纹 */
   draftHash: string;
-  /** 原精确模板版本 ID */
-  selectedTemplateVersionId: string;
-  /** 原精确模板定义摘要 */
-  definitionHash: string;
+  /** 直接创建时没有模板版本及其摘要。 */
+  selectedTemplateVersionId: string | null;
+  definitionHash: string | null;
   /** 唯一场次最终事实 */
   session: AdminSimpleDraftSessionDto;
   /** 唯一默认岗位最终事实 */
