@@ -279,7 +279,7 @@ def run_case(browser, mode):
         expect(note).to_contain_text(NOTE)
         screenshot("01-returned.png")
         note.get_by_role("button", name="按意见修改草稿", exact=True).click()
-        preparation = page.locator(".el-form-item").filter(has=page.locator("label", has_text="参与准备")).locator("textarea")
+        preparation = page.locator(".el-form-item").filter(has=page.locator("label", has_text="报名说明")).locator("textarea")
         preparation.fill(SAVED_NOTES)
         page.get_by_role("button", name="保存草稿", exact=True).click()
         expect(page.get_by_role("button", name="保存草稿", exact=True)).to_have_count(0)
@@ -319,7 +319,7 @@ def run_case(browser, mode):
         expect(card.get_by_role("button", name="核对并提交审核", exact=True)).to_have_count(0)
         # The accepted review is now pending: editing is absent, rather than
         # the disabled action used while the page still showed returned facts.
-        expect(page.get_by_role("button", name="配置本次场次", exact=True)).to_have_count(0)
+        expect(page.get_by_role("button", name="编辑活动", exact=True)).to_have_count(0)
         expect(page.get_by_role("button", name="保存草稿", exact=True)).to_have_count(0)
         card.get_by_role("button", name="刷新审核状态", exact=True).click()
         settled()
@@ -374,7 +374,7 @@ def main():
     assert UPSTREAM.scheme == "http" and UPSTREAM.hostname in ("127.0.0.1", "localhost") and UPSTREAM.port
     OUT.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path="/usr/bin/chromium", headless=True, args=["--no-sandbox"])
+        browser = pw.chromium.launch(executable_path=os.environ.get("RP_CHROMIUM", "/usr/bin/chromium"), headless=True, args=["--no-sandbox"])
         try:
             modes = os.environ.get("RP_NETWORK_CASES", "drop-after-accept,reload-after-accept").split(",")
             assert modes and all(mode in ("drop-after-accept", "reload-after-accept") for mode in modes)

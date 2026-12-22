@@ -76,7 +76,7 @@ def main():
         login(page)
 
         page.goto(BASE + "/" + LIST)
-        expect(page.get_by_text("筹备单场次活动").first).to_be_visible(timeout=20000)
+        expect(page.get_by_text("新建活动").first).to_be_visible(timeout=20000)
         page.wait_for_timeout(800)
         page.screenshot(path=str(SHOTS / f"{LABEL}-activities-1070.png"), full_page=True)
         headers = page.locator(".el-table th").all_inner_texts()
@@ -105,16 +105,16 @@ def main():
         page = context.new_page()
         login(page)
         page.goto(BASE + "/" + CENTER)
-        expect(page.locator(".setting-card").first).to_be_visible(timeout=20000)
+        expect(page.locator(".settings-link").first).to_be_visible(timeout=20000)
         page.locator("body").click(position={"x": 2, "y": 2})
         focused = False
         for _ in range(60):
             page.keyboard.press("Tab")
-            if page.evaluate("() => document.activeElement?.classList.contains('setting-card')"):
+            if page.evaluate("() => document.activeElement?.classList.contains('settings-link')"):
                 focused = True
                 break
         try:
-            assert focused, "no .setting-card reached by Tab"
+            assert focused, "no .settings-link reached by Tab"
             page.keyboard.press("Enter")
             page.wait_for_url(lambda u: "/srvf/system/users" in u, timeout=8000)
             print("PASS settings-center: first card reached by Tab, Enter navigates to 系统账号")

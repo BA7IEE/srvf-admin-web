@@ -1,8 +1,9 @@
+import { gradeLabel } from "../../activities-domain/activities/components/participation-settings";
 import type { FrozenFact } from "./snapshot";
 
 const conditions = {
-  grade: { label: "队员等级", operator: "in", fields: ["codes"] },
-  gender: { label: "性别", operator: "in", fields: ["codes"] },
+  grade: { label: "队员等级限制", operator: "in", fields: ["codes"] },
+  gender: { label: "性别限制", operator: "in", fields: ["codes"] },
   organization: {
     label: "所属组织",
     operator: "in_subtree",
@@ -89,7 +90,16 @@ function ruleFact(rule: Record<string, unknown>): FrozenFact | null {
       return null;
     const match =
       operator === "in_subtree" ? "属于下列任一组织或其下级" : "符合下列任一项";
-    condition = `${match}（${values.join("、")}）`;
+    const display =
+      code === "gender"
+        ? values.map(value =>
+            value === "male" ? "男" : value === "female" ? "女" : value
+          )
+        : values;
+    condition =
+      code === "grade"
+        ? gradeLabel(values)
+        : `${match}（${display.join("、")}）`;
   }
 
   const children: FrozenFact[] = [
@@ -198,4 +208,29 @@ export function qualificationRuleFacts(
     }
   }
   return result;
+}
+
+// Only summarize grade conditions when their scope and enforcement are known.
+// More specific rules stay in the full review so they are not mistaken for
+// a restriction on the entire activity.
+export function reviewGrades(snapshot: Record<string, unknown>) {
+  const sets = snapshot.qualificationRuleSets;
+  if (!record(sets) || !Array.isArray(sets.ruleSets)) return undefined;
+  if (!qualificationRuleFacts(sets, snapshot.sessions))
+    return "请核对申请中的资格条件";
+  let limit: string | undefined;
+  for (const set of sets.ruleSets) {
+    for (const rule of set.rules) {
+      if (rule.ruleTypeCode !== "grade") continue;
+      if (
+        set.scope.sessionId !== null ||
+        rule.enforcementCode !== "block" ||
+        limit
+      ) {
+        return "各项要求见下方「资格条件」";
+      }
+      limit = gradeLabel(rule.codes);
+    }
+  }
+  return limit ?? "不限";
 }

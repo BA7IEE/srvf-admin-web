@@ -1,3 +1,8 @@
+import type {
+  ManagedChangeState,
+  PublishReviewStatus,
+  updateManagedDraft
+} from "@/api/srvf-activity-publish-review";
 import type { AdminCreateDirectActivityDto } from "@/api/srvf-activity-templates";
 import type {
   AdminCreateSimpleActivityDto,
@@ -79,7 +84,12 @@ export function statusLabel(code: string) {
 }
 
 export function reviewLabel(review: AdminSimpleDraftResponseDto["review"]) {
-  if (!review) return "尚未提交审核";
+  return reviewStatusLabel(review?.status);
+}
+export function reviewStatusLabel(
+  status: PublishReviewStatus | null | undefined
+) {
+  if (!status) return "尚未提交审核";
   const labels = {
     pending: "审核中",
     approved: "审核已通过",
@@ -87,7 +97,7 @@ export function reviewLabel(review: AdminSimpleDraftResponseDto["review"]) {
     withdrawn: "审核已撤回",
     cancelled: "审核已取消"
   };
-  return labels[review.status];
+  return labels[status];
 }
 
 /** Inputs are explicit Beijing wall time; never interpret in the browser timezone. */
@@ -133,6 +143,7 @@ export type DraftFields = {
   pointMoved?: boolean;
   content?: string;
   genderRequirementCode?: string | null;
+  gradeCodes?: string[];
   requiresInsurance?: boolean;
   registrationModeCode?: ActivityRegistrationMode;
   visibilityCode?: ActivityVisibility;
@@ -174,12 +185,230 @@ export function fieldsFromDraft(
     pointMoved: false,
     content: markdownBody(draft.instance.content),
     genderRequirementCode: draft.instance.genderRequirementCode,
+    gradeCodes: draft.instance.gradeCodes?.slice(),
     requiresInsurance: draft.instance.requiresInsurance,
     registrationModeCode: draft.instance.registrationModeCode,
     visibilityCode: draft.instance.visibilityCode ?? "internal",
     defaultLocationRequired: draft.instance.defaultLocationRequired,
     defaultCheckInRadiusMeters: draft.instance.defaultCheckInRadiusMeters
   };
+}
+
+/** 本人多场草稿和有权维护的部门草稿共用字段。保留未编辑的秒数、可见范围和详细规则。 */
+type ActivityInput = Omit<
+  ManagedChangeState["activity"],
+  "locationLongitude" | "locationLatitude" | "allocationModeCode"
+> & {
+  locationLongitude?: string | number | null;
+  locationLatitude?: string | number | null;
+};
+
+export function activityFields(
+  a: ActivityInput,
+  grades?: string[]
+): DraftFields {
+  return {
+    title: a.title,
+    startAt: beijingInput(a.startAt),
+    endAt: beijingInput(a.endAt),
+    description: a.description ?? "",
+    registrationDeadline: beijingInput(a.registrationDeadline ?? null),
+    registrationNotes: a.registrationNotes ?? "",
+    genderRequirementCode: a.genderRequirementCode ?? "any",
+    gradeCodes: grades?.slice(),
+    capacity: a.capacity ?? null,
+    registrationModeCode:
+      a.registrationModeCode ??
+      (a.isPublicRegistration === false ? "admin_only" : "open_apply"),
+    visibilityCode: a.visibilityCode ?? "internal",
+    requiresInsurance: !!a.requiresInsurance,
+    defaultLocationRequired: !!a.defaultLocationRequired,
+    defaultCheckInRadiusMeters: a.defaultCheckInRadiusMeters ?? null,
+    location: a.location,
+    isOnline: a.isOnline,
+    locationSupplement: a.locationSupplement ?? "",
+    pointMoved: false,
+    coordinate:
+      a.locationLongitude != null && a.locationLatitude != null
+        ? {
+            longitude: Number(a.locationLongitude),
+            latitude: Number(a.locationLatitude),
+            coordinateSystemCode: "wgs84"
+          }
+        : undefined,
+    content: markdownBody(a.content)
+  };
+}
+
+// 只重置会覆盖模板的设置。标题、时间、地点和正文属于本次活动。
+export function templateSettings(visibility: ActivityVisibility = "internal") {
+  return {
+    gradeCodes: [] as string[],
+    genderRequirementCode: undefined as string | null | undefined,
+    requiresInsurance: undefined as boolean | undefined,
+    registrationModeCode: undefined as ActivityRegistrationMode | undefined,
+    visibilityCode: visibility,
+    defaultLocationRequired: undefined as boolean | undefined,
+    defaultCheckInRadiusMeters: undefined as number | null | undefined
+  };
+}
+
+// 后台的活动详情按账号类型限制草稿可见范围，修改仍单独核对权限和归属。
+export function canReadAdminDraft(role?: string) {
+  return role === "ADMIN" || role === "SUPER_ADMIN";
+}
+export function useLegacyDraftEditor(detail: ManagedChangeState) {
+  if (detail.draftCreationMode) return false;
+  const { activity, counts } = detail;
+  const sessions = counts?.sessions;
+  if (sessions === 0 || (sessions !== undefined && sessions > 1)) return true;
+  if (sessions !== 1) return false;
+  return (
+    ["lottery", "qualification_rank"].includes(activity.allocationModeCode) ||
+    (!activity.isOnline &&
+      !!activity.location?.trim() &&
+      (activity.locationLongitude == null || activity.locationLatitude == null))
+  );
+}
+
+/** 部门编辑必须有明确的非本人归属，不能把本人详情读取失败当作跨账号。 */
+export function departmentEditAllowed(
+  actorMemberId: string | null | undefined,
+  initiatorMemberId: string | null | undefined,
+  selection: "ownership" | "legacy" | "department"
+) {
+  if (initiatorMemberId === undefined) return false;
+  const own = !!actorMemberId && initiatorMemberId === actorMemberId;
+  return selection === "department" ? !own : own;
+}
+
+export function templateHasOverrides(
+  current: ReturnType<typeof templateSettings> & {
+    registrationNotes?: string;
+    description?: string;
+    content?: string;
+    registrationDeadline?: string;
+    isOnline?: boolean;
+  },
+  visibility?: ActivityVisibility
+) {
+  return (
+    !!current.registrationNotes ||
+    !!current.description ||
+    !!current.content ||
+    !!current.registrationDeadline ||
+    !!current.isOnline ||
+    current.visibilityCode !== (visibility ?? "internal") ||
+    current.gradeCodes.length > 0 ||
+    current.requiresInsurance !== undefined ||
+    current.genderRequirementCode !== undefined ||
+    current.registrationModeCode !== undefined ||
+    current.defaultLocationRequired !== undefined ||
+    current.defaultCheckInRadiusMeters != null
+  );
+}
+
+export function sameFields(current: DraftFields, initial: DraftFields) {
+  const effective = (value: DraftFields) =>
+    value.defaultLocationRequired
+      ? value
+      : { ...value, defaultCheckInRadiusMeters: null };
+  return canonical(effective(current)) === canonical(effective(initial));
+}
+
+// 没有重选旧地点且未新开定位时，局部更新不发送地址和坐标。
+export function canKeepPreviousPlace(
+  fields: DraftFields,
+  initial: DraftFields
+) {
+  return (
+    !fields.isOnline &&
+    !initial.isOnline &&
+    !fields.pointMoved &&
+    fields.location.trim() === initial.location.trim() &&
+    !!fields.location.trim() &&
+    (!fields.defaultLocationRequired || !!initial.defaultLocationRequired)
+  );
+}
+
+export function departmentFieldsChanged(
+  fields: DraftFields,
+  original: DraftFields
+) {
+  try {
+    return Object.keys(activityChanges(fields, original)).length > 0;
+  } catch {
+    // 位置等输入尚不完整，离开时也需要保护。
+    return true;
+  }
+}
+
+export function activityChanges(fields: DraftFields, original: DraftFields) {
+  const patch: Partial<Parameters<typeof updateManagedDraft>[1]> = {};
+  const keys = [
+    "visibilityCode",
+    "requiresInsurance",
+    "registrationModeCode",
+    "defaultLocationRequired",
+    "capacity"
+  ] as const;
+  for (const key of keys) {
+    if (fields[key] !== original[key] && fields[key] !== undefined)
+      Object.assign(patch, { [key]: fields[key] });
+  }
+  if (patch.defaultLocationRequired === false)
+    patch.defaultCheckInRadiusMeters = null;
+  else if (
+    fields.defaultLocationRequired &&
+    fields.defaultCheckInRadiusMeters !== original.defaultCheckInRadiusMeters
+  )
+    patch.defaultCheckInRadiusMeters =
+      fields.defaultCheckInRadiusMeters ?? null;
+  for (const key of ["title", "description", "registrationNotes"] as const) {
+    if (fields[key].trim() !== original[key].trim())
+      patch[key] = fields[key].trim();
+  }
+  if (fields.startAt !== original.startAt)
+    patch.startAt = beijingIso(fields.startAt);
+  if (fields.endAt !== original.endAt) patch.endAt = beijingIso(fields.endAt);
+  if ((fields.registrationDeadline || "") !== original.registrationDeadline)
+    patch.registrationDeadline = fields.registrationDeadline
+      ? beijingIso(fields.registrationDeadline)
+      : null;
+  if (
+    (fields.genderRequirementCode || "any") !== original.genderRequirementCode
+  )
+    patch.genderRequirementCode = fields.genderRequirementCode || "any";
+  if (
+    fields.gradeCodes &&
+    original.gradeCodes &&
+    (fields.gradeCodes.length !== original.gradeCodes.length ||
+      fields.gradeCodes.some(code => !original.gradeCodes?.includes(code)))
+  )
+    patch.gradeCodes = fields.gradeCodes;
+  if (fields.content !== original.content)
+    patch.content = asMarkdownContent(fields.content ?? "");
+  if (
+    fields.pointMoved ||
+    fields.location.trim() !== original.location.trim() ||
+    fields.isOnline !== original.isOnline
+  ) {
+    patch.isOnline = fields.isOnline;
+    patch.location = fields.location.trim();
+    if (fields.isOnline) {
+      patch.defaultLocationRequired = false;
+      patch.defaultCheckInRadiusMeters = null;
+    } else if (fields.coordinate && fields.pointMoved) {
+      patch.locationLongitude = fields.coordinate.longitude;
+      patch.locationLatitude = fields.coordinate.latitude;
+    } else throw new Error("请在地图上选点，或选择常用地点");
+  }
+  if (
+    patch.location !== undefined ||
+    fields.locationSupplement.trim() !== original.locationSupplement.trim()
+  )
+    patch.locationSupplement = fields.locationSupplement.trim();
+  return patch;
 }
 
 export function canEditPrimaryPlace(draft: AdminSimpleDraftResponseDto) {
@@ -226,8 +455,7 @@ export function saveBody(
     "requiresInsurance",
     "registrationModeCode",
     "visibilityCode",
-    "defaultLocationRequired",
-    "defaultCheckInRadiusMeters"
+    "defaultLocationRequired"
   ] as const;
   for (const key of keys) {
     const current =
@@ -237,6 +465,24 @@ export function saveBody(
     if (fields[key] !== current && fields[key] !== undefined)
       Object.assign(settings, { [key]: fields[key] });
   }
+  if (settings.defaultLocationRequired === false)
+    settings.defaultCheckInRadiusMeters = null;
+  else if (
+    fields.defaultLocationRequired &&
+    fields.defaultCheckInRadiusMeters !==
+      draft.instance.defaultCheckInRadiusMeters
+  )
+    settings.defaultCheckInRadiusMeters =
+      fields.defaultCheckInRadiusMeters ?? null;
+  if (
+    fields.gradeCodes &&
+    draft.instance.gradeCodes &&
+    (fields.gradeCodes.length !== draft.instance.gradeCodes.length ||
+      fields.gradeCodes.some(
+        code => !draft.instance.gradeCodes?.includes(code)
+      ))
+  )
+    settings.gradeCodes = fields.gradeCodes;
   if (fields.content !== markdownBody(draft.instance.content))
     settings.content = asMarkdownContent(fields.content ?? "");
   return {
@@ -298,6 +544,7 @@ export function matchesTarget(
     endAt: new Date(body.endAt).toISOString(),
     instance: {
       ...body.instance,
+      gradeCodes: body.instance.gradeCodes?.slice().sort(),
       registrationDeadline: body.instance.registrationDeadline
         ? new Date(body.instance.registrationDeadline).toISOString()
         : null

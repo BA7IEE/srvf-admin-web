@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { reviewGrades } from "./qualification-rules";
 import type { PublishReview } from "@/api/srvf-activity-publish-review";
 import {
   formatReviewTime,
@@ -16,6 +17,7 @@ const activity = computed(() =>
     ? props.review.snapshot.activity
     : {}
 );
+const grades = computed(() => reviewGrades(props.review.snapshot));
 const type = computed(() => {
   if (props.review.activityTypeDisplayName)
     return props.review.activityTypeDisplayName;
@@ -103,6 +105,10 @@ function previewChange(before: string, after: string) {
           "可见范围暂不可用"
         }}
       </dd>
+    </div>
+    <div v-if="grades">
+      <dt>队员等级限制</dt>
+      <dd data-testid="review-activity-grades">{{ grades }}</dd>
     </div>
     <div class="summary-change">
       <dt>{{ review.requestType === "initial" ? "申请内容" : "本次变更" }}</dt>

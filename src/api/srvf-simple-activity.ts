@@ -185,6 +185,7 @@ export type AdminSimpleActivityInstanceDto = {
   registrationNotes: string | null;
   content?: ActivityMarkdownContent | null;
   genderRequirementCode?: string | null;
+  gradeCodes?: string[];
   requiresInsurance?: boolean;
   registrationModeCode?: ActivityRegistrationMode;
   visibilityCode?: ActivityVisibility;

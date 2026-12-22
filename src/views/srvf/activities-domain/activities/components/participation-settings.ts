@@ -28,3 +28,34 @@ export type LocationSelection = {
   latitude: number;
   coordinateSystem: "wgs84";
 };
+
+export const formalGrades = Array.from(
+  { length: 7 },
+  (_, i) => `level-${i + 1}`
+);
+export const gradeOptions = [
+  { value: "volunteer", label: "志愿者" },
+  { value: "reserve", label: "后备队员" },
+  ...formalGrades.map((value, i) => ({ value, label: `正式队员 ${i + 1} 级` }))
+];
+
+export function gradeLabel(grades?: readonly string[]) {
+  if (!grades) return "请查看详细资格条件";
+  if (!grades.length) return "不限";
+  if (
+    grades.length === formalGrades.length &&
+    formalGrades.every(code => grades.includes(code))
+  )
+    return "仅正式队员";
+  return grades
+    .map(code => gradeOptions.find(item => item.value === code)?.label ?? code)
+    .join("、");
+}
+
+export function orderedGrades(grades: readonly string[]) {
+  const codes = new Set(grades);
+  const selected = gradeOptions
+    .map(item => item.value)
+    .filter(code => codes.delete(code));
+  return [...selected, ...codes];
+}

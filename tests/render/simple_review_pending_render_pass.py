@@ -1,6 +1,7 @@
 """Sent-operation retention regression. All API synthetic; no real integration."""
 import copy
 import json
+import os
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, expect
 from simple_review_version_render_pass import VersionFixture
@@ -38,7 +39,7 @@ class PendingFixture(VersionFixture):
 
 def main():
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path='/usr/bin/chromium', headless=True, args=['--no-sandbox'])
+        browser = pw.chromium.launch(executable_path=os.environ.get("RP_CHROMIUM", "/usr/bin/chromium"), headless=True, args=['--no-sandbox'])
         context = browser.new_context(service_workers='block')
         f = PendingFixture(); f.reset()
         context.route('**/api/**', f.route)
@@ -70,7 +71,7 @@ def main():
         def retained(body):
             assert records()[0]['body']==body, 'sent intent must remain byte-for-byte recoverable'
             expect(card.get_by_role('button',name='核对并提交审核',exact=True)).to_have_count(0)
-            expect(page.get_by_role('button',name='配置本次场次',exact=True)).to_be_disabled()
+            expect(page.get_by_role('button',name='编辑活动',exact=True)).to_be_disabled()
         def poll_and_reload(body):
             page.reload()
             card.get_by_role('button',name='刷新审核状态',exact=True).click(); settle()
@@ -112,7 +113,7 @@ def main():
             if status==401:
                 # Existing auth refresh failure may leave its queued POST unresolved;
                 # a full page reopen/relogin must still preserve the sent operation.
-                expect(page.get_by_text('登录已过期，请重新登录',exact=True)).to_be_visible()
+                expect(page.get_by_text('登录暂时无法续签，请重新登录',exact=True)).to_be_visible()
                 assert f.refreshes==1
                 body=copy.deepcopy(f.posts[0]); assert records()==[{'body':body}]
                 f.status=None; login()

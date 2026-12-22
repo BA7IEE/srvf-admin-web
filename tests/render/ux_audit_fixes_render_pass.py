@@ -388,8 +388,8 @@ def mobile(browser):
 
     page.goto(BASE + "/" + ACTIVITIES_PATH)
     entry = page.get_by_test_id("simple-entry")
-    expect(entry.get_by_role("button", name="筹备单场次活动", exact=True)).to_be_enabled()
-    entry.get_by_role("button", name="筹备单场次活动", exact=True).click()
+    expect(entry.get_by_role("button", name="新建活动", exact=True)).to_be_enabled()
+    entry.get_by_role("button", name="新建活动", exact=True).click()
     dialog = page.locator(".el-dialog:visible").first
     expect(dialog).to_be_visible()
     page.wait_for_timeout(500)

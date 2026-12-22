@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref
+} from "vue";
 import { ElMessageBox } from "element-plus";
 import { getAdminMe } from "@/api/user";
 import { hasPerms } from "@/utils/auth";
@@ -22,24 +29,38 @@ import {
   type ManagedChangeState,
   type ManagedSessionLocation
 } from "@/api/srvf-activity-publish-review";
-import { beijingInput, beijingIso, displayTime, timeProblem } from "./state";
+import {
+  activityFields,
+  activityChanges,
+  canKeepPreviousPlace,
+  beijingInput,
+  beijingIso,
+  displayTime,
+  timeProblem
+} from "./state";
 import {
   canPlanDraft,
   locationError,
   sessionDefaults,
   type LocationPoint
 } from "../utils/activity-defaults";
-import ActivityMarkdownEditor from "../components/ActivityMarkdownEditor.vue";
+import ActivityDraftFields from "../components/ActivityDraftFields.vue";
+import ActivitySetupLink from "../components/ActivitySetupLink.vue";
 import ActivityMarkdownView from "../components/ActivityMarkdownView.vue";
 import ActivityLocationField from "../components/ActivityLocationField.vue";
 import {
   activityVisibilityLabel,
-  activityVisibilityOptions,
-  type ActivityVisibility,
+  gradeLabel,
+  registrationModeOptions,
   type LocationSelection
 } from "../components/participation-settings";
 
-const props = defineProps<{ detail: ManagedChangeState; userId: string }>();
+const props = defineProps<{
+  detail: ManagedChangeState;
+  userId: string;
+  startEditing?: boolean;
+  addSessionOnOpen?: boolean;
+}>();
 const emit = defineEmits<{
   reload: [];
   changed: [state: ManagedChangeState];
@@ -101,6 +122,7 @@ async function saveMetric() {
 }
 
 const selected = ref<ManagedSessionLocation>();
+const editPanel = ref<{ $el: HTMLElement }>();
 const positions = ref<{ name: string; code: string }[]>([]);
 const remainingPositions = ref(0);
 const error = ref(""),
@@ -109,30 +131,19 @@ const pending = computed(() => props.detail.publishReview.status === "pending");
 const editable = computed(
   () => !pending.value && !stale.value && hasPerms("activity.update.record")
 );
+// 从单场草稿临时打开的添加页，不能在此改走多场提审。
+const addingFromSingle = ref(!!props.addSessionOnOpen);
 const needsProtection = computed(() => busy.value || !!editing.value);
 const form = reactive({
-  title: "",
-  visibilityCode: "internal" as ActivityVisibility,
-  description: "",
-  body: "",
+  ...activityFields(activity.value, props.detail.gradeCodes),
   name: "",
   start: "",
   end: "",
-  capacity: null as number | null,
   position: "队员",
   address: "",
   supplement: "",
   point: null as LocationPoint | null,
   online: false
-});
-const initialBody = computed(() => {
-  const content = activity.value.content;
-  return content &&
-    typeof content === "object" &&
-    "body" in content &&
-    typeof content.body === "string"
-    ? content.body
-    : "";
 });
 let active = true;
 onBeforeUnmount(() => {
@@ -158,6 +169,7 @@ async function cancel() {
   if (await confirmLeave()) {
     editing.value = undefined;
     error.value = "";
+    if (addingFromSingle.value) emit("reload");
   }
 }
 function begin(
@@ -170,10 +182,7 @@ function begin(
   const latitude = row ? row.latitude : a.locationLatitude;
   selected.value = row;
   Object.assign(form, {
-    title: a.title,
-    visibilityCode: a.visibilityCode ?? "internal",
-    description: a.description ?? "",
-    body: initialBody.value,
+    ...activityFields(a, props.detail.gradeCodes),
     start: beijingInput(a.startAt).slice(0, 16),
     end: beijingInput(a.endAt).slice(0, 16),
     name: `第${total.value + 1}场`,
@@ -187,11 +196,9 @@ function begin(
   });
   error.value = notice.value = "";
   editing.value = mode;
-}
-function changeMode(online: boolean) {
-  form.online = online;
-  form.point = null;
-  form.address = form.supplement = "";
+  void nextTick(() =>
+    editPanel.value?.$el?.scrollIntoView?.({ block: "nearest" })
+  );
 }
 function choose(value: LocationSelection) {
   form.address = value.address;
@@ -257,7 +264,12 @@ async function loadPage(target: number) {
     busy.value = false;
   }
 }
-onMounted(() => loadPage(1));
+onMounted(async () => {
+  await loadPage(1);
+  if (!active || stale.value || !editable.value) return;
+  if (props.addSessionOnOpen) begin("session");
+  else if (props.startEditing) begin("details");
+});
 function locationPatch() {
   return {
     locationText: form.address.trim(),
@@ -267,46 +279,23 @@ function locationPatch() {
 }
 async function saveDetails() {
   const a = activity.value;
-  const place = locationPatch();
-  const changed =
-    form.online !== a.isOnline ||
-    place.locationText !== a.location ||
-    (form.point?.longitude ?? null) !== (a.locationLongitude ?? null) ||
-    (form.point?.latitude ?? null) !== (a.locationLatitude ?? null);
-  const noteChanged = place.locationSupplement !== (a.locationSupplement ?? "");
-  const problem = locationError(form.online, form.address, form.point);
-  if ((changed || noteChanged) && problem) throw new DraftIssue(problem);
   if (!form.title.trim()) throw new DraftIssue("请填写活动标题");
-  const patch = {
-    ...(form.title.trim() !== a.title ? { title: form.title.trim() } : {}),
-    ...(form.visibilityCode !== (a.visibilityCode ?? "internal")
-      ? { visibilityCode: form.visibilityCode }
-      : {}),
-    ...(form.description.trim() !== (a.description ?? "")
-      ? { description: form.description.trim() }
-      : {}),
-    ...(form.body !== initialBody.value
-      ? { content: { format: "markdown" as const, body: form.body } }
-      : {}),
-    ...(changed
-      ? {
-          isOnline: form.online,
-          location: place.locationText,
-          ...(form.online
-            ? {
-                defaultLocationRequired: false,
-                defaultCheckInRadiusMeters: null
-              }
-            : {
-                locationLongitude: form.point?.longitude,
-                locationLatitude: form.point?.latitude
-              })
-        }
-      : {}),
-    ...(noteChanged || changed
-      ? { locationSupplement: place.locationSupplement }
-      : {})
-  };
+  const problem =
+    timeProblem(form.startAt, form.endAt, form.registrationDeadline) ||
+    (!canKeepPreviousPlace(form, activityFields(a)) &&
+      locationError(form.isOnline, form.location, form.coordinate));
+  if (problem) throw new DraftIssue(problem);
+  if (
+    form.capacity !== null &&
+    (!Number.isInteger(form.capacity) ||
+      form.capacity < 1 ||
+      form.capacity > 2147483647)
+  )
+    throw new DraftIssue("请填写有效名额，或勾选「不限人数」。");
+  const patch = activityChanges(
+    form,
+    activityFields(a, props.detail.gradeCodes)
+  );
   if (!Object.keys(patch).length) throw new DraftIssue("还没有修改内容。");
   const { code, data } = await updateManagedDraft(id, {
     expectedUpdatedAt: a.updatedAt,
@@ -371,6 +360,7 @@ async function perform(kind: "save" | "submit" | "position") {
   if (busy.value || !editable.value) return;
   if (kind === "submit") {
     if (
+      addingFromSingle.value ||
       editing.value ||
       !total.value ||
       !ready.value ||
@@ -434,6 +424,13 @@ async function perform(kind: "save" | "submit" | "position") {
     const after = await current();
     if (!active) return;
     emit("changed", after);
+    if (addingFromSingle.value && mode === "session") {
+      if ((after.counts?.sessions ?? 0) < 2) {
+        emit("reload");
+        return;
+      }
+      addingFromSingle.value = false;
+    }
     if (mode === "metric") await readMetric();
     await readSessions(
       mode === "session"
@@ -457,7 +454,10 @@ async function perform(kind: "save" | "submit" | "position") {
     ) {
       stale.value = true;
       error.value = "暂时无法核对保存结果，请刷新状态，先不要重复提交。";
-    } else
+    } else if (editing.value === "metric" && status === 403)
+      error.value =
+        "你没有设置成果要求的权限。请让超级管理员在电脑端打开这份草稿，选好后再回来提交审核。";
+    else
       error.value =
         e instanceof DraftIssue
           ? e.message
@@ -501,15 +501,97 @@ async function refresh() {
       type="info"
       :closable="false"
     />
+    <el-card
+      v-if="editing && editing !== 'metric'"
+      ref="editPanel"
+      shadow="never"
+    >
+      <template #header>{{
+        editing === "session"
+          ? "添加场次和岗位"
+          : editing === "details"
+            ? "编辑活动"
+            : "修改场次地点 · " + selected?.name
+      }}</template>
+      <el-form label-position="top" :disabled="busy || stale" @submit.prevent>
+        <template v-if="editing === 'details'">
+          <ActivityDraftFields
+            :model-value="form"
+            :activity-id="id"
+            managed
+            :disabled="busy || stale"
+            :fixed-mode="total > 0"
+            :initial-capacity="activity.capacity"
+          />
+          <p v-if="total" class="mb-3 text-sm">
+            场次的时间和地点单独保存。修改后请核对每个场次。
+          </p>
+        </template>
+        <template v-if="editing === 'session'">
+          <el-form-item label="场次名称"
+            ><el-input v-model="form.name" maxlength="200"
+          /></el-form-item>
+          <div class="grid gap-x-4 md:grid-cols-2">
+            <el-form-item label="开始时间（北京时间）"
+              ><el-input v-model="form.start" type="datetime-local"
+            /></el-form-item>
+            <el-form-item label="结束时间（北京时间）"
+              ><el-input v-model="form.end" type="datetime-local"
+            /></el-form-item>
+            <el-form-item label="岗位名称"
+              ><el-input v-model="form.position" maxlength="200"
+            /></el-form-item>
+            <el-form-item label="本场及岗位名额（留空不限）"
+              ><el-input-number
+                v-model="form.capacity"
+                :min="1"
+                :precision="0"
+                :controls="false"
+            /></el-form-item>
+          </div>
+          <p class="mb-2 text-sm">
+            本场默认使用活动地点，可单独修改。签到、签退窗口覆盖活动全程。
+          </p>
+        </template>
+        <el-form-item v-if="editing !== 'details'" label="场次地点">
+          <ActivityLocationField
+            fixed-mode
+            :disabled="busy || stale"
+            :online="form.online"
+            :address="form.address"
+            :longitude="form.point?.longitude"
+            :latitude="form.point?.latitude"
+            :supplement="form.supplement"
+            @select="choose"
+            @address="form.address = $event"
+            @supplement="form.supplement = $event"
+          />
+        </el-form-item>
+      </el-form>
+      <el-button
+        type="primary"
+        :loading="busy"
+        :disabled="stale"
+        @click="perform('save')"
+        >{{
+          editing === "session"
+            ? "保存场次和岗位"
+            : editing === "details"
+              ? "保存修改"
+              : "保存场次地点"
+        }}</el-button
+      >
+      <el-button :disabled="busy" @click="cancel">取消</el-button>
+    </el-card>
     <el-card shadow="never">
       <template #header>
         <div class="flex-bc flex-wrap gap-2">
-          <h2 class="font-medium">活动安排</h2>
+          <h2 class="font-medium">基本信息</h2>
           <el-button
             v-if="editable"
             :disabled="needsProtection"
             @click="begin('details')"
-            >编辑活动和正文</el-button
+            >编辑活动</el-button
           >
         </div>
       </template>
@@ -553,7 +635,7 @@ async function refresh() {
     <el-card shadow="never">
       <template #header>
         <div class="flex-bc flex-wrap gap-2">
-          <h2 class="font-medium">场次与岗位（{{ total }}）</h2>
+          <h2 class="font-medium">报名</h2>
           <el-button
             v-if="editable"
             type="primary"
@@ -564,6 +646,38 @@ async function refresh() {
           >
         </div>
       </template>
+      <div class="mb-3 space-y-1">
+        <p>
+          报名方式　{{
+            registrationModeOptions.find(
+              opt => opt.value === activity.registrationModeCode
+            )?.label ??
+            (activity.isPublicRegistration === false
+              ? "非公开报名"
+              : "公开报名")
+          }}
+        </p>
+        <p>
+          名额　{{ activity.capacity ?? "不限" }}　　报名截止　{{
+            displayTime(activity.registrationDeadline ?? null)
+          }}
+        </p>
+        <p>
+          性别限制　{{
+            activity.genderRequirementCode === "male"
+              ? "仅男"
+              : activity.genderRequirementCode === "female"
+                ? "仅女"
+                : "不限"
+          }}
+        </p>
+        <p>队员等级限制　{{ gradeLabel(detail.gradeCodes) }}</p>
+        <p v-if="activity.registrationNotes" class="whitespace-pre-wrap">
+          报名说明　{{ activity.registrationNotes }}
+        </p>
+        <ActivitySetupLink v-if="editable" :activity-id="id" />
+      </div>
+      <h3 class="font-medium">场次与岗位（{{ total }}）</h3>
       <p v-if="!total && !busy" class="text-sm">
         还没有场次。先添加场次和岗位，再提交审核。
       </p>
@@ -629,7 +743,23 @@ async function refresh() {
       />
     </el-card>
     <el-card shadow="never">
-      <template #header><h2 class="font-medium">成果要求</h2></template>
+      <template #header><h2 class="font-medium">签到与考勤</h2></template>
+      <p>
+        {{
+          activity.defaultLocationRequired
+            ? "默认需要定位签到"
+            : "默认不要求定位签到"
+        }}{{
+          activity.defaultLocationRequired &&
+          activity.defaultCheckInRadiusMeters
+            ? "，允许距离 " + activity.defaultCheckInRadiusMeters + " 米"
+            : ""
+        }}。每场以各自的签到设置为准。
+      </p>
+    </el-card>
+    <el-card shadow="never">
+      <template #header><h2 class="font-medium">收尾</h2></template>
+      <h3 class="mb-2">成果要求</h3>
       <div class="flex flex-wrap items-center gap-3">
         <template v-if="editing === 'metric'">
           <el-select
@@ -673,114 +803,16 @@ async function refresh() {
         </template>
       </div>
     </el-card>
-    <el-card v-if="editing && editing !== 'metric'" shadow="never">
-      <template #header>{{
-        editing === "session"
-          ? "添加场次和岗位"
-          : editing === "details"
-            ? "编辑活动和正文"
-            : "修改场次地点 · " + selected?.name
-      }}</template>
-      <el-form label-position="top" :disabled="busy || stale" @submit.prevent>
-        <template v-if="editing === 'details'">
-          <el-form-item label="活动标题"
-            ><el-input v-model="form.title" maxlength="100"
-          /></el-form-item>
-          <el-form-item label="活动可见范围">
-            <el-select v-model="form.visibilityCode" class="w-full!">
-              <el-option
-                v-for="option in activityVisibilityOptions"
-                :key="option.value"
-                :value="option.value"
-                :label="option.label"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="简短说明"
-            ><el-input
-              v-model="form.description"
-              type="textarea"
-              maxlength="2000"
-          /></el-form-item>
-        </template>
-        <template v-if="editing === 'session'">
-          <el-form-item label="场次名称"
-            ><el-input v-model="form.name" maxlength="200"
-          /></el-form-item>
-          <div class="grid gap-x-4 md:grid-cols-2">
-            <el-form-item label="开始时间（北京时间）"
-              ><el-input v-model="form.start" type="datetime-local"
-            /></el-form-item>
-            <el-form-item label="结束时间（北京时间）"
-              ><el-input v-model="form.end" type="datetime-local"
-            /></el-form-item>
-            <el-form-item label="岗位名称"
-              ><el-input v-model="form.position" maxlength="200"
-            /></el-form-item>
-            <el-form-item label="本场及岗位名额（留空不限）"
-              ><el-input-number
-                v-model="form.capacity"
-                :min="1"
-                :precision="0"
-                :controls="false"
-            /></el-form-item>
-          </div>
-          <p class="mb-2 text-sm">
-            本场默认使用活动地点，可单独修改。签到、签退窗口覆盖活动全程。
-          </p>
-        </template>
-        <el-form-item :label="editing === 'details' ? '活动地点' : '场次地点'">
-          <ActivityLocationField
-            :fixed-mode="editing !== 'details' || total > 0"
-            :disabled="busy || stale"
-            :online="form.online"
-            :address="form.address"
-            :longitude="form.point?.longitude"
-            :latitude="form.point?.latitude"
-            :supplement="form.supplement"
-            @select="choose"
-            @mode="changeMode"
-            @address="form.address = $event"
-            @supplement="form.supplement = $event"
-          />
-          <p v-if="editing === 'details' && total" class="mt-1 text-sm">
-            已有场次的地点单独保存。修改活动地点后，请逐场核对。
-          </p>
-        </el-form-item>
-        <el-form-item v-if="editing === 'details'" label="详情正文">
-          <ActivityMarkdownEditor
-            v-model="form.body"
-            :activity-id="id"
-            managed
-            :disabled="busy || stale"
-          />
-        </el-form-item>
-      </el-form>
-      <el-button
-        type="primary"
-        :loading="busy"
-        :disabled="stale"
-        @click="perform('save')"
-        >{{
-          editing === "session"
-            ? "保存场次和岗位"
-            : editing === "details"
-              ? "保存活动和正文"
-              : "保存场次地点"
-        }}</el-button
-      >
-      <el-button :disabled="busy" @click="cancel">取消</el-button>
-    </el-card>
     <p v-if="error" class="text-(--el-color-danger)" role="alert">
       {{ error }}
     </p>
     <p v-if="detail.publishReview.emergencyDraft">
-      应急活动请在队员端按应急流程补全资料。
+      <ActivitySetupLink :activity-id="id" emergency />
     </p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <div class="flex flex-wrap gap-2">
       <el-button
-        v-if="editable"
+        v-if="editable && !addingFromSingle"
         type="primary"
         :disabled="
           needsProtection ||

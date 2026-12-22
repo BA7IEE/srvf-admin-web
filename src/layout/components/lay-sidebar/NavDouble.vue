@@ -10,12 +10,13 @@ import { storageLocal, isAllEmpty } from "@pureadmin/utils";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { useSettingStoreHook } from "@/store/modules/settings";
 import { findRouteByPath, getParentPaths } from "@/router/utils";
-import { usePermissionStoreHook } from "@/store/modules/permission";
+import { useWorkMenus } from "@/layout/hooks/work-menus";
 import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import LaySidebarItem from "../lay-sidebar/components/SidebarItem.vue";
 import LaySidebarLeftCollapse from "../lay-sidebar/components/SidebarLeftCollapse.vue";
 import LaySidebarCenterCollapse from "../lay-sidebar/components/SidebarCenterCollapse.vue";
 
+const workMenus = useWorkMenus();
 const route = useRoute();
 const isShow = ref(false);
 const showLogo = ref(
@@ -39,7 +40,7 @@ const curActive = ref(-1);
 const childMenu = ref([]);
 
 const pureSetting = useSettingStoreHook();
-const menuData = computed(() => usePermissionStoreHook().wholeMenus);
+const menuData = computed(() => workMenus.value);
 
 const defaultActive = computed(() =>
   !isAllEmpty(route.meta?.activePath) ? route.meta.activePath : route.path
@@ -61,7 +62,7 @@ function getSubMenuData() {
 }
 
 watch(
-  () => [route.path, usePermissionStoreHook().wholeMenus],
+  () => [route.path, workMenus.value],
   () => {
     if (route.path.includes("/redirect")) return;
     getSubMenuData();

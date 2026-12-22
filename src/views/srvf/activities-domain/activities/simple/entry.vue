@@ -8,6 +8,7 @@ import RefreshIcon from "~icons/ri/refresh-line";
 import { getAdminMe } from "@/api/user";
 import {
   getMyManagedDrafts,
+  getManagedChangeState,
   type ManagedDraftListItem
 } from "@/api/srvf-activity-publish-review";
 import {
@@ -21,6 +22,7 @@ import {
   recoveryStore,
   simpleDraftPath,
   statusLabel,
+  reviewStatusLabel,
   reviewLabel
 } from "./state";
 
@@ -32,7 +34,8 @@ const loading = ref(false);
 const pending = ref(false);
 const dialogOpen = ref(false);
 const recentOpen = ref(false);
-const hasMember = ref(false);
+const memberId = ref<string>();
+const hasMember = computed(() => !!memberId.value);
 const managedDrafts = ref<ManagedDraftListItem[]>([]);
 const managedLoading = ref(false);
 const managedError = ref("");
@@ -43,10 +46,23 @@ const rows = ref<
   {
     id: string;
     draft?: AdminSimpleDraftResponseDto;
+    managedStatus?: string;
+    managedTitle?: string;
     error?: string;
     loading?: boolean;
   }[]
 >([]);
+const opened = computed(() => new Map(rows.value.map(row => [row.id, row])));
+function openedStatus(id: string) {
+  const item = opened.value.get(id);
+  if (item?.managedStatus) return item.managedStatus;
+  if (!item?.draft) return "";
+  return reviewLabel(item.draft.review);
+}
+const recent = computed(() => {
+  const listed = new Set(managedDrafts.value.map(row => row.activityId));
+  return rows.value.filter(row => !listed.has(row.id));
+});
 const canCreate = computed(() => hasPerms("activity.create.record"));
 const store = () =>
   recoveryStore(localStorage, sessionStorage, location.origin, userId.value);
@@ -58,7 +74,33 @@ async function loadRow(id: string) {
   row.loading = true;
   row.error = "";
   try {
-    const { data } = await getSimpleDraft(id);
+    // 列表只含当前页。刚打开的本人草稿可能在别页，也可能已有多个场次。
+    if (memberId.value) {
+      const managed = await getManagedChangeState(id).catch(cause => {
+        // 有些旧单场草稿仅能通过后台的本人草稿接口读取。
+        const response = cause?.response;
+        if (response?.status === 404 && response.data?.code === 20004)
+          return null;
+        throw cause;
+      });
+      if (round !== generation) return;
+      if (managed) {
+        const { data, code } = managed;
+        if (
+          code !== 0 ||
+          data.activity.id !== id ||
+          data.initiator?.id !== memberId.value ||
+          !data.publishReview
+        )
+          throw new Error("暂时无法核对草稿状态");
+        row.managedTitle = data.activity.title;
+        row.managedStatus = reviewStatusLabel(data.publishReview.status);
+        return;
+      }
+    }
+    const { data, code } = await getSimpleDraft(id);
+    if (code !== 0 || data.activityId !== id)
+      throw new Error("暂时无法核对草稿状态");
     if (round === generation) row.draft = data;
   } catch (e) {
     if (round === generation)
@@ -71,7 +113,7 @@ async function loadPreviews() {
   const round = generation;
   for (const row of rows.value.slice(0, 5)) {
     if (round !== generation || !recentOpen.value) break;
-    if (!row.draft) await loadRow(row.id);
+    if (!row.draft && !row.managedStatus) await loadRow(row.id);
   }
 }
 
@@ -100,8 +142,7 @@ async function loadManagedDrafts(page: number) {
 function toggleRecent() {
   recentOpen.value = !recentOpen.value;
   if (recentOpen.value) {
-    void loadPreviews();
-    void loadManagedDrafts(1);
+    void loadManagedDrafts(1).then(loadPreviews);
   }
 }
 
@@ -109,7 +150,7 @@ async function load() {
   const round = ++generation;
   userId.value = "";
   rows.value = [];
-  hasMember.value = false;
+  memberId.value = undefined;
   managedDrafts.value = [];
   managedLoading.value = false;
   managedTotal.value = 0;
@@ -119,7 +160,7 @@ async function load() {
     const { data } = await getAdminMe();
     if (round !== generation) return;
     userId.value = data.userId;
-    hasMember.value = !!data.memberId;
+    memberId.value = data.memberId ?? undefined;
     pending.value = !!store().pending();
     rows.value = store()
       .recent()
@@ -134,7 +175,7 @@ async function load() {
     if (round === generation) loading.value = false;
   }
   if (round === generation && recentOpen.value)
-    await Promise.all([loadPreviews(), loadManagedDrafts(1)]);
+    await loadManagedDrafts(1).then(loadPreviews);
 }
 
 function openCreate() {
@@ -143,7 +184,7 @@ function openCreate() {
   dialogOpen.value = true;
   const form = ref<InstanceType<typeof CreateForm>>();
   addDialog({
-    title: "筹备单场次活动",
+    title: "新建活动",
     width: "min(1040px, calc(100vw - 32px))",
     top: "5vh",
     class: "srvf-form-dialog",
@@ -177,7 +218,7 @@ function forget(id: string) {
     store().forget(id);
     rows.value = rows.value.filter(r => r.id !== id);
   } catch {
-    error.value = "无法移除本机引用，请检查浏览器存储设置";
+    error.value = "无法从最近打开中移除，请检查浏览器存储设置";
   }
 }
 function accountChanged(e: StorageEvent) {
@@ -185,7 +226,7 @@ function accountChanged(e: StorageEvent) {
     generation++;
     userId.value = "";
     rows.value = [];
-    hasMember.value = false;
+    memberId.value = undefined;
     managedDrafts.value = [];
     managedLoading.value = false;
     managedTotal.value = 0;
@@ -222,7 +263,7 @@ defineExpose({ openCreate });
         :disabled="loading || !userId || !!error"
         @click="openCreate"
       >
-        {{ pending ? "继续上次创建" : "筹备单场次活动" }}
+        {{ pending ? "继续上次创建" : "新建活动" }}
       </el-button>
       <el-button
         v-if="hasPerms('activity-template.read.catalog')"
@@ -249,7 +290,7 @@ defineExpose({ openCreate });
       class="mt-2"
       type="warning"
       :closable="false"
-      title="本标签页有一份创建结果待确认。请继续确认后再关闭页面，暂时不要清除浏览器数据。"
+      title="上次创建的结果还没确认，请点「继续上次创建」，避免重复提交。"
     />
     <div
       v-show="recentOpen"
@@ -257,7 +298,7 @@ defineExpose({ openCreate });
       class="mt-2 rounded border border-(--el-border-color-lighter) p-3"
     >
       <section v-if="hasMember" class="mb-3 space-y-2">
-        <h3 class="font-medium">我发起的草稿</h3>
+        <h3 class="font-medium">我的草稿</h3>
         <div v-if="managedError" role="alert">
           {{ managedError }}
           <el-button link type="primary" @click="loadManagedDrafts(managedPage)"
@@ -265,7 +306,11 @@ defineExpose({ openCreate });
           >
         </div>
         <p v-else-if="managedLoading" role="status">正在读取本人草稿…</p>
-        <p v-else-if="!managedDrafts.length">当前页没有本人发起的草稿。</p>
+        <p v-else-if="!managedDrafts.length && !recent.length">
+          {{
+            managedTotal ? "这页没有你发起的草稿，试试翻页。" : "还没有草稿。"
+          }}
+        </p>
         <ul v-if="managedDrafts.length" class="space-y-1">
           <li v-for="row in managedDrafts" :key="row.activityId">
             <RouterLink
@@ -274,6 +319,32 @@ defineExpose({ openCreate });
             >
               {{ row.title }}
             </RouterLink>
+            <template v-if="opened.has(row.activityId)">
+              <span v-if="openedStatus(row.activityId)" class="ml-2">{{
+                openedStatus(row.activityId)
+              }}</span>
+              <el-button
+                v-else
+                link
+                :loading="opened.get(row.activityId)?.loading"
+                @click="loadRow(row.activityId)"
+                >查看审核状态</el-button
+              >
+              <span
+                v-if="opened.get(row.activityId)?.error"
+                role="alert"
+                class="ml-2 text-(--el-color-danger)"
+                >{{ opened.get(row.activityId)?.error }}</span
+              >
+              <el-popconfirm
+                title="从这台电脑的最近打开列表移除？活动会保留。"
+                @confirm="forget(row.activityId)"
+              >
+                <template #reference>
+                  <el-button link type="info">从最近打开中移除</el-button>
+                </template>
+              </el-popconfirm>
+            </template>
           </li>
         </ul>
         <el-pagination
@@ -288,7 +359,7 @@ defineExpose({ openCreate });
       </section>
       <div class="flex-bc flex-wrap gap-2">
         <p class="text-sm text-(--el-text-color-secondary)">
-          此浏览器的草稿记录
+          <span v-if="recent.length">最近打开</span>
         </p>
         <el-button
           v-if="!error"
@@ -297,20 +368,24 @@ defineExpose({ openCreate });
           :loading="loading"
           :icon="useRenderIcon(RefreshIcon)"
           @click="load"
-          >刷新最近草稿</el-button
+          >刷新草稿</el-button
         >
       </div>
       <template v-if="!error">
         <p v-if="loading" class="mt-2 text-sm" role="status">
           正在读取草稿记录…
         </p>
-        <p v-else-if="!rows.length" class="mt-2 text-sm" role="status">
-          此浏览器还没有打开过的草稿。
+        <p
+          v-else-if="!recent.length && !hasMember"
+          class="mt-2 text-sm"
+          role="status"
+        >
+          还没有草稿。
         </p>
       </template>
-      <ul v-if="rows.length" class="mt-2 space-y-3">
+      <ul v-if="recent.length" class="mt-2 space-y-3">
         <li
-          v-for="row in rows"
+          v-for="row in recent"
           :key="row.id"
           class="flex flex-wrap items-center gap-2"
         >
@@ -325,20 +400,28 @@ defineExpose({ openCreate });
             <el-tag>{{ statusLabel(row.draft.statusCode) }}</el-tag>
             <span>{{ reviewLabel(row.draft.review) }}</span>
           </template>
-          <span v-else>{{ row.error || "此浏览器保存的草稿链接" }}</span>
+          <template v-else-if="row.managedTitle">
+            <RouterLink class="text-primary" :to="simpleDraftPath(row.id)">{{
+              row.managedTitle
+            }}</RouterLink>
+            <span>{{ row.managedStatus }}</span>
+          </template>
+          <span v-else>{{
+            row.error || row.managedStatus || "最近打开的活动"
+          }}</span>
           <el-button
-            v-if="!row.draft"
+            v-if="!row.draft && !row.managedTitle"
             link
             :loading="row.loading"
             @click="loadRow(row.id)"
             >读取草稿</el-button
           >
           <el-popconfirm
-            title="仅移除此浏览器中的引用，不会删除活动。确定移除？"
+            title="从这台电脑的最近打开列表移除？活动会保留。"
             @confirm="forget(row.id)"
           >
             <template #reference>
-              <el-button link type="info">移除本机引用</el-button>
+              <el-button link type="info">从最近打开中移除</el-button>
             </template>
           </el-popconfirm>
         </li>

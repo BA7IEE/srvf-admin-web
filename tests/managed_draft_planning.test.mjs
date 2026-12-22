@@ -40,6 +40,7 @@ async function fixture({
   allowed = true,
   draftCreationMode = "managed",
   sessionCount = 1,
+  addSessionOnOpen = false,
   metric = "not_required",
   pending = false,
   visibilityCode,
@@ -125,7 +126,8 @@ async function fixture({
     "./state": state,
     "../utils/activity-defaults": defaults,
     "../components/ActivityLocationField.vue": {},
-    "../components/ActivityMarkdownEditor.vue": {},
+    "../components/ActivityDraftFields.vue": {},
+    "../components/ActivitySetupLink.vue": {},
     "../components/ActivityMarkdownView.vue": {}
   };
   const output = {};
@@ -134,7 +136,7 @@ async function fixture({
     return modules[name];
   }, output);
   const editor = output.default.setup(
-    { detail: data, userId: "u" },
+    { detail: data, userId: "u", addSessionOnOpen },
     { expose() {}, emit: (...args) => events.push(args) }
   );
   await mount();
@@ -153,7 +155,7 @@ test("电脑续编保留手机的范围，单独修改不重写地点及报名�
 test("手机草稿在电脑端只改正文时不覆盖位置，新增场次继承位置和集合说明", async () => {
   const { editor, calls } = await fixture({ sessionCount: 0 });
   editor.begin("details");
-  editor.form.body = "**自备水杯**";
+  editor.form.content = "**自备水杯**";
   await editor.perform("save");
   assert.deepEqual(calls.shift(), [
     "save",
@@ -227,7 +229,7 @@ test("独立地点的模板草稿可编辑正文，不写场次，草稿来源�
     draftCreationMode: "template"
   });
   editor.begin("details");
-  editor.form.body = "更新正文";
+  editor.form.content = "更新正文";
   await editor.perform("save");
   assert.deepEqual(calls, [
     [
@@ -241,7 +243,7 @@ test("独立地点的模板草稿可编辑正文，不写场次，草稿来源�
   ]);
   ctx.draft.draftCreationMode = "direct";
   editor.begin("details");
-  editor.form.body = "不能保存";
+  editor.form.content = "不能保存";
   await editor.perform("save");
   assert.equal(calls.length, 1);
   assert.equal(events.at(-1)[0], "invalidate");
@@ -253,4 +255,13 @@ test("连点送审只确认和提交一次，读回审核中状态", async () =>
   assert.equal(events[0][0], "changed");
   assert.equal(events[0][1].publishReview.status, "pending");
   assert.equal(editor.busy.value, false);
+});
+
+test("从单场添加场次，取消后回原表核对，无权另走多场送审",async()=>{
+  const {editor,calls,events}=await fixture({draftCreationMode:"direct",addSessionOnOpen:true});
+  assert.equal(editor.editing.value,"session");
+  await editor.cancel();
+  assert.ok(events.some(([kind])=>kind==="reload"));
+  await editor.perform("submit");
+  assert.equal(calls.some(([kind])=>kind==="submit"),false);
 });

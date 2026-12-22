@@ -9,7 +9,7 @@ import SearchHistory from "./SearchHistory.vue";
 import type { optionsItem, dragItem } from "../types";
 import { ref, computed, shallowRef, watch } from "vue";
 import { useDebounceFn, onKeyStroke } from "@vueuse/core";
-import { usePermissionStoreHook } from "@/store/modules/permission";
+import { useWorkMenus } from "@/layout/hooks/work-menus";
 import { cloneDeep, isAllEmpty, storageLocal } from "@pureadmin/utils";
 import SearchIcon from "~icons/ri/search-line";
 
@@ -22,6 +22,7 @@ interface Emits {
   (e: "update:value", val: boolean): void;
 }
 
+const workMenus = useWorkMenus();
 const { device } = useNav();
 const emit = defineEmits<Emits>();
 const props = withDefaults(defineProps<Props>(), {});
@@ -47,7 +48,7 @@ const inputRef = ref<HTMLInputElement | null>(null);
 
 /** 菜单树形结构 */
 const menusData = computed(() => {
-  return cloneDeep(usePermissionStoreHook().wholeMenus);
+  return cloneDeep(workMenus.value);
 });
 
 const show = computed({

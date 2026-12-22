@@ -6,7 +6,7 @@ import LayNotice from "../lay-notice/index.vue";
 import { responsiveStorageNameSpace } from "@/config";
 import { ref, nextTick, computed, onMounted } from "vue";
 import { storageLocal, isAllEmpty } from "@pureadmin/utils";
-import { usePermissionStoreHook } from "@/store/modules/permission";
+import { useWorkMenus } from "@/layout/hooks/work-menus";
 import LaySidebarItem from "../lay-sidebar/components/SidebarItem.vue";
 import LaySidebarThemeMode from "../lay-sidebar/components/SidebarThemeMode.vue";
 import LaySidebarFullScreen from "../lay-sidebar/components/SidebarFullScreen.vue";
@@ -14,6 +14,7 @@ import LaySidebarFullScreen from "../lay-sidebar/components/SidebarFullScreen.vu
 import LogoutCircleRLine from "~icons/ri/logout-circle-r-line";
 import Setting from "~icons/ri/settings-3-line";
 
+const workMenus = useWorkMenus();
 const menuRef = ref();
 const showLogo = ref(
   storageLocal().getItem<StorageConfigs>(
@@ -49,10 +50,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div
-    v-loading="usePermissionStoreHook().wholeMenus.length === 0"
-    class="horizontal-header"
-  >
+  <div v-loading="workMenus.length === 0" class="horizontal-header">
     <div v-if="showLogo" class="horizontal-header-left" @click="backTopMenu">
       <img :src="getLogo()" alt="logo" />
       <span>{{ title }}</span>
@@ -65,7 +63,7 @@ onMounted(() => {
       :default-active="defaultActive"
     >
       <LaySidebarItem
-        v-for="route in usePermissionStoreHook().wholeMenus"
+        v-for="route in workMenus"
         :key="route.path"
         :item="route"
         :base-path="route.path"

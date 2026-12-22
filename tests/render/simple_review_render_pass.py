@@ -3,12 +3,13 @@
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, expect
 from simple_activity_render_pass import Fixture, snapshot, iso_shift, BASE, LIST, ID, ORG, TEMPLATE, field
 
-SHOTS = Path('/tmp/srvf-simple-review-render')
+SHOTS = Path(os.environ.get("RP_SHOT_DIR", "/tmp/srvf-simple-review-render"))
 
 class ReviewFixture(Fixture):
     def reset(self):
@@ -16,7 +17,7 @@ class ReviewFixture(Fixture):
         self.draft = snapshot({
             'title': '合成单场次培训', 'organizationId': ORG, 'templateVersionId': TEMPLATE,
             'startAt': '2099-12-01T01:00:00.000Z', 'endAt': '2099-12-01T03:00:00.000Z',
-            'location': '合成社区中心', 'defaultPlaceVisibilityCode': 'accepted'
+            'location': '合成线上教室', 'isOnline': True, 'defaultPlaceVisibilityCode': 'accepted'
         })
         # Backend-valid simple layout, unlike the older display-only fixture.
         self.draft['session'].update(checkInOpenAt=self.draft['startAt'], checkInCloseAt=iso_shift(self.draft['startAt'], 20),
@@ -100,7 +101,7 @@ class ReviewFixture(Fixture):
 def main():
     SHOTS.mkdir(exist_ok=True, parents=True)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path='/usr/bin/chromium', headless=True, args=['--no-sandbox'])
+        browser = pw.chromium.launch(executable_path=os.environ.get("RP_CHROMIUM", "/usr/bin/chromium"), headless=True, args=['--no-sandbox'])
         context = browser.new_context(timezone_id='America/Los_Angeles', service_workers='block')
         f = ReviewFixture(); f.reset()
         context.route('**/api/**', f.route)
@@ -131,7 +132,7 @@ def main():
         ready()
         # Ordinary USER has only create/update capabilities, never reviewer/publish permission.
         assert f.permissions == ['activity.create.record','activity.update.record']
-        page.get_by_role('button',name='配置本次场次',exact=True).click()
+        page.get_by_role('button',name='编辑活动',exact=True).click()
         field(page,'活动标题').fill('未保存的标题')
         expect(card.get_by_role('button',name='核对并提交审核',exact=True)).to_be_disabled()
         expect(card.get_by_text('请先保存或取消本次编辑，再核对提审。',exact=True)).to_be_visible()
@@ -159,7 +160,7 @@ def main():
         expect(card.get_by_text('已提交发布审核，请等待审核结果；本次提交不代表活动已发布。',exact=True)).to_be_visible()
         expect(card.locator('.el-button.is-loading')).to_have_count(0)
         expect(card.get_by_text('当前审核：审核中',exact=True)).to_be_visible()
-        expect(page.get_by_role('button',name='配置本次场次',exact=True)).to_have_count(0)
+        expect(page.get_by_role('button',name='编辑活动',exact=True)).to_have_count(0)
         assert len(f.posts)==1 and len(f.reviews)==1 and f.draft['statusCode']=='draft'
         assert not pending_records()
         page.screenshot(path=str(SHOTS/'02-pending.png'),full_page=True)

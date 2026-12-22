@@ -1,6 +1,7 @@
 """Organizer return/edit/resubmit regression. ALL API traffic is synthetic."""
 import copy
 import json
+import os
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, expect
 from simple_review_render_pass import ReviewFixture, BASE, LIST, ID, ORG
@@ -24,6 +25,8 @@ class ReturnFixture(ReviewFixture):
     def summary(self):
         review = self.draft['review']
         return {
+            'initiator': {'id': 'member-fixture-0001'},
+            'counts': {'sessions': 1},
             'activity': {'id': ID, 'organizationId': ORG, 'statusCode': self.draft['statusCode']},
             'publishReview': {
                 'latestRequestId': review['id'] if review else None,
@@ -60,7 +63,7 @@ class ReturnFixture(ReviewFixture):
 
 def main():
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path='/usr/bin/chromium', headless=True, args=['--no-sandbox'])
+        browser = pw.chromium.launch(executable_path=os.environ.get("RP_CHROMIUM", "/usr/bin/chromium"), headless=True, args=['--no-sandbox'])
         context = browser.new_context(service_workers='block')
         f = ReturnFixture(); f.reset(); f.returned()
         context.route('**/api/**', f.route)
@@ -93,7 +96,7 @@ def main():
             card.get_by_role('button',name='核对并提交审核',exact=True).click()
             expect(card.get_by_role('checkbox')).to_be_enabled()
         def preparation():
-            return page.locator('.el-form-item').filter(has=page.locator('label',has_text='参与准备')).locator('textarea')
+            return page.locator('.el-form-item').filter(has=page.locator('label',has_text='报名说明')).locator('textarea')
 
         # Identical business assertion must fail on baseline and pass after implementation.
         expect(note).to_contain_text(NOTE)
@@ -114,7 +117,12 @@ def main():
 
         reset(); f.note=None; page.reload()
         expect(note).to_contain_text('未提供可显示的退回原因')
-        reset(); f.note_mode='hold'; page.reload()
+        # 入口和退回意见共用管理详情。先让页面就绪，再单独延迟重读意见的请求。
+        reset(); f.note_mode='403'; page.reload()
+        expect(note.get_by_role('alert')).to_be_visible()
+        f.note_mode='hold'
+        with page.expect_request(lambda r: urlsplit(r.url).path == f'/api/app/v1/my/managed-activities/{ID}'):
+            note.get_by_role('button',name='重新读取退回原因',exact=True).click()
         expect(note).to_contain_text('正在读取退回原因')
         f.user='another-user'
         f.release_note()
@@ -160,7 +168,7 @@ def main():
         f.draft['review']['status']='returned'; f.draft['editable']=True; f.bump()
         page.reload(); expect(note).to_contain_text(NOTE)
         assert records()[0]['body']==first
-        expect(page.get_by_role('button',name='配置本次场次',exact=True)).to_be_disabled()
+        expect(page.get_by_role('button',name='编辑活动',exact=True)).to_be_disabled()
         expect(note.get_by_role('button',name='按意见修改草稿',exact=True)).to_have_count(0)
         card.get_by_role('button',name='继续核对上次提审',exact=True).click()
         confirm()
@@ -170,10 +178,22 @@ def main():
         assert len(f.reviews)==2 and f.posts[-1]['operationKey']!=first['operationKey']
         print('PASS returned state does not unlock unknown old intent; exact successful replay archives it before any new key')
 
-        reset(); f.draft['review']['status']='approved'; f.draft['editable']=False; f.draft['statusCode']='cancelled'; f.bump(); f.note_reads=[]; page.reload()
+        # 上一场景的退回原因异步读取完成后再切换样本，避免把前次请求计入已取消活动。
+        reset()
+        expect(note).to_contain_text(NOTE)
+        page.wait_for_load_state('networkidle')
+        f.draft['review']['status']='approved'
+        f.draft['editable']=False
+        f.draft['statusCode']='cancelled'
+        f.bump()
+        f.note_reads=[]
+        page.reload()
         expect(page.get_by_test_id('simple-next-step')).to_contain_text('已不在草稿阶段')
         expect(note).to_have_count(0)
-        assert not f.posts and not f.note_reads
+        # 统一入口核对一次发起人与编辑方式。已取消活动不得额外取退回意见。
+        page.wait_for_load_state('networkidle')
+        assert not f.posts and f.note_reads == [f'/api/app/v1/my/managed-activities/{ID}'], (len(f.posts), f.note_reads)
+        expect(page.get_by_test_id('simple-draft')).not_to_contain_text(NOTE)
         readonly = browser.new_context(service_workers='block')
         rf = ReturnFixture(); rf.reset(); rf.returned(); rf.permissions=['activity.create.record']
         readonly.route('**/api/**',rf.route)
@@ -185,7 +205,7 @@ def main():
         rp.get_by_role('button',name='登录',exact=True).click()
         rp.wait_for_url(lambda u:'/login' not in u); rp.goto(url)
         expect(rp.get_by_test_id('returned-review')).to_contain_text(NOTE)
-        expect(rp.get_by_role('button',name='配置本次场次',exact=True)).to_have_count(0)
+        expect(rp.get_by_role('button',name='编辑活动',exact=True)).to_have_count(0)
         expect(rp.get_by_role('button',name='按意见修改草稿',exact=True)).to_have_count(0)
         assert not rf.saves and not rf.posts
         readonly.close()

@@ -1,4 +1,5 @@
 """Real opener/sessionStorage regression; every API is synthetic, never live."""
+import os
 import copy
 import json
 from urllib.parse import urlsplit
@@ -47,7 +48,7 @@ def await_count(page, fixture, count):
 
 def main():
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path='/usr/bin/chromium', headless=True, args=['--no-sandbox'])
+        browser = pw.chromium.launch(executable_path=os.environ.get("RP_CHROMIUM", "/usr/bin/chromium"), headless=True, args=['--no-sandbox'])
         context = browser.new_context(service_workers='block')
         f=HeldFixture(); f.reset()
         context.route('**/api/**', f.route)

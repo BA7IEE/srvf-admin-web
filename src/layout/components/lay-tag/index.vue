@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import {
+  APPROVALS_PATH,
+  visibleApprovalQueues
+} from "@/views/srvf/workbench/utils/queues";
 import { emitter } from "@/utils/mitt";
 import NProgress from "@/utils/progress";
 import type { RouteConfigs, tagsViewsType } from "../../types";
@@ -63,8 +67,31 @@ const containerDom = ref();
 const scrollbarDom = ref();
 const contextmenuRef = ref();
 const isShowArrow = ref(false);
-const topPath = getTopMenu()?.path;
-const { VITE_HIDE_HOME } = import.meta.env;
+const startsInWorkbench = visibleApprovalQueues().length > 0;
+const topPath = startsInWorkbench ? APPROVALS_PATH : getTopMenu()?.path;
+// 仅替换原来的首页标签，保留带队列、筛选条件的标签和用户已有的工作页。
+if (startsInWorkbench) {
+  watch(
+    () =>
+      visibleApprovalQueues().length > 0 &&
+      multiTags.value.some(tab => tab.path === "/welcome"),
+    hasWelcome => {
+      if (!hasWelcome) return;
+      const approvals = router.resolve(APPROVALS_PATH);
+      const rest = multiTags.value.filter(
+        tab =>
+          tab.path !== "/welcome" &&
+          (tab.path !== APPROVALS_PATH ||
+            Object.keys(tab.query ?? {}).length > 0)
+      );
+      useMultiTagsStoreHook().handleTags("equal", [
+        { path: APPROVALS_PATH, name: approvals.name, meta: approvals.meta },
+        ...rest
+      ]);
+    },
+    { immediate: true }
+  );
+}
 const fixedTags = [
   ...routerArrays,
   ...usePermissionStoreHook().flatteningRoutes.filter(v => v?.meta?.fixedTag)
@@ -218,7 +245,6 @@ function onFresh() {
 function deleteMenu(item: OpenTab | undefined, mode: TagCloseMode = "current") {
   if (!item) return;
   const previous = multiTags.value as OpenTab[];
-  const selected = activeTag.value as OpenTab | undefined;
   const remaining = tabsAfterClose(
     previous,
     item,
@@ -226,16 +252,29 @@ function deleteMenu(item: OpenTab | undefined, mode: TagCloseMode = "current") {
     fixedTags.length,
     isFixedTag.value
   );
-  if (remaining.length === previous.length) return;
+  return applyTabClose(remaining);
+}
 
-  useMultiTagsStoreHook().handleTags("equal", remaining);
-  if (selected && !remaining.includes(selected)) {
-    const next = remaining.at(-1);
-    if (next) navigateToTag(next);
-    else if (topPath) router.push(topPath);
+async function applyTabClose(remaining: OpenTab[], toHome = false) {
+  const previous = multiTags.value as OpenTab[];
+  const removed = new Set(previous.filter(tab => !remaining.includes(tab)));
+  if (!removed.size) return;
+  const selected = activeTag.value as OpenTab | undefined;
+  // 有未保存内容时，先让当前页面确认。取消或导航失败不动任何标签。
+  if (selected && removed.has(selected)) {
+    const next = toHome ? undefined : remaining.at(-1);
+    if (next) {
+      if (await navigateToTag(next)) return;
+    } else if (!topPath || (await router.push(topPath))) return;
   }
+  // 等待确认期间其他页面可能已打开，不能用旧数组覆盖它们。
+  useMultiTagsStoreHook().handleTags(
+    "equal",
+    (multiTags.value as OpenTab[]).filter(tab => !removed.has(tab))
+  );
   dynamicTagView();
-  handleAliveRoute(route as ToRouteType);
+  // 此时 route 已指向返回页。只清掉已关闭标签的缓存，避免缓存目标列表的旧数据。
+  usePermissionStoreHook().clearCache();
 }
 
 function onClickDrop(key, item, selectRoute?: OpenTab) {
@@ -267,13 +306,12 @@ function onClickDrop(key, item, selectRoute?: OpenTab) {
       break;
     case 5:
       // 关闭全部标签页
-      useMultiTagsStoreHook().handleTags("splice", "", {
-        startIndex: fixedTags.length,
-        length: multiTags.value.length
-      });
-      router.push(topPath);
-      // router.push(fixedTags[fixedTags.length - 1]?.path);
-      handleAliveRoute(route as ToRouteType);
+      void applyTabClose(
+        (multiTags.value as OpenTab[]).filter(
+          (tab, index) => index < fixedTags.length || isFixedTag.value(tab)
+        ),
+        true
+      );
       break;
     case 6:
       // 内容区全屏
@@ -427,9 +465,9 @@ function openMenu(tag, e) {
 /** 触发tags标签切换 */
 function navigateToTag({ name, path, params, query }: OpenTab) {
   if (name) {
-    router.push({ name, params, query });
+    return router.push({ name, params, query });
   } else if (path) {
-    router.push({ path, query });
+    return router.push({ path, query });
   }
 }
 

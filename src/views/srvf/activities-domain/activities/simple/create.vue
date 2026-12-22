@@ -27,7 +27,6 @@ import {
 } from "../utils/activity-defaults";
 import type { LocationSelection } from "../components/participation-settings";
 import ReCol from "@/components/ReCol";
-import { SrvfFlowSteps } from "@/srvf-kit";
 import type { AdminSimplePlaceCoordinateDto } from "@/api/srvf-simple-activity";
 import type {
   ActivityRegistrationMode,
@@ -45,6 +44,8 @@ import {
 } from "@/api/srvf-simple-activity";
 import {
   asMarkdownContent,
+  templateSettings,
+  templateHasOverrides,
   beijingInput,
   beijingIso,
   recoveryStore,
@@ -94,6 +95,7 @@ async function loadTypes() {
   }
 }
 const directSettings = reactive({
+  gradeCodes: [] as string[],
   genderRequirementCode: undefined as string | null | undefined,
   requiresInsurance: false,
   registrationModeCode: "open_apply" as ActivityRegistrationMode,
@@ -116,12 +118,7 @@ const fields = reactive({
   description: "",
   registrationNotes: "",
   content: "",
-  genderRequirementCode: undefined as string | null | undefined,
-  requiresInsurance: undefined as boolean | undefined,
-  registrationModeCode: undefined as ActivityRegistrationMode | undefined,
-  visibilityCode: "internal" as ActivityVisibility,
-  defaultLocationRequired: undefined as boolean | undefined,
-  defaultCheckInRadiusMeters: undefined as number | null | undefined
+  ...templateSettings()
 });
 function changeMode(online: boolean) {
   fields.isOnline = online;
@@ -156,13 +153,16 @@ function selectLocation(value: LocationSelection) {
   };
 }
 const canCreate = computed(() => hasPerms("activity.create.record"));
-const flowSteps = [
-  { title: "创建草稿" },
-  { title: "核对名额和场次" },
-  { title: "完善后准备审核" }
-];
+const more = ref(false);
 const chosen = computed(() =>
   templates.value.find(t => t.id === fields.templateVersionId)
+);
+function resetTemplateSettings() {
+  if (!pending.value)
+    Object.assign(fields, templateSettings(chosen.value?.visibilityCode));
+}
+const templateOverrides = computed(() =>
+  templateHasOverrides(fields, chosen.value?.visibilityCode)
 );
 const required = (message: string) => [
   { required: true, message, trigger: "change" }
@@ -219,7 +219,7 @@ async function loadOrganizations() {
     // 纯后台管理员账号没有这份资格。把原因写出来，免得只看到一个空下拉框。
     organizationError.value =
       status === 403
-        ? "当前账号不能发起活动：需要正式成员身份和对应组织的发起资格（接口返回 403）。请联系管理员核实。"
+        ? "当前账号不能发起活动：需要正式成员身份和对应组织的发起资格。请联系管理员核实。"
         : bizErrorMessage(e, "无法读取本人可发起的组织");
   } finally {
     loadingOrganizations.value = false;
@@ -231,7 +231,7 @@ async function loadTemplates(nextPage = 1) {
   const request = ++templateRequest;
   templates.value = [];
   fields.templateVersionId = "";
-  fields.visibilityCode = "internal";
+  resetTemplateSettings();
   total.value = 0;
   page.value = nextPage;
   templateError.value = "";
@@ -279,6 +279,7 @@ function restore() {
         endAt: beijingInput(b.endAt)
       });
       if (!useTemplate.value) Object.assign(directSettings, b.instance);
+      more.value = true;
     }
   } catch (e) {
     blocked.value = true;
@@ -302,6 +303,7 @@ async function submit() {
     );
     if (problem) {
       error.value = problem;
+      if (fields.registrationDeadline) more.value = true;
       busy.value = false;
       return;
     }
@@ -350,6 +352,7 @@ async function submit() {
           ? { content: asMarkdownContent(fields.content) }
           : {}),
         genderRequirementCode: defaults.genderRequirementCode,
+        gradeCodes: defaults.gradeCodes,
         requiresInsurance: defaults.requiresInsurance,
         registrationModeCode: defaults.registrationModeCode,
         visibilityCode: defaults.visibilityCode,
@@ -489,12 +492,6 @@ defineExpose({ busy });
 
 <template>
   <div data-testid="simple-create" class="simple-create">
-    <div class="simple-create__intro">
-      <SrvfFlowSteps :steps="flowSteps" :active="0" />
-      <p class="form-hint text-center">
-        一个场次、一个岗位。符合条件的队员先到先得，满额后可候补。
-      </p>
-    </div>
     <el-alert
       v-if="pending"
       class="mb-4"
@@ -560,7 +557,7 @@ defineExpose({ busy });
     >
       <section class="form-section">
         <header class="form-section__head">
-          <h3>承办组织与创建方式</h3>
+          <h3>承办组织</h3>
           <el-button
             v-if="hasPerms('activity-template.read.catalog')"
             link
@@ -671,19 +668,6 @@ defineExpose({ busy });
               </div>
             </el-form-item>
           </re-col>
-          <re-col v-if="!useTemplate" :value="12" :xs="24">
-            <el-form-item label="人数上限">
-              <el-input-number
-                v-model="fields.capacity"
-                :min="1"
-                :max="2147483647"
-                :precision="0"
-                :controls="false"
-                placeholder="留空不限人数"
-                class="w-full!"
-              />
-            </el-form-item>
-          </re-col>
           <re-col v-else :value="24">
             <el-form-item label="常用模板" prop="templateVersionId">
               <el-select
@@ -692,9 +676,7 @@ defineExpose({ busy });
                 :loading="loadingTemplates"
                 :disabled="!fields.organizationId || !!templateError"
                 placeholder="选择适用于本次活动的模板版本"
-                @change="
-                  fields.visibilityCode = chosen?.visibilityCode ?? 'internal'
-                "
+                @change="resetTemplateSettings"
               >
                 <el-option
                   v-if="pending"
@@ -730,7 +712,7 @@ defineExpose({ busy });
 
       <section class="form-section">
         <header class="form-section__head">
-          <h3>时间与地点</h3>
+          <h3>基本信息</h3>
           <span>时间均按北京时间填写</span>
         </header>
         <el-form-item label="活动标题" prop="title">
@@ -742,7 +724,7 @@ defineExpose({ busy });
           />
         </el-form-item>
         <el-row :gutter="16">
-          <re-col :value="8" :xs="24" :sm="12">
+          <re-col :value="12" :xs="24">
             <el-form-item label="开始时间（北京时间）" prop="startAt">
               <el-date-picker
                 v-model="fields.startAt"
@@ -753,26 +735,13 @@ defineExpose({ busy });
               />
             </el-form-item>
           </re-col>
-          <re-col :value="8" :xs="24" :sm="12">
+          <re-col :value="12" :xs="24">
             <el-form-item label="结束时间（北京时间）" prop="endAt">
               <el-date-picker
                 v-model="fields.endAt"
                 type="datetime"
                 value-format="YYYY-MM-DDTHH:mm:ss.SSS"
                 format="YYYY-MM-DD HH:mm"
-                class="w-full!"
-              />
-            </el-form-item>
-          </re-col>
-          <re-col :value="8" :xs="24" :sm="24">
-            <el-form-item label="报名截止（北京时间，可空）">
-              <el-date-picker
-                v-model="fields.registrationDeadline"
-                type="datetime"
-                value-format="YYYY-MM-DDTHH:mm:ss.SSS"
-                format="YYYY-MM-DD HH:mm"
-                clearable
-                placeholder="不填则不限"
                 class="w-full!"
               />
             </el-form-item>
@@ -799,59 +768,101 @@ defineExpose({ busy });
         </el-row>
       </section>
 
-      <section class="form-section">
-        <header class="form-section__head">
-          <h3>报名与签到</h3>
-          <span v-if="useTemplate">没有填写的设置沿用模板</span>
-        </header>
-        <ActivityInstanceSettings
-          v-model:gender="settings.genderRequirementCode"
-          v-model:insurance="settings.requiresInsurance"
-          v-model:registration-mode="settings.registrationModeCode"
-          v-model:visibility="settings.visibilityCode"
-          v-model:location-required="settings.defaultLocationRequired"
-          v-model:radius="settings.defaultCheckInRadiusMeters"
-          :online="fields.isOnline"
-          class="lg:grid-cols-3"
-          :inheritable="useTemplate"
+      <el-form-item label="活动说明">
+        <el-input
+          v-model="fields.description"
+          type="textarea"
+          :autosize="{ minRows: 3, maxRows: 8 }"
+          maxlength="2000"
+          show-word-limit
+          placeholder="一两句话说明活动内容与目的"
         />
-      </section>
-
-      <section class="form-section">
-        <header class="form-section__head">
-          <h3>活动介绍</h3>
-          <span>均可留空，创建后仍可修改</span>
-        </header>
+      </el-form-item>
+      <el-button
+        link
+        type="primary"
+        class="mb-4"
+        :aria-expanded="more"
+        aria-controls="activity-create-options"
+        @click="more = !more"
+      >
+        {{ more ? "收起更多设置" : "更多设置（选填）" }}
+      </el-button>
+      <span v-if="!more" class="ml-2 text-sm text-(--el-text-color-secondary)">
+        {{
+          useTemplate
+            ? templateOverrides
+              ? "本次另有设置，展开可核对"
+              : "沿用模板设置"
+            : "录取方式：先到先得，满额可候补"
+        }}
+      </span>
+      <div v-show="more" id="activity-create-options">
         <el-row :gutter="16">
-          <re-col :value="12" :xs="24">
-            <el-form-item label="活动说明">
-              <el-input
-                v-model="fields.description"
-                type="textarea"
-                :autosize="{ minRows: 3, maxRows: 8 }"
-                maxlength="2000"
-                show-word-limit
-                placeholder="一两句话说明活动内容与目的"
+          <re-col v-if="!useTemplate" :value="12" :xs="24">
+            <el-form-item label="名额">
+              <el-input-number
+                v-model="fields.capacity"
+                :min="1"
+                :max="2147483647"
+                :precision="0"
+                :controls="false"
+                placeholder="留空不限人数"
+                class="w-full!"
               />
             </el-form-item>
           </re-col>
-          <re-col :value="12" :xs="24">
-            <el-form-item label="参与准备">
-              <el-input
-                v-model="fields.registrationNotes"
-                type="textarea"
-                :autosize="{ minRows: 3, maxRows: 8 }"
-                maxlength="2000"
-                show-word-limit
-                placeholder="例如需携带的装备、着装要求"
+          <re-col :value="12" :xs="24" :sm="24">
+            <el-form-item label="报名截止（选填）">
+              <el-date-picker
+                v-model="fields.registrationDeadline"
+                type="datetime"
+                value-format="YYYY-MM-DDTHH:mm:ss.SSS"
+                format="YYYY-MM-DD HH:mm"
+                clearable
+                placeholder="不填则不限"
+                class="w-full!"
               />
             </el-form-item>
           </re-col>
         </el-row>
-        <el-form-item label="详情正文（Markdown）">
-          <ActivityMarkdownEditor v-model="fields.content" :disabled="busy" />
+        <section class="form-section">
+          <header class="form-section__head">
+            <h3>报名与签到</h3>
+            <span v-if="useTemplate">没有填写的设置沿用模板</span>
+          </header>
+          <ActivityInstanceSettings
+            v-model:gender="settings.genderRequirementCode"
+            v-model:grades="settings.gradeCodes"
+            v-model:insurance="settings.requiresInsurance"
+            v-model:registration-mode="settings.registrationModeCode"
+            v-model:visibility="settings.visibilityCode"
+            v-model:location-required="settings.defaultLocationRequired"
+            v-model:radius="settings.defaultCheckInRadiusMeters"
+            :online="fields.isOnline"
+            class="lg:grid-cols-2"
+            :inheritable="useTemplate"
+          />
+        </section>
+
+        <el-form-item label="报名说明">
+          <el-input
+            v-model="fields.registrationNotes"
+            type="textarea"
+            :autosize="{ minRows: 3, maxRows: 8 }"
+            maxlength="2000"
+            show-word-limit
+            placeholder="例如需携带的装备、着装要求"
+          />
         </el-form-item>
-      </section>
+        <el-form-item label="详情正文">
+          <ActivityMarkdownEditor
+            v-if="more"
+            v-model="fields.content"
+            :disabled="busy"
+          />
+        </el-form-item>
+      </div>
     </el-form>
     <div class="srvf-dialog-actions flex flex-wrap justify-end gap-2">
       <el-button :disabled="busy" @click="emit('cancel')">{{
@@ -862,25 +873,13 @@ defineExpose({ busy });
         :loading="busy"
         :disabled="blocked || !canCreate"
         @click="submit"
-        >{{ pending ? "继续确认创建结果" : "创建草稿并核对场次" }}</el-button
+        >{{ pending ? "继续确认创建结果" : "创建草稿" }}</el-button
       >
     </div>
   </div>
 </template>
 
 <style scoped lang="scss">
-.simple-create__intro {
-  padding: 4px 16px 12px;
-  margin-bottom: 20px;
-  background: var(--el-fill-color-lighter);
-  border-radius: var(--el-border-radius-base);
-
-  :deep(.el-step__title) {
-    font-size: var(--el-font-size-base);
-    line-height: 32px;
-  }
-}
-
 .form-section {
   & + & {
     padding-top: 16px;

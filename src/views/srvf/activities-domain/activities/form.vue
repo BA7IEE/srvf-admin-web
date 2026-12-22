@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
-import ActivityMarkdownEditor from "./components/ActivityMarkdownEditor.vue";
 import ActivityLocationField from "./components/ActivityLocationField.vue";
 import { locationError } from "./utils/activity-defaults";
 import {
   activityVisibilityOptions,
+  registrationModeOptions,
   type LocationSelection
 } from "./components/participation-settings";
 import type {
@@ -44,7 +44,7 @@ export type ActivityFormModel = {
   endAt: string;
   location: string;
   description: string;
-  /** 名额上限（undefined = 不限名额；≥ 1） */
+  /** 名额（undefined = 不限名额；≥ 1） */
   capacity: number | undefined;
   /** 性别限制字典 code（typeCode=gender_requirement；可空） */
   genderRequirementCode: string;
@@ -97,19 +97,6 @@ const props = withDefaults(
 const ruleFormRef = ref();
 const newFormInline = ref(props.formInline);
 const originalLocationRequired = props.formInline.defaultLocationRequired;
-const nonPublicMode =
-  props.formInline.registrationModeCode === "open_apply"
-    ? "admin_only"
-    : props.formInline.registrationModeCode;
-const publicRegistration = computed({
-  get: () => newFormInline.value.registrationModeCode === "open_apply",
-  set: value => {
-    newFormInline.value.registrationModeCode = value
-      ? "open_apply"
-      : nonPublicMode;
-  }
-});
-
 function changeMode(value: boolean) {
   const form = newFormInline.value;
   form.isOnline = value;
@@ -141,7 +128,7 @@ const unknownGenderCode = computed(() => {
 /**
  * 终态锁：活动已完结 / 已取消时，后端只接受五个展示字段
  * （description / coverImageUrl / galleryImageUrls / content / registrationNotes）。
- * 本表单里属于这五个的只有「简介」和「报名须知」，其余一律禁用——
+ * 本表单里属于这五个的只有「简介」和「报名说明」，其余一律禁用——
  * 不锁的话用户改完点保存会被后端整单拒掉，还不知道是哪一项惹的。
  */
 const terminalLocked = computed(
@@ -275,11 +262,10 @@ defineExpose({ getRef });
       type="info"
       :closable="false"
       show-icon
-      title="活动已完结或已取消，基本不能再改"
+      title="活动已结束，部分信息不能再修改"
     >
       <span class="text-xs/5">
-        时间、地点、名额、报名设置等都已锁定。按契约还应放开「活动简介」与「报名须知」两项，
-        但当前后端对终态活动一律拒绝修改——保存很可能仍会被拒；如确需更正请联系管理员。
+        时间、地点、名额和报名设置已锁定。需要更正时请联系管理员。
       </span>
     </el-alert>
 
@@ -310,7 +296,7 @@ defineExpose({ getRef });
             class="w-full!"
             clearable
             filterable
-            placeholder="选择活动类型（activity_type 字典）"
+            placeholder="选择活动类型"
           >
             <el-option
               v-for="opt in activityTypeOptions"
@@ -323,7 +309,7 @@ defineExpose({ getRef });
             v-else
             v-model="newFormInline.activityTypeCode"
             disabled
-            placeholder="活动类型选项不可用（需字典读取权限），请联系管理员"
+            placeholder="暂时读不到活动类型，请联系管理员"
           />
         </el-form-item>
       </re-col>
@@ -410,14 +396,14 @@ defineExpose({ getRef });
         </el-divider>
       </re-col>
       <re-col :value="12" :xs="24">
-        <el-form-item label="名额上限">
+        <el-form-item label="名额">
           <el-input-number
             v-model="newFormInline.capacity"
             :disabled="terminalLocked"
             class="w-full!"
             :min="1"
             controls-position="right"
-            placeholder="留空 = 不限名额"
+            placeholder="不填则不限"
           />
         </el-form-item>
       </re-col>
@@ -431,11 +417,7 @@ defineExpose({ getRef });
             class="w-full!"
             clearable
             filterable
-            :placeholder="
-              newFormInline.isEdit
-                ? '选择性别限制（可选）'
-                : '选择性别限制（可空；gender_requirement 字典）'
-            "
+            placeholder="不限"
           >
             <el-option
               v-for="opt in genderRequirementOptions"
@@ -448,15 +430,15 @@ defineExpose({ getRef });
             v-else-if="!newFormInline.isEdit"
             v-model="newFormInline.genderRequirementCode"
             disabled
-            placeholder="性别限制选项不可用（需字典读取权限）"
+            placeholder="暂时无法读取性别限制选项。"
           />
           <div
             v-if="newFormInline.isEdit && !genderRequirementOptions.length"
             class="form-field-hint"
           >
-            性别限制字典不可用。
+            暂时无法读取性别限制选项。
             <span v-if="newFormInline.genderRequirementCode">
-              当前代码「{{ newFormInline.genderRequirementCode }}」已保留。
+              已保留原有设置。
             </span>
             需要修改时，请联系管理员核对字典。
           </div>
@@ -488,18 +470,19 @@ defineExpose({ getRef });
       </re-col>
 
       <re-col :value="12" :xs="24">
-        <el-form-item label="公开报名">
-          <el-switch
-            v-model="publicRegistration"
+        <el-form-item label="报名方式">
+          <el-select
+            v-model="newFormInline.registrationModeCode"
             :disabled="terminalLocked"
-            :aria-label="newFormInline.isEdit ? '公开报名' : undefined"
-            :inline-prompt="!newFormInline.isEdit"
-            :active-text="newFormInline.isEdit ? '' : '公开'"
-            :inactive-text="newFormInline.isEdit ? '' : '非公开'"
-          />
-          <span v-if="newFormInline.isEdit" class="ml-2">
-            {{ publicRegistration ? "允许公开报名" : "不开放公开报名" }}
-          </span>
+            class="w-full!"
+          >
+            <el-option
+              v-for="opt in registrationModeOptions"
+              :key="opt.value"
+              :value="opt.value"
+              :label="opt.label"
+            />
+          </el-select>
         </el-form-item>
       </re-col>
 
@@ -582,17 +565,7 @@ defineExpose({ getRef });
             :rows="2"
             maxlength="500"
             show-word-limit
-            placeholder="报名补充说明（可空；≤ 500）"
-          />
-        </el-form-item>
-      </re-col>
-      <re-col
-        v-if="!newFormInline.isEdit || newFormInline.statusCode === 'draft'"
-      >
-        <el-form-item label="详情正文">
-          <ActivityMarkdownEditor
-            v-model="newFormInline.content"
-            :activity-id="newFormInline.activityId"
+            placeholder="报名说明（选填，最多 500 字）"
           />
         </el-form-item>
       </re-col>

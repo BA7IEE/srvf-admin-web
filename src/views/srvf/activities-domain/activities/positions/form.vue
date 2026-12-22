@@ -99,7 +99,7 @@ const rules = computed<FormRules>(() => ({
   capacity: [
     {
       required: !newFormInline.value.unlimitedCapacity,
-      message: "请填写名额上限，或改选「不限名额」",
+      message: "请填写名额，或改选「不限名额」",
       trigger: "blur"
     }
   ]
@@ -165,7 +165,7 @@ defineExpose({ getRef });
               v-model="newFormInline.unlimitedCapacity"
               inline-prompt
               active-text="不限"
-              inactive-text="限额"
+              inactive-text="设置名额"
             />
             <el-input-number
               v-if="!newFormInline.unlimitedCapacity"
@@ -173,7 +173,7 @@ defineExpose({ getRef });
               :min="1"
               :precision="0"
               controls-position="right"
-              placeholder="名额上限"
+              placeholder="名额"
             />
             <span class="pos-hint">
               {{

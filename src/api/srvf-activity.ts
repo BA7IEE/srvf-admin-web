@@ -113,6 +113,8 @@ export const getActivityOptions = (params?: {
  * 在列表项基础上多出：报名补充说明 + 发布/取消审计字段 + 报名表/相册/正文 Json（本轮头部仅用基础字段）。
  */
 export type ActivityDetail = ActivityItem & {
+  initiatorMemberId: string | null;
+  gradeCodes?: string[];
   /** 后端活动详情提供的已授权类型名称。 */
   activityTypeDisplayName?: string | null;
   /** 报名补充说明（可空；≤ 500） */
@@ -171,6 +173,7 @@ export type CreateActivityBody = {
   capacity?: number | null;
   /** 性别限制字典 code（可选；≤ 64；typeCode=gender_requirement） */
   genderRequirementCode?: string | null;
+  gradeCodes?: string[];
   /** 报名截止时间（可选；ISO 8601） */
   registrationDeadline?: string | null;
   /** 报名补充说明（可选；≤ 500） */

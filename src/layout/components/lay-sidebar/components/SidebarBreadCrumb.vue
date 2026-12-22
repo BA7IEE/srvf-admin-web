@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { isEqual } from "@pureadmin/utils";
+import { findActiveTagIndex } from "../../lay-tag/tag-location";
 import { useRoute, useRouter } from "vue-router";
-import { ref, watch, onMounted, toRaw } from "vue";
+import { ref, watch, onMounted } from "vue";
 import { getParentPaths, findRouteByPath } from "@/router/utils";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import SrvfSettingsLocation from "@/views/srvf/settings-center/location.vue";
@@ -10,27 +10,15 @@ const route = useRoute();
 const levelList = ref([]);
 const router = useRouter();
 const routes: any = router.options.routes;
-const multiTags: any = useMultiTagsStoreHook().multiTags;
+const tagStore = useMultiTagsStoreHook();
 
 const getBreadcrumb = (): void => {
-  // 当前路由信息
-  let currentRoute;
-
-  if (Object.keys(route.query).length > 0) {
-    multiTags.forEach(item => {
-      if (isEqual(route.query, item?.query)) {
-        currentRoute = toRaw(item);
-      }
-    });
-  } else if (Object.keys(route.params).length > 0) {
-    multiTags.forEach(item => {
-      if (isEqual(route.params, item?.params)) {
-        currentRoute = toRaw(item);
-      }
-    });
-  } else {
-    currentRoute = findRouteByPath(router.currentRoute.value.path, routes);
-  }
+  const multiTags = tagStore.multiTags;
+  // 标签和面包屑按同一组活动、筛选条件定位。
+  const currentRoute =
+    multiTags[findActiveTagIndex(multiTags, route)] ??
+    route.matched.at(-1) ??
+    route;
 
   // 当前路由的父级路径组成的数组
   const parentRoutes = getParentPaths(
@@ -70,19 +58,7 @@ const handleLink = item => {
     router.push(redirect as any);
   } else {
     if (name) {
-      if (item.query) {
-        router.push({
-          name,
-          query: item.query
-        });
-      } else if (item.params) {
-        router.push({
-          name,
-          params: item.params
-        });
-      } else {
-        router.push({ name });
-      }
+      router.push({ name, params: item.params, query: item.query });
     } else {
       router.push({ path });
     }
@@ -94,7 +70,7 @@ onMounted(() => {
 });
 
 watch(
-  () => route.path,
+  [() => route.fullPath, () => tagStore.multiTags],
   () => {
     getBreadcrumb();
   },
@@ -112,11 +88,12 @@ watch(
   <el-breadcrumb v-else class="leading-12.5! select-none" separator="/">
     <transition-group name="breadcrumb">
       <el-breadcrumb-item
-        v-for="item in levelList"
+        v-for="(item, index) in levelList"
         :key="item.path"
         class="inline! items-stretch!"
       >
-        <a @click.prevent="handleLink(item)">
+        <span v-if="index === levelList.length - 1">{{ item.meta.title }}</span>
+        <a v-else @click.prevent="handleLink(item)">
           {{ item.meta.title }}
         </a>
       </el-breadcrumb-item>

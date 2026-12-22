@@ -67,7 +67,7 @@ async function post(p, suffix, click, status, code) {
 }
 async function create(p, legacy) {
   await p.goto(list);
-  await p.getByRole("button", { name: "筹备单场次活动" }).click();
+  await p.getByRole("button", { name: "新建活动" }).click();
   const item = t =>
     p
       .locator(".el-form-item")
@@ -98,7 +98,7 @@ async function create(p, legacy) {
     await post(
       p,
       "/from-template",
-      () => p.getByRole("button", { name: "创建草稿并核对场次" }).click(),
+      () => p.getByRole("button", { name: "创建草稿" }).click(),
       201,
       0
     )

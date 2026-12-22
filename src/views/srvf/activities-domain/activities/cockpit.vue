@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import RegistrationAttachmentsButton from "@/views/srvf/activities-domain/registrations/attachments-button.vue";
 import { bizErrorMessage } from "@/api/srvf-error";
-import { ref, computed, onMounted } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { ref, computed, onMounted, onBeforeUnmount } from "vue";
+import {
+  useRoute,
+  useRouter,
+  onBeforeRouteLeave,
+  onBeforeRouteUpdate
+} from "vue-router";
+import { ElMessageBox } from "element-plus";
 import { activityListPath, activityListQuery } from "./utils/list-context";
 import dayjs from "dayjs";
 import { message } from "@/utils/message";
@@ -32,9 +38,10 @@ import ActivityMarkdownView from "./components/ActivityMarkdownView.vue";
 import ActivityRegistrationQuestions from "./components/ActivityRegistrationQuestions.vue";
 import PublishedBodyChange from "./components/PublishedBodyChange.vue";
 import SessionLocationEditor from "./components/SessionLocationEditor.vue";
-import { markdownBody } from "./simple/state";
+import { markdownBody, simpleDraftPath } from "./simple/state";
 import {
   activityVisibilityLabel,
+  gradeLabel,
   registrationModeOptions
 } from "./components/participation-settings";
 import ActivityReadState from "./activity-read-state.vue";
@@ -51,6 +58,45 @@ defineOptions({
 const route = useRoute();
 const router = useRouter();
 const activityId = route.params.id as string;
+const questions = ref<InstanceType<typeof ActivityRegistrationQuestions>>();
+const questionsPending = computed(
+  () => !!questions.value?.busy || !!questions.value?.dirty
+);
+function protectQuestions(event: BeforeUnloadEvent) {
+  if (!questionsPending.value) return;
+  event.preventDefault();
+  event.returnValue = "";
+}
+onMounted(() => window.addEventListener("beforeunload", protectQuestions));
+onBeforeUnmount(() =>
+  window.removeEventListener("beforeunload", protectQuestions)
+);
+async function canLeaveQuestions() {
+  if (questions.value?.busy) {
+    message("正在核对报名表，请稍等。", { type: "warning" });
+    return false;
+  }
+  if (!questions.value?.dirty) return true;
+  try {
+    await ElMessageBox.confirm(
+      "报名表还有修改没保存。离开后，这次修改会丢失。",
+      "离开活动详情",
+      {
+        confirmButtonText: "放弃修改并离开",
+        cancelButtonText: "继续编辑",
+        closeOnHashChange: false,
+        type: "warning"
+      }
+    );
+    return !questions.value?.busy;
+  } catch {
+    return false;
+  }
+}
+onBeforeRouteLeave(canLeaveQuestions);
+onBeforeRouteUpdate(
+  (to, from) => to.fullPath === from.fullPath || canLeaveQuestions()
+);
 
 /**
  * 活动生命周期条（UX 升级蓝图 §4.5-A）：把契约状态机 draft → published → completed
@@ -109,7 +155,7 @@ const STATUS_LABEL_FALLBACK: Record<string, string> = {
   terminated: "已终止"
 };
 
-/** ActivityResponseDto 的分配方式，不同于报名开放方式。 */
+/** ActivityResponseDto 的录取方式，不同于报名开放方式。 */
 const ALLOCATION_LABELS: Record<string, string> = {
   first_come: "先到先得",
   qualification_rank: "资格排序",
@@ -184,7 +230,7 @@ async function fetchDetail() {
 
 /** 发布（draft → published；与活动列表共用 openPublishDialog：共享确认；成功后重拉详情） */
 function handlePublish() {
-  if (!detail.value) return;
+  if (!detail.value || questionsPending.value) return;
   openPublishDialog(
     {
       id: activityId,
@@ -206,13 +252,13 @@ function handleComplete() {
 }
 
 function handleCancel() {
-  if (!detail.value) return;
+  if (!detail.value || questionsPending.value) return;
   openCancelDialog({ id: activityId, title: detail.value.title }, fetchDetail);
 }
 
 /* --------------- Tab：报名 / 概览（复用既有 hook，activityId 由路由参数注入；无活动下拉） --------------- */
 const activeTab = ref<
-  "registrations" | "overview" | "feedbacks" | "reconciliation" | "checkins"
+  "registrations" | "overview" | "reconciliation" | "checkins"
 >("overview");
 
 const {
@@ -402,10 +448,30 @@ onMounted(async () => {
         </el-tag>
       </template>
       <template #actions>
+        <span
+          v-if="questions?.dirty"
+          class="text-sm text-(--el-color-warning)"
+          role="status"
+          >报名表有修改，请先保存或放弃，再发布或取消活动。</span
+        >
+        <el-button
+          v-if="
+            detail.statusCode === 'draft' && hasPerms('activity.update.record')
+          "
+          :disabled="questions?.busy"
+          @click="
+            router.push({
+              path: simpleDraftPath(activityId),
+              query: { ...activityListQuery(route.query), edit: '1' }
+            })
+          "
+          >编辑活动</el-button
+        >
         <el-button
           v-if="canPublish && detail.statusCode === 'draft'"
           class="cockpit-primary"
           type="primary"
+          :disabled="questionsPending"
           @click="handlePublish"
         >
           发布活动
@@ -429,9 +495,10 @@ onMounted(async () => {
         <el-dropdown
           v-if="canCancel && detail.statusCode !== 'cancelled'"
           trigger="click"
+          :disabled="questionsPending"
           @command="handleCancel"
         >
-          <el-button>更多操作</el-button>
+          <el-button :disabled="questionsPending">更多操作</el-button>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item command="cancel">
@@ -472,7 +539,7 @@ onMounted(async () => {
             <dd>{{ formatTime(detail.endAt) }}</dd>
           </div>
           <div>
-            <dt>名额上限</dt>
+            <dt>名额</dt>
             <dd>{{ detail.capacity ?? "不限" }}</dd>
           </div>
           <div>
@@ -498,11 +565,11 @@ onMounted(async () => {
       </template>
 
       <el-tabs v-if="detail" v-model="activeTab" class="cockpit-tabs">
-        <el-tab-pane label="概览" name="overview">
+        <el-tab-pane label="基本信息" name="overview">
           <el-card shadow="never" class="mb-2">
             <dl class="cockpit-facts cockpit-overview-facts">
               <div v-if="detail.allocationModeCode">
-                <dt>分配方式</dt>
+                <dt>录取方式</dt>
                 <dd>{{ allocationText(detail.allocationModeCode) }}</dd>
               </div>
               <div>
@@ -523,6 +590,22 @@ onMounted(async () => {
                     (detail.isPublicRegistration ? "公开报名" : "仅管理员")
                   }}
                 </dd>
+              </div>
+              <div>
+                <dt>性别限制</dt>
+                <dd>
+                  {{
+                    detail.genderRequirementCode === "male"
+                      ? "仅男"
+                      : detail.genderRequirementCode === "female"
+                        ? "仅女"
+                        : "不限"
+                  }}
+                </dd>
+              </div>
+              <div v-if="detail.gradeCodes">
+                <dt>队员等级限制</dt>
+                <dd>{{ gradeLabel(detail.gradeCodes) }}</dd>
               </div>
               <div>
                 <dt>需保险</dt>
@@ -588,6 +671,7 @@ onMounted(async () => {
             <template #header>报名表</template>
             <ActivityRegistrationQuestions
               :key="activityId"
+              ref="questions"
               :activity-id="activityId"
             />
           </el-card>
@@ -667,6 +751,7 @@ onMounted(async () => {
         >
           <template v-if="regCanRead">
             <el-alert
+              v-if="detail.allocationModeCode === 'first_come'"
               class="mb-3"
               type="info"
               :closable="false"
@@ -674,9 +759,7 @@ onMounted(async () => {
               title="名额满了会自动转候补"
             >
               <span class="text-xs/5">
-                名额满时新报名会直接进入候补并排位；有人取消或活动扩容后，
-                <strong>后端会自动按位次递补</strong
-                >，不需要也没有「手动让某人直通」的操作。
+                有人取消报名或增加名额时，系统会按候补顺序自动递补。
               </span>
             </el-alert>
 
@@ -845,102 +928,68 @@ onMounted(async () => {
 
         <el-tab-pane
           :label="
-            countedLabel('评价', fbCanRead ? fbPagination.total : undefined)
+            countedLabel(
+              '签到与考勤',
+              ciCanRead ? ciPagination.total : undefined
+            )
           "
-          name="feedbacks"
+          name="checkins"
         >
-          <template v-if="fbCanRead">
-            <el-card v-loading="fbSummaryLoading" shadow="never" class="mb-4">
-              <template #header>
-                <span>评价汇总</span>
-              </template>
-              <ActivityReadState
-                v-if="!fbSummary"
-                :loading="fbSummaryLoading"
-                :failed="fbSummaryFailed"
-                empty-text="暂无评价汇总"
-                error-text="暂时无法读取评价汇总"
-                @retry="fbFetchSummary"
-              />
-              <template v-else>
-                <div class="fb-summary">
-                  <el-statistic
-                    title="评价人数"
-                    :value="fbSummary?.count ?? 0"
-                  />
-                  <!--
-                  无评价时 avgRating 是 null,必须显示占位而不是 0 分——
-                  「0 分」和「还没人评」是两个完全不同的意思。
-                  值本身走 value 属性(类型只收数字),占位靠 formatter 出——
-                  默认插槽覆盖不了它,会退回属性默认值 0。
-                -->
-                  <el-statistic
-                    title="平均星级"
-                    :value="fbSummary?.avgRating ?? 0"
-                    :formatter="avgRatingFormatter"
-                  />
-                  <el-statistic
-                    title="评价率"
-                    :value="fbRatePercent"
-                    suffix="%"
-                  />
-                </div>
-                <div v-if="fbSummary.count > 0" class="fb-bars">
-                  <div v-for="b in fbRatingBars" :key="b.rating" class="fb-bar">
-                    <span class="fb-bar__label">{{ b.rating }} 星</span>
-                    <el-progress
-                      :percentage="b.percent"
-                      :stroke-width="10"
-                      :show-text="false"
-                      class="fb-bar__track"
-                    />
-                    <span class="fb-bar__count">{{ b.count }}</span>
-                  </div>
-                </div>
-                <p v-if="fbSummary.count > 0" class="fb-hint">
-                  评价率由服务端计算，同一队员只计一次。
-                </p>
-              </template>
-            </el-card>
+          <template v-if="ciCanRead">
+            <p class="ci-privacy">
+              队员在移动端扫描场次二维码签到、签退。本页仅供查看打卡凭据，不显示具体坐标。
+            </p>
 
             <PureTableBar
-              title="评价明细"
-              :columns="fbColumns"
-              @refresh="fbRefresh"
+              title="打卡记录"
+              :columns="ciColumns"
+              @refresh="ciOnSearch"
             >
               <template v-slot="{ size, dynamicColumns }">
+                <!-- 同上：上方有说明文字，不用自适应高度 -->
                 <pure-table
-                  adaptive
-                  class="srvf-adaptive-table"
-                  :adaptiveConfig="{ offsetBottom: 108 }"
+                  row-key="id"
+                  :max-height="480"
                   align-whole="center"
                   table-layout="auto"
-                  :loading="fbLoading"
+                  :loading="ciLoading"
                   :size="size"
-                  :data="fbDataList"
+                  :data="ciDataList"
                   :columns="dynamicColumns"
                   :pagination="{
-                    ...fbPagination,
-                    hideOnSinglePage: !fbPagination.total
+                    ...ciPagination,
+                    hideOnSinglePage: !ciPagination.total
                   }"
                   :header-cell-style="{
                     background: 'var(--el-fill-color-light)',
                     color: 'var(--el-text-color-primary)'
                   }"
-                  @page-size-change="fbHandleSizeChange"
-                  @page-current-change="fbHandleCurrentChange"
+                  @page-size-change="ciHandleSizeChange"
+                  @page-current-change="ciHandleCurrentChange"
                 >
                   <template #empty>
                     <ActivityReadState
-                      :loading="fbLoading"
-                      :failed="fbLoadFailed"
-                      empty-text="还没有评价记录"
-                      error-text="暂时无法读取评价明细"
-                      @retry="fbRetryFailedLoad"
+                      :loading="ciLoading"
+                      :failed="ciLoadFailed"
+                      empty-text="还没有打卡记录"
+                      error-text="暂时无法读取打卡记录"
+                      @retry="ciRetryFailedLoad"
                     />
                   </template>
-                  <template #rating="{ row }">
-                    <el-rate :model-value="row.rating" disabled />
+                  <template #flags="{ row }">
+                    <template v-if="ciRowFlags(row).length">
+                      <el-tooltip
+                        v-for="f in ciRowFlags(row)"
+                        :key="f.key"
+                        :content="f.tip"
+                        placement="top"
+                      >
+                        <el-tag type="warning" size="small" class="mr-1">
+                          {{ f.text }}
+                        </el-tag>
+                      </el-tooltip>
+                    </template>
+                    <el-tag v-else type="success" size="small">正常</el-tag>
                   </template>
                 </pure-table>
               </template>
@@ -948,12 +997,13 @@ onMounted(async () => {
           </template>
           <SrvfPermEmpty
             v-else
-            action="查看活动评价"
+            action="查看打卡记录"
             code="attendance.read.sheet"
           />
         </el-tab-pane>
 
-        <el-tab-pane label="参与核对" name="reconciliation">
+        <el-tab-pane label="收尾" name="reconciliation">
+          <h2 class="mb-3 text-base font-medium">参与核对</h2>
           <template v-if="recCanRead">
             <el-card v-loading="recLoading" shadow="never" class="mb-4">
               <template #header>
@@ -964,7 +1014,7 @@ onMounted(async () => {
                       活动完结后，报名已通过且没有任何考勤记录的队员计为未到场。<br />
                       已取消的报名不计入未到场。<br />
                       没有报名记录但有考勤记录的队员计为临时参加。<br />
-                      生效时长与贡献值以服务端返回的汇总为准。
+                      这里显示已生效的时长与贡献值。
                     </div>
                   </template>
                   <el-icon class="rec-tip__icon"><InfoFilled /></el-icon>
@@ -1070,69 +1120,104 @@ onMounted(async () => {
             action="查看参与核对"
             code="attendance.read.sheet 与 activity-registration.read.record"
           />
-        </el-tab-pane>
 
-        <el-tab-pane
-          :label="
-            countedLabel('GPS 打卡', ciCanRead ? ciPagination.total : undefined)
-          "
-          name="checkins"
-        >
-          <template v-if="ciCanRead">
-            <p class="ci-privacy">
-              队员在移动端扫描场次二维码签到、签退。本页仅供查看打卡凭据，不显示具体坐标。
-            </p>
+          <h2 class="mt-4 mb-3 text-base font-medium">
+            {{
+              countedLabel("评价", fbCanRead ? fbPagination.total : undefined)
+            }}
+          </h2>
+          <template v-if="fbCanRead">
+            <el-card v-loading="fbSummaryLoading" shadow="never" class="mb-4">
+              <template #header>
+                <span>评价汇总</span>
+              </template>
+              <ActivityReadState
+                v-if="!fbSummary"
+                :loading="fbSummaryLoading"
+                :failed="fbSummaryFailed"
+                empty-text="暂无评价汇总"
+                error-text="暂时无法读取评价汇总"
+                @retry="fbFetchSummary"
+              />
+              <template v-else>
+                <div class="fb-summary">
+                  <el-statistic
+                    title="评价人数"
+                    :value="fbSummary?.count ?? 0"
+                  />
+                  <!--
+                  无评价时 avgRating 是 null,必须显示占位而不是 0 分——
+                  「0 分」和「还没人评」是两个完全不同的意思。
+                  值本身走 value 属性(类型只收数字),占位靠 formatter 出——
+                  默认插槽覆盖不了它,会退回属性默认值 0。
+                -->
+                  <el-statistic
+                    title="平均星级"
+                    :value="fbSummary?.avgRating ?? 0"
+                    :formatter="avgRatingFormatter"
+                  />
+                  <el-statistic
+                    title="评价率"
+                    :value="fbRatePercent"
+                    suffix="%"
+                  />
+                </div>
+                <div v-if="fbSummary.count > 0" class="fb-bars">
+                  <div v-for="b in fbRatingBars" :key="b.rating" class="fb-bar">
+                    <span class="fb-bar__label">{{ b.rating }} 星</span>
+                    <el-progress
+                      :percentage="b.percent"
+                      :stroke-width="10"
+                      :show-text="false"
+                      class="fb-bar__track"
+                    />
+                    <span class="fb-bar__count">{{ b.count }}</span>
+                  </div>
+                </div>
+                <p v-if="fbSummary.count > 0" class="fb-hint">
+                  计算评价率时，每位队员只计一次。
+                </p>
+              </template>
+            </el-card>
 
             <PureTableBar
-              title="打卡记录"
-              :columns="ciColumns"
-              @refresh="ciOnSearch"
+              title="评价明细"
+              :columns="fbColumns"
+              @refresh="fbRefresh"
             >
               <template v-slot="{ size, dynamicColumns }">
-                <!-- 同上：上方有说明文字，不用自适应高度 -->
                 <pure-table
-                  row-key="id"
-                  :max-height="480"
+                  adaptive
+                  class="srvf-adaptive-table"
+                  :adaptiveConfig="{ offsetBottom: 108 }"
                   align-whole="center"
                   table-layout="auto"
-                  :loading="ciLoading"
+                  :loading="fbLoading"
                   :size="size"
-                  :data="ciDataList"
+                  :data="fbDataList"
                   :columns="dynamicColumns"
                   :pagination="{
-                    ...ciPagination,
-                    hideOnSinglePage: !ciPagination.total
+                    ...fbPagination,
+                    hideOnSinglePage: !fbPagination.total
                   }"
                   :header-cell-style="{
                     background: 'var(--el-fill-color-light)',
                     color: 'var(--el-text-color-primary)'
                   }"
-                  @page-size-change="ciHandleSizeChange"
-                  @page-current-change="ciHandleCurrentChange"
+                  @page-size-change="fbHandleSizeChange"
+                  @page-current-change="fbHandleCurrentChange"
                 >
                   <template #empty>
                     <ActivityReadState
-                      :loading="ciLoading"
-                      :failed="ciLoadFailed"
-                      empty-text="还没有打卡记录"
-                      error-text="暂时无法读取打卡记录"
-                      @retry="ciRetryFailedLoad"
+                      :loading="fbLoading"
+                      :failed="fbLoadFailed"
+                      empty-text="还没有评价记录"
+                      error-text="暂时无法读取评价明细"
+                      @retry="fbRetryFailedLoad"
                     />
                   </template>
-                  <template #flags="{ row }">
-                    <template v-if="ciRowFlags(row).length">
-                      <el-tooltip
-                        v-for="f in ciRowFlags(row)"
-                        :key="f.key"
-                        :content="f.tip"
-                        placement="top"
-                      >
-                        <el-tag type="warning" size="small" class="mr-1">
-                          {{ f.text }}
-                        </el-tag>
-                      </el-tooltip>
-                    </template>
-                    <el-tag v-else type="success" size="small">正常</el-tag>
+                  <template #rating="{ row }">
+                    <el-rate :model-value="row.rating" disabled />
                   </template>
                 </pure-table>
               </template>
@@ -1140,7 +1225,7 @@ onMounted(async () => {
           </template>
           <SrvfPermEmpty
             v-else
-            action="查看打卡记录"
+            action="查看活动评价"
             code="attendance.read.sheet"
           />
         </el-tab-pane>
