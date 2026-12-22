@@ -149,6 +149,8 @@ class Fixture:
             if path == f"/api/app/v1/my/managed-activities/{MULTI}":
                 return ok({"activity": draft, "initiator": {"id": draft["initiatorMemberId"]},
                            "counts": {"sessions": 2}, "publishReview": {"status": "returned"}})
+            if path == "/api/admin/v1/activities":
+                return ok({"items": [draft], "page": 1, "total": 1, "pageSize": 10})
             if path == f"/api/admin/v1/activities/{MULTI}":
                 return ok(draft)
             if path == f"/api/admin/v1/activities/{MULTI}/simple-draft":
@@ -404,8 +406,19 @@ def main():
         # 本人从活动列表编辑旧版多场草稿，回到第一页时还能读审核状态，翻页不出现两行。
         f.multi = True
         f.user = "organizer-fixture"
-        page.goto(BASE + "/#" + LIST + f"/{MULTI}/simple-draft?edit=1")
+        page.goto(BASE + "/#" + LIST)
         page.reload()
+        table_row = page.locator("tr:visible").filter(has_text="第二页的多场草稿").first
+        table_row.get_by_role("button", name="第二页的多场草稿", exact=True).click()
+        tab = page.locator(".tags-view .scroll-item").filter(has_text="第二页的多场草稿")
+        page.wait_for_url("**/" + MULTI)
+        tab.hover()
+        tab.locator(".el-icon-close:visible,.chrome-close-btn:visible").first.click()
+        expect(tab).to_have_count(0)
+        page.wait_for_url("**" + LIST)
+        # 已关闭详情不能顺便把列表加入页面缓存。
+        table_row.get_by_role("button", name="编辑", exact=True).first.click()
+        page.wait_for_url("**/" + MULTI + "/simple-draft?edit=1")
         expect(field(page, "活动标题")).to_have_value("第二页的多场草稿")
         page.get_by_role("button", name="返回活动列表", exact=True).click()
         recent.click()

@@ -273,7 +273,8 @@ async function applyTabClose(remaining: OpenTab[], toHome = false) {
     (multiTags.value as OpenTab[]).filter(tab => !removed.has(tab))
   );
   dynamicTagView();
-  handleAliveRoute(route as ToRouteType);
+  // 此时 route 已指向返回页。只清掉已关闭标签的缓存，避免缓存目标列表的旧数据。
+  usePermissionStoreHook().clearCache();
 }
 
 function onClickDrop(key, item, selectRoute?: OpenTab) {
