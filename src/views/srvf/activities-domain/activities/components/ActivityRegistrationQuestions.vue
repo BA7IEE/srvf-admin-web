@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import {
   getActivityRegistrationForm,
   putActivityRegistrationForm,
@@ -18,6 +18,11 @@ const busy = ref(false);
 const loaded = ref(false);
 const notice = ref("");
 const problem = ref("");
+const baseline = ref("");
+const dirty = computed(
+  () => loaded.value && JSON.stringify(questions.value) !== baseline.value
+);
+defineExpose({ busy, dirty });
 let live = true;
 onBeforeUnmount(() => {
   live = false;
@@ -28,6 +33,7 @@ function replace(data: { version: number; fields: ReadFormQuestion[] } | null) {
   questions.value = (data?.fields ?? [])
     .slice()
     .sort((a, b) => a.sortOrder - b.sortOrder);
+  baseline.value = JSON.stringify(questions.value);
   loaded.value = true;
 }
 async function load() {
@@ -157,6 +163,13 @@ async function save() {
 
 <template>
   <section>
+    <p
+      v-if="dirty"
+      class="mb-2 text-sm text-(--el-color-warning)"
+      role="status"
+    >
+      题目还没有保存。请先保存，或点「重新读取」放弃本次修改，再编辑活动、添加场次或送审。
+    </p>
     <el-button v-if="!loaded" type="primary" plain :loading="busy" @click="load"
       >编辑报名表题目</el-button
     >

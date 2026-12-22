@@ -3,6 +3,7 @@ from playwright.sync_api import sync_playwright, expect
 from simple_review_render_pass import ReviewFixture, BASE, LIST, ID
 import copy
 import json
+import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -26,7 +27,7 @@ class VersionFixture(ReviewFixture):
 
 def main():
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path='/usr/bin/chromium', headless=True, args=['--no-sandbox'])
+        browser = pw.chromium.launch(executable_path=os.environ.get("RP_CHROMIUM", "/usr/bin/chromium"), headless=True, args=['--no-sandbox'])
         context = browser.new_context(service_workers='block')
         f = VersionFixture(); f.reset()
         context.route('**/api/**', f.route)
@@ -79,7 +80,7 @@ def main():
         print('PASS first 20255 retains its original confirmed body across polling/reload; no replacement intent even after definite rejection')
 
         reset(); before=f.draft['draftHash']
-        page.get_by_role('button',name='配置本次场次',exact=True).click()
+        page.get_by_role('button',name='编辑活动',exact=True).click()
         page.locator('.el-form-item').filter(has=page.locator('label').filter(has_text='活动说明')).locator('textarea').fill('保存后服务端返回的说明')
         page.get_by_role('button',name='保存草稿',exact=True).click()
         expect(page.get_by_text('草稿已保存，请核对下方场次和下一步。',exact=True)).to_be_visible()
@@ -151,7 +152,7 @@ def main():
         reset(); f.hold_get=True
         card.get_by_role('button',name='核对并提交审核',exact=True).click()
         expect(card.locator('.el-button.is-loading').first).to_be_visible()
-        expect(page.get_by_role('button',name='配置本次场次',exact=True)).to_be_disabled()
+        expect(page.get_by_role('button',name='编辑活动',exact=True)).to_be_disabled()
         expect(card.get_by_role('button',name='取消，返回草稿',exact=True)).to_be_disabled()
         page.evaluate("location.hash='#'+"+json.dumps(LIST))
         page.wait_for_url(lambda url:ID+'/simple-draft' in url)
@@ -173,7 +174,7 @@ def main():
         for name in ['取消，返回草稿','确认提交发布审核']:
             box=card.get_by_role('button',name=name,exact=True).bounding_box()
             assert box and box['x']>=0 and box['x']+box['width']<=390,box
-        shot=Path('/tmp/srvf-review-version-render'); shot.mkdir(exist_ok=True)
+        shot=Path(os.environ.get("RP_SHOT_DIR", "/tmp/srvf-review-version-render")); shot.mkdir(exist_ok=True)
         page.screenshot(path=str(shot/'version-confirmation-390.png'),full_page=True)
         assert not errors,errors
         assert not f.unexpected,f.unexpected

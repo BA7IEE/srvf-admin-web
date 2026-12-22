@@ -32,7 +32,7 @@ def snapshot(body):
         "activityTypeCode": "training", "allocationModeCode": "first_come",
         "startAt": body["startAt"], "endAt": body["endAt"], "location": body["location"],
         "isOnline": body["isOnline"],
-        "instance": {"capacity": 12, "registrationDeadline": None, "description": None, "registrationNotes": "带水", "visibilityCode": "department", "defaultLocationRequired": False},
+        "instance": {"gradeCodes": body.get("instance", {}).get("gradeCodes", []), "capacity": 12, "registrationDeadline": None, "description": None, "registrationNotes": "带水", "visibilityCode": "department", "defaultLocationRequired": False},
         "statusCode": "draft", "review": None, "editable": True, "draftHash": "a" * 64,
         "selectedTemplateVersionId": TEMPLATE, "definitionHash": "b" * 64,
         "session": {"id": "session-fixture-0001", "code": "main", "name": "本次活动", "startAt": body["startAt"], "endAt": body["endAt"], "capacity": 12,
@@ -98,7 +98,8 @@ class Fixture:
             body = request.post_data_json
             assert set(body) == {"title", "organizationId", "startAt", "endAt", "location", "templateVersionId", "operationKey", "defaultPlaceVisibilityCode", "instance", "isOnline"}
             assert body["isOnline"] and body["defaultPlaceVisibilityCode"] == "public"
-            assert body["instance"] == {"visibilityCode": "department", "defaultLocationRequired": False}
+            assert body["instance"] == {"visibilityCode": "department", "defaultLocationRequired": False,
+                                        "gradeCodes": ["level-" + str(n) for n in range(1, 8)]}
             self.creates.append(body)
             if self.draft is None: self.draft = snapshot(body)
             if self.create_mode == "lost":
@@ -123,7 +124,7 @@ class Fixture:
                 if self.save_mode == "denied": return fail(30100, "没有对应组织的修改权限")
                 assert body["expectedDraftHash"] == self.draft["draftHash"]
                 assert body["isOnline"] is True
-                assert body["places"][0]["visibilityCode"] == "public"
+                assert body["places"][0]["visibilityCode"] == self.draft["places"][0]["visibilityCode"]
                 self.draft["instance"].update(body["instance"])
                 for key in ("title", "organizationId", "startAt", "endAt", "location", "isOnline", "places"):
                     self.draft[key] = copy.deepcopy(body[key])
@@ -140,6 +141,10 @@ class Fixture:
                 if self.before_save_response:
                     self.before_save_response()
                 return ok(copy.deepcopy(self.draft))
+        if path == f"/api/app/v1/my/managed-activities/{ID}" and method == "GET":
+            return fail(20004, "不可通过队员端读取此活动", 404)
+        if path == "/api/app/v1/my/managed-activities" and method == "GET":
+            return ok({"items": [], "total": 0, "page": 1, "pageSize": 10})
         if path == "/api/admin/v1/activities" and method == "GET":
             # Ordinary USER cannot see a draft in the legacy list.
             return ok({"items": [], "total": 0, "page": 1, "pageSize": 10})
@@ -188,15 +193,15 @@ def main():
         page.get_by_role("link", name="活动列表", exact=True).click()
         page.wait_for_url("**" + LIST)
         entry = page.get_by_test_id("simple-entry")
-        expect(entry.get_by_role("button", name="筹备单场次活动", exact=True)).to_be_enabled()
+        expect(entry.get_by_role("button", name="新建活动", exact=True)).to_be_enabled()
         f.org_mode = "empty"
-        entry.get_by_role("button", name="筹备单场次活动", exact=True).evaluate("b => { b.click(); b.click(); }")
+        entry.get_by_role("button", name="新建活动", exact=True).evaluate("b => { b.click(); b.click(); }")
         expect(page.get_by_test_id("simple-create")).to_have_count(1)
         expect(page.get_by_text("当前没有可发起的组织。", exact=False)).to_be_visible()
         page.get_by_role("button", name="取消", exact=True).click()
         f.org_mode = "denied"
-        expect(entry.get_by_role("button", name="筹备单场次活动", exact=True)).to_be_enabled()
-        entry.get_by_role("button", name="筹备单场次活动", exact=True).click()
+        expect(entry.get_by_role("button", name="新建活动", exact=True)).to_be_enabled()
+        entry.get_by_role("button", name="新建活动", exact=True).click()
         expect(page.get_by_text("当前账号不能发起活动", exact=False)).to_be_visible()
         f.org_mode = "ok"
         f.template_mode = "error"
@@ -208,12 +213,16 @@ def main():
         page.get_by_role("button", name="重试模板加载").click()
         expect(page.get_by_text("还没有可用模板", exact=False)).to_be_visible()
         expect(page.get_by_role("radio", name="直接创建")).to_be_checked()
+        more = page.get_by_role("button", name="更多设置（选填）", exact=True)
+        expect(page.get_by_text("队员等级限制", exact=True)).not_to_be_visible()
+        more.click()
+        expect(page.get_by_text("当前选择：不限", exact=True)).to_be_visible()
         expect(page.get_by_test_id("simple-create")).to_contain_text("全队可见")
         page.get_by_role("button", name="取消", exact=True).click()
         f.template_mode = "ok"
-        expect(entry.get_by_role("button", name="筹备单场次活动", exact=True)).to_be_enabled()
-        entry.get_by_role("button", name="筹备单场次活动", exact=True).click()
-        submit = page.get_by_role("button", name="创建草稿并核对场次")
+        expect(entry.get_by_role("button", name="新建活动", exact=True)).to_be_enabled()
+        entry.get_by_role("button", name="新建活动", exact=True).click()
+        submit = page.get_by_role("button", name="创建草稿")
         submit.click()
         expect(page.get_by_text("请选择活动类型", exact=True).last).to_be_visible()
         assert not f.creates
@@ -226,6 +235,9 @@ def main():
         field(page, "活动标题").fill("周末急救培训")
         date_field(page, "开始时间", "2026-12-01 09:00")
         date_field(page, "结束时间", "2026-12-02 11:00")
+        more.click()
+        page.get_by_role("button", name="仅正式队员", exact=True).click()
+        expect(page.get_by_text("当前选择：仅正式队员", exact=True)).to_be_visible()
         expect(page.get_by_test_id("simple-create")).to_contain_text("仅本部门可见")
         expect(page.get_by_text("地点对谁可见", exact=True)).to_have_count(0)
         page.get_by_text("线上活动", exact=True).click()
@@ -255,29 +267,33 @@ def main():
         expect(page.get_by_role("heading", name="周末急救培训", exact=True)).to_be_visible()
         assert len(f.creates) == 2 and f.creates[0] == f.creates[1]
         expect(page.get_by_test_id("simple-next-step")).to_contain_text("活动已发布")
-        expect(page.get_by_role("button", name="配置本次场次")).to_have_count(0)
+        expect(page.get_by_role("button", name="编辑活动")).to_have_count(0)
         # Independent editable-draft fixture for the remaining save scenarios.
         f.draft.update(statusCode="draft", editable=True, review=None)
         page.reload()
         expect(page.get_by_text("测试队 / 测试组织 · 尚未提交审核", exact=True)).to_be_visible()
         expect(page.get_by_test_id("simple-next-step")).to_contain_text("下方提交发布审核")
         assert not any(path == f"/api/admin/v1/activities/{ID}" for _, path in f.reads)
+        for heading in ("基本信息", "报名", "签到与考勤", "收尾"):
+            expect(page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
+        expect(page.get_by_text("仅正式队员", exact=True)).to_be_visible()
         shot(page, "02-draft")
         print("PASS create: validation, options recovery, pagination, double-click guard, same-key replay after refresh, current GET overrides historical receipt, own draft route")
 
-        page.get_by_role("button", name="配置本次场次").click()
+        page.get_by_role("button", name="编辑活动").click()
         field(page, "活动标题").fill("修改后取消")
         page.get_by_role("button", name="取消编辑并重新读取").click()
         page.get_by_role("button", name="放弃本次编辑", exact=True).click()
         expect(page.get_by_role("heading", name="周末急救培训", exact=True)).to_be_visible()
         assert not f.saves
-        page.get_by_role("button", name="配置本次场次").click()
+        page.get_by_role("button", name="编辑活动").click()
         expect(field(page, "活动标题")).to_have_value("周末急救培训")
-        page.get_by_role("spinbutton", name="本次人数上限").fill("8")
+        page.get_by_role("spinbutton", name="名额").fill("8")
+        expect(page.get_by_text("当前选择：仅正式队员", exact=True)).to_be_visible()
         page.get_by_role("button", name="保存草稿", exact=True).evaluate("b => { b.click(); b.click(); }")
         expect(page.get_by_text("草稿已保存，请核对下方场次和下一步。", exact=True)).to_be_visible()
         assert len(f.saves) == 1 and f.draft["session"]["capacity"] == 8
-        page.get_by_role("button", name="配置本次场次").click()
+        page.get_by_role("button", name="编辑活动").click()
         field(page, "活动标题").fill("本次尚未覆盖的修改")
         f.save_mode = "stale"
         page.get_by_role("button", name="保存草稿", exact=True).click()
@@ -292,13 +308,13 @@ def main():
         expect(page.get_by_role("heading", name="其他人修改后的标题", exact=True)).to_be_visible()
         print("PASS save: cancel/reopen, full place preservation, capacity sync, duplicate prevention, stale conflict retains edits")
 
-        page.get_by_role("button", name="配置本次场次").click()
+        page.get_by_role("button", name="编辑活动").click()
         field(page, "活动标题").fill("保存响应丢失后读回")
         f.save_mode = "lost"
         page.get_by_role("button", name="保存草稿", exact=True).click()
         expect(page.get_by_text("已读回当前草稿，完整内容与本次保存目标一致。", exact=True)).to_be_visible()
         assert len(f.saves) == 3
-        page.get_by_role("button", name="配置本次场次").click()
+        page.get_by_role("button", name="编辑活动").click()
         field(page, "活动标题").fill("不确定结果时保留输入")
         f.save_mode = "lost-other"
         page.get_by_role("button", name="保存草稿", exact=True).click()
@@ -308,7 +324,7 @@ def main():
         assert len(f.saves) == 4
         page.get_by_role("button", name="放弃本次编辑，采用当前版本").click()
         page.get_by_role("button", name="放弃本次编辑", exact=True).click()
-        page.get_by_role("button", name="配置本次场次").click()
+        page.get_by_role("button", name="编辑活动").click()
         field(page, "活动标题").fill("没有权限时保留输入")
         f.save_mode = "denied"
         page.get_by_role("button", name="保存草稿", exact=True).click()
@@ -320,17 +336,17 @@ def main():
         f.draft["editable"] = False
         page.reload()
         expect(page.get_by_test_id("simple-next-step")).to_contain_text("审核中不代表活动已发布")
-        expect(page.get_by_role("button", name="配置本次场次")).to_have_count(0)
+        expect(page.get_by_role("button", name="编辑活动")).to_have_count(0)
         expect(page.locator(".el-tag").filter(has_text="草稿")).to_be_visible()
         shot(page, "04-pending")
         print("PASS recovery: matching/mismatching lost PUT readback without retry; denied save retains input; pending review remains draft and readonly")
 
-        page.get_by_role("button", name="返回活动与本机草稿入口").click()
+        page.get_by_role("button", name="返回活动列表").click()
         recent = entry.get_by_role("button", name="我的草稿", exact=True)
         recent.click()
         expect(entry.get_by_role("button", name="读回时已有其他修改", exact=True)).to_be_visible()
         f.get_fail = True
-        entry.get_by_role("button", name="刷新最近草稿").click()
+        entry.get_by_role("button", name="刷新草稿").click()
         expect(entry.get_by_role("button", name="读取草稿", exact=True)).to_be_visible()
         assert page.evaluate("Object.keys(localStorage).some(k => k.includes('activity-fixture-0001'))")
         f.get_fail = False
@@ -340,21 +356,21 @@ def main():
         f.user = "different-user"
         page.reload()
         recent.click()
-        expect(entry.get_by_text("此浏览器还没有打开过的草稿。", exact=True)).to_be_visible()
+        expect(entry.get_by_text("还没有草稿。", exact=True)).to_be_visible()
         expect(entry.get_by_role("button", name="读回时已有其他修改", exact=True)).to_have_count(0)
         f.user = "organizer-fixture"
         page.reload()
         recent.click()
         expect(entry.get_by_role("button", name="读回时已有其他修改", exact=True)).to_be_visible()
-        entry.get_by_role("button", name="移除本机引用").click()
+        entry.get_by_role("button", name="从最近打开中移除").click()
         page.get_by_role("button", name="确定", exact=True).click()
-        expect(entry.get_by_text("此浏览器还没有打开过的草稿。", exact=True)).to_be_visible()
+        expect(entry.get_by_text("还没有草稿。", exact=True)).to_be_visible()
         assert f.draft is not None
         # A cross-tab identity change while PUT is in flight must hide its late response.
         f.draft.update(editable=True, review=None)
         f.save_mode = "ok"
         page.goto(BASE + "/#" + LIST + f"/{ID}/simple-draft")
-        page.get_by_role("button", name="配置本次场次").click()
+        page.get_by_role("button", name="编辑活动").click()
         field(page, "活动标题").fill("原账号请求的迟到结果")
         def switch_during_save():
             f.user = "different-user"

@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { activityVisibilityLabel } from "./components/participation-settings";
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import {
+  activityVisibilityLabel,
+  gradeLabel,
+  registrationModeOptions
+} from "./components/participation-settings";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import {
   onBeforeRouteLeave,
   onBeforeRouteUpdate,
@@ -12,20 +16,25 @@ import { SrvfDetailShell } from "@/srvf-kit";
 import { hasPerms } from "@/utils/auth";
 import { getAdminMe } from "@/api/user";
 import { bizErrorMessage } from "@/api/srvf-error";
-import ActivityInstanceSettings from "./components/ActivityInstanceSettings.vue";
-import ActivityMarkdownEditor from "./components/ActivityMarkdownEditor.vue";
+import SessionLocationEditor from "./components/SessionLocationEditor.vue";
+import ActivityDraftFields from "./components/ActivityDraftFields.vue";
 import ActivityRegistrationQuestions from "./components/ActivityRegistrationQuestions.vue";
 import ActivityMarkdownView from "./components/ActivityMarkdownView.vue";
 import ActivityCover from "./components/ActivityCover.vue";
-import ActivityLocationField from "./components/ActivityLocationField.vue";
 import {
   canPlanDraft,
   canResumeSeparateDraft,
   locationError
 } from "./utils/activity-defaults";
-import SessionLocationEditor from "./components/SessionLocationEditor.vue";
-import type { LocationSelection } from "./components/participation-settings";
+import ActivitySetupLink from "./components/ActivitySetupLink.vue";
+import {
+  getActivity,
+  updateActivity,
+  type ActivityDetail
+} from "@/api/srvf-activity";
+import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 import { getManagedChangeState } from "@/api/srvf-activity-publish-review";
+import DepartmentMetrics from "./simple/department-metrics.vue";
 import ManagedPlanning from "./simple/managed-planning.vue";
 import type { ManagedChangeState } from "@/api/srvf-activity-publish-review";
 import PublishedChange from "./simple/published-change.vue";
@@ -41,6 +50,14 @@ import {
 } from "@/api/srvf-simple-activity";
 import {
   activityListPath,
+  departmentEditAllowed,
+  canReadAdminDraft,
+  useLegacyDraftEditor,
+  departmentFieldsChanged,
+  activityFields,
+  activityChanges,
+  sameFields,
+  canKeepPreviousPlace,
   canEditPrimaryPlace,
   displayTime,
   fieldsFromDraft,
@@ -64,7 +81,35 @@ const id = computed(() => String(route.params.id));
 const draft = ref<AdminSimpleDraftResponseDto | null>(null);
 const ownDraft = ref<ManagedChangeState>();
 const planner = ref<InstanceType<typeof ManagedPlanning>>();
-const managedDraft = ref<{ title: string; allowSingleSession: boolean }>();
+const planningSource = ref<ManagedChangeState>();
+const addSessionOnOpen = ref(false);
+const startEditing = ref(false);
+const departmentDraft = ref<ActivityDetail>();
+const canSetDepartmentMetric = ref(false);
+const departmentMetrics = ref<InstanceType<typeof DepartmentMetrics>>();
+const registrationQuestions =
+  ref<InstanceType<typeof ActivityRegistrationQuestions>>();
+const questionsPending = computed(
+  () =>
+    !!registrationQuestions.value?.busy || !!registrationQuestions.value?.dirty
+);
+const adjustOwnership = ref(false);
+const legacySessions = ref<{ title: string; single: boolean }>();
+const canReadDepartment = ref(false);
+const mayAdjustOwnership = computed(
+  () =>
+    canReadDepartment.value &&
+    hasPerms("activity.update.record") &&
+    !accountInvalid.value &&
+    !reviewState.value.locked &&
+    (!!draft.value?.editable ||
+      (!!ownDraft.value && ownDraft.value.publishReview.status !== "pending"))
+);
+
+const departmentForm = reactive({ type: "", org: "" });
+const activityTypes = ref<{ value: string; label: string }[]>([]);
+const organizations = ref<{ value: string; label: string }[]>([]);
+const dict = useSrvfDictStoreHook();
 const userId = ref("");
 const organizationName = ref("");
 const loading = ref(false);
@@ -89,27 +134,6 @@ const fields = reactive<DraftFields>({
 });
 const coverImageUrl = ref<string | null>(null);
 const visibleContent = ref<unknown>(null);
-function changeMode(online: boolean) {
-  fields.isOnline = online;
-  fields.pointMoved = true;
-  fields.location = "";
-  fields.coordinate = undefined;
-  fields.locationSupplement = "";
-  fields.defaultLocationRequired = false;
-  fields.defaultCheckInRadiusMeters = null;
-  formRef.value?.clearValidate("location");
-}
-function selectLocation(value: LocationSelection) {
-  formRef.value?.clearValidate("location");
-  fields.location = value.address;
-  fields.coordinate = {
-    longitude: value.longitude,
-    latitude: value.latitude,
-    coordinateSystemCode: value.coordinateSystem
-  };
-  fields.pointMoved = true;
-}
-
 const latest = ref<AdminSimpleDraftResponseDto | null>(null);
 const uncertainTarget = ref<AdminSaveSimpleActivityDto | null>(null);
 const conflict = ref(false);
@@ -121,11 +145,23 @@ const canSave = computed(
     hasPerms("activity.update.record") &&
     !accountInvalid.value
 );
+const departmentDirty = computed(() => {
+  const a = departmentDraft.value;
+  return (
+    !!a &&
+    (departmentForm.type !== a.activityTypeCode ||
+      departmentForm.org !== a.organizationId ||
+      (!adjustOwnership.value &&
+        departmentFieldsChanged(fields, activityFields(a, a.gradeCodes))))
+  );
+});
 const dirty = computed(
   () =>
-    editing.value &&
-    !!draft.value &&
-    JSON.stringify(fields) !== JSON.stringify(fieldsFromDraft(draft.value))
+    departmentDirty.value ||
+    !!departmentMetrics.value?.dirty ||
+    (editing.value &&
+      !!draft.value &&
+      !sameFields(fields, fieldsFromDraft(draft.value)))
 );
 const nextStep = computed(() => {
   const d = draft.value;
@@ -157,6 +193,14 @@ const rules: FormRules = {
     {
       required: true,
       validator: (_rule, _v, done) => {
+        const previous = departmentDraft.value;
+        if (
+          previous &&
+          canKeepPreviousPlace(fields, activityFields(previous))
+        ) {
+          done();
+          return;
+        }
         const issue = locationError(
           fields.isOnline,
           fields.location,
@@ -190,12 +234,39 @@ function showRegistrationFormSaved() {
   void load();
 }
 
-async function load() {
+function returnToList() {
+  const { q, statusCode, initiatedByMe, page, pageSize, phase } = route.query;
+  return router.push({
+    path: activityListPath,
+    query: { q, statusCode, initiatedByMe, page, pageSize, phase }
+  });
+}
+
+async function load(edit = false, ownershipOnly = false) {
+  // 调整承办组织使用另一条读取路径。读取失败时仍可回到刚才核对过的本人草稿。
+  const prior =
+    ownershipOnly && !departmentDraft.value
+      ? {
+          draft: draft.value,
+          own: ownDraft.value,
+          planning: planningSource.value,
+          org: organizationName.value,
+          cover: coverImageUrl.value,
+          content: visibleContent.value
+        }
+      : null;
+  canSetDepartmentMetric.value = false;
   const round = ++generation;
   loading.value = true;
   error.value = "";
+  reviewState.value = { busy: false, locked: false, pending: false };
+  legacySessions.value = undefined;
+  adjustOwnership.value = false;
   draft.value = null;
-  managedDraft.value = undefined;
+  departmentDraft.value = undefined;
+  planningSource.value = undefined;
+  addSessionOnOpen.value = false;
+  startEditing.value = false;
   ownDraft.value = undefined;
   organizationName.value = "";
   editing.value = false;
@@ -205,12 +276,98 @@ async function load() {
   try {
     coverImageUrl.value = null;
     visibleContent.value = null;
-    const [me, managed] = await Promise.all([
-      getAdminMe(),
-      getManagedChangeState(id.value).catch(() => null)
-    ]);
+    const me = await getAdminMe();
     if (round !== generation) return;
-    const detail = managed?.code === 0 ? managed.data : null;
+    if (me.code !== 0 || !me.data.userId)
+      throw new Error("暂时无法核对登录账号。");
+    canReadDepartment.value = canReadAdminDraft(me.data.role);
+    if (
+      ownershipOnly &&
+      (userId.value !== me.data.userId || !canReadDepartment.value)
+    ) {
+      if (userId.value !== me.data.userId) invalidateAccount();
+      throw new Error("当前账号不能调整组织和类型。");
+    }
+    const managed = me.data.memberId
+      ? await getManagedChangeState(id.value).catch(() => null)
+      : null;
+    if (round !== generation) return;
+    const detail =
+      managed?.code === 0 && managed.data.activity.id === id.value
+        ? managed.data
+        : null;
+    const mine =
+      !!me.data.memberId && detail?.initiator?.id === me.data.memberId;
+    if (ownershipOnly && (!mine || detail?.publishReview.status === "pending"))
+      throw new Error("草稿状态已改变，请重新读取。");
+    const legacy =
+      mine &&
+      !!detail &&
+      canReadDepartment.value &&
+      useLegacyDraftEditor(detail);
+    // 本人草稿接口独立鉴权。管理详情暂不可读时，仍优先走带草稿版本核对的编辑方式。
+    const simple =
+      !detail && edit && me.data.memberId
+        ? await getSimpleDraft(id.value).catch(() => null)
+        : null;
+    if (round !== generation) return;
+    if (
+      simple?.code !== 0 &&
+      canReadDepartment.value &&
+      (!mine || ownershipOnly || legacy) &&
+      (edit || (legacy && detail?.counts?.sessions === 0)) &&
+      hasPerms("activity.update.record")
+    ) {
+      // 组织、类型沿用后台原有授权。本人其他设置仍须按草稿版本保存。
+      const result = await getActivity(id.value);
+      if (round !== generation) return;
+      const a = result.data;
+      if (
+        result.code !== 0 ||
+        a.id !== id.value ||
+        a.statusCode !== "draft" ||
+        !a.updatedAt ||
+        detail?.publishReview.status === "pending" ||
+        !departmentEditAllowed(
+          me.data.memberId,
+          a.initiatorMemberId,
+          ownershipOnly ? "ownership" : legacy ? "legacy" : "department"
+        )
+      )
+        throw new Error("活动状态已变化，请返回列表查看。");
+      const [, org] = await Promise.all([
+        dict.ensureTypes(["activity_type"]),
+        me.data.memberId ? getSimpleOrganizations().catch(() => null) : null
+      ]);
+      if (round !== generation) return;
+      activityTypes.value = [...dict.options("activity_type")];
+      organizations.value = (org?.data ?? []).map(item => ({
+        label: item.pathLabel,
+        value: item.organizationId
+      }));
+      if (!organizations.value.some(o => o.value === a.organizationId)) {
+        organizations.value.push({
+          label: "原承办组织",
+          value: a.organizationId
+        });
+      }
+      if (!activityTypes.value.some(t => t.value === a.activityTypeCode)) {
+        activityTypes.value.push({
+          label: a.activityTypeDisplayName ?? "原活动类型",
+          value: a.activityTypeCode
+        });
+      }
+      userId.value = me.data.userId;
+      accountInvalid.value = false;
+      adjustOwnership.value = ownershipOnly;
+      departmentDraft.value = a;
+      canSetDepartmentMetric.value =
+        !mine && canReadDepartment.value && hasPerms("activity.update.record");
+      departmentForm.type = a.activityTypeCode;
+      departmentForm.org = a.organizationId;
+      Object.assign(fields, activityFields(a, a.gradeCodes));
+      return;
+    }
     if (detail?.activity?.id === id.value) {
       coverImageUrl.value = detail.activity.coverImageUrl ?? null;
       visibleContent.value = detail.activity.content;
@@ -220,44 +377,60 @@ async function load() {
         detail.initiator?.id === me.data.memberId &&
         detail.activity.statusCode === "draft"
       ) {
-        const count = detail.counts?.sessions ?? 0;
-        const single =
-          count === 1 &&
-          ["lottery", "qualification_rank"].includes(
-            detail.activity.allocationModeCode
-          );
+        if (detail.draftCreationMode) planningSource.value = detail;
+        startEditing.value = edit === true;
         userId.value = me.data.userId;
         accountInvalid.value = false;
         if (canPlanDraft(id.value, me.data.memberId, detail)) {
           ownDraft.value = detail;
           return;
         }
-        if (count > 1 || single) {
-          managedDraft.value = {
-            title: detail.activity.title,
-            allowSingleSession: single
-          };
+        const count = detail.counts?.sessions ?? 0;
+        const single =
+          count === 1 &&
+          ["lottery", "qualification_rank"].includes(
+            detail.activity.allocationModeCode
+          );
+        if (!detail.draftCreationMode && (count > 1 || single)) {
+          legacySessions.value = { title: detail.activity.title, single };
           return;
         }
       }
     }
-    const result = await getSimpleDraft(id.value).catch((cause: unknown) => {
-      if (
-        round === generation &&
-        me.code === 0 &&
-        detail &&
-        canResumeSeparateDraft(id.value, me.data.memberId, detail, cause)
-      ) {
-        ownDraft.value = detail;
-        return null;
-      }
-      throw cause;
-    });
+    const result =
+      simple ??
+      (await getSimpleDraft(id.value).catch((cause: unknown) => {
+        if (
+          round === generation &&
+          me.code === 0 &&
+          detail &&
+          canResumeSeparateDraft(id.value, me.data.memberId, detail, cause)
+        ) {
+          ownDraft.value = detail;
+          return null;
+        }
+        throw cause;
+      }));
     if (round !== generation || !result) return;
     userId.value = me.data.userId;
     accountInvalid.value = false;
     if (result.code !== 0) throw new Error("未能读取有效草稿，请重试。");
     draft.value = reviewDraft(result.data, id.value);
+    // 提审组件在挂载时取回本标签页尚未收到结果的请求。先等锁恢复，再决定是否自动展开表单。
+    if (edit) {
+      await nextTick();
+      if (round !== generation) return;
+      if (
+        draft.value &&
+        canSave.value &&
+        !reviewState.value.locked &&
+        draft.value.statusCode === "draft" &&
+        draft.value.review?.status !== "pending"
+      ) {
+        Object.assign(fields, fieldsFromDraft(draft.value));
+        editing.value = true;
+      }
+    }
     try {
       recoveryStore(
         localStorage,
@@ -280,6 +453,14 @@ async function load() {
         /* Draft remains readable if the optional organization label is unavailable. */
       });
   } catch (e) {
+    if (round === generation && prior && !accountInvalid.value) {
+      draft.value = prior.draft;
+      ownDraft.value = prior.own;
+      planningSource.value = prior.planning;
+      organizationName.value = prior.org;
+      coverImageUrl.value = prior.cover;
+      visibleContent.value = prior.content;
+    }
     if (round === generation)
       error.value = bizErrorMessage(
         e,
@@ -290,16 +471,147 @@ async function load() {
   }
 }
 
-async function beginEdit() {
-  if (loading.value || saving.value || reviewState.value.locked) return;
+async function startSession() {
+  if (
+    editing.value ||
+    loading.value ||
+    questionsPending.value ||
+    !canSave.value ||
+    reviewState.value.locked
+  )
+    return;
   await load();
-  if (!draft.value || !canSave.value) return;
-  Object.assign(fields, fieldsFromDraft(draft.value));
-  editing.value = true;
+  await nextTick();
+  if (
+    loading.value ||
+    reviewState.value.locked ||
+    !draft.value ||
+    !canSave.value ||
+    !planningSource.value ||
+    draft.value.review?.status === "pending" ||
+    draft.value.statusCode !== "draft"
+  )
+    return;
+  addSessionOnOpen.value = true;
+  ownDraft.value = planningSource.value;
+  draft.value = null;
+}
+
+function planningChanged(detail: ManagedChangeState) {
+  ownDraft.value = detail;
+  if ((detail.counts?.sessions ?? 0) > 1) addSessionOnOpen.value = false;
+}
+
+async function editOwnership() {
+  if (
+    questionsPending.value ||
+    !mayAdjustOwnership.value ||
+    loading.value ||
+    editing.value ||
+    planner.value?.needsProtection
+  )
+    return;
   notice.value = "";
+  await load(true, true);
+}
+async function metricSaved() {
+  notice.value = "成果要求已保存，发起人可以回到草稿核对并提交审核。";
+  await load(true);
+}
+async function readAgain() {
+  if (!(await confirmLeave())) return;
+  notice.value = "";
+  await load(true, adjustOwnership.value);
+}
+async function leaveOwnership() {
+  if (await confirmLeave()) await load();
+}
+
+async function saveDepartmentDraft() {
+  const a = departmentDraft.value;
+  if (
+    !a ||
+    departmentMetrics.value?.busy ||
+    departmentMetrics.value?.dirty ||
+    saving.value ||
+    conflict.value ||
+    reviewState.value.locked ||
+    accountInvalid.value ||
+    !hasPerms("activity.update.record")
+  )
+    return;
+  const round = generation;
+  saving.value = true;
+  error.value = "";
+  notice.value = "";
+  try {
+    if (!(await formRef.value?.validate().catch(() => false))) return;
+    const problem = timeProblem(
+      fields.startAt,
+      fields.endAt,
+      fields.registrationDeadline
+    );
+    if (problem) {
+      error.value = problem;
+      return;
+    }
+    const patch = adjustOwnership.value
+      ? {}
+      : activityChanges(fields, activityFields(a, a.gradeCodes));
+    const changes = {
+      ...patch,
+      ...(departmentForm.type !== a.activityTypeCode
+        ? { activityTypeCode: departmentForm.type }
+        : {}),
+      ...(departmentForm.org !== a.organizationId
+        ? { organizationId: departmentForm.org }
+        : {})
+    };
+    if (!Object.keys(changes).length) {
+      error.value = "还没有修改内容。";
+      return;
+    }
+    await verifyAccount();
+    if (round !== generation || accountInvalid.value) return;
+    const result = await updateActivity(id.value, {
+      ...changes,
+      expectedUpdatedAt: a.updatedAt
+    });
+    if (round !== generation || accountInvalid.value) return;
+    if (result.code !== 0 || result.data.id !== id.value)
+      throw new Error("暂时无法核对保存结果");
+    departmentDraft.value = undefined;
+    notice.value = "草稿已保存。";
+    await load(!adjustOwnership.value);
+  } catch (e) {
+    if (round !== generation) return;
+    if (
+      (e as { response?: { data?: { code?: number } } })?.response?.data
+        ?.code === 20255
+    ) {
+      conflict.value = true;
+      error.value =
+        "别处修改了这份草稿，本次没有保存。输入内容已保留，请先核对，再重新读取草稿。";
+    } else
+      error.value = bizErrorMessage(
+        e,
+        "暂时无法确认保存结果，请核对最新草稿。"
+      );
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function beginEdit() {
+  if (questionsPending.value) return;
+  if (loading.value || saving.value || reviewState.value.locked) return;
+  notice.value = "";
+  await load(true);
 }
 
 async function confirmLeave() {
+  if (registrationQuestions.value?.busy || departmentMetrics.value?.busy)
+    return false;
   if (planner.value && !(await planner.value.confirmLeave())) return false;
   if (saving.value || checking.value || reviewState.value.busy) return false;
   if (reviewState.value.pending) {
@@ -318,7 +630,8 @@ async function confirmLeave() {
       return false;
     }
   }
-  if (!dirty.value && !uncertainTarget.value) return true;
+  if (!dirty.value && !uncertainTarget.value && !questionsPending.value)
+    return true;
   try {
     await ElMessageBox.confirm(
       uncertainTarget.value
@@ -388,6 +701,7 @@ async function submit() {
   if (
     saving.value ||
     checking.value ||
+    reviewState.value.locked ||
     conflict.value ||
     uncertainTarget.value ||
     !draft.value ||
@@ -401,7 +715,11 @@ async function submit() {
     saving.value = false;
     return;
   }
-  if (round !== generation || accountInvalid.value) {
+  if (
+    round !== generation ||
+    accountInvalid.value ||
+    reviewState.value.locked
+  ) {
     saving.value = false;
     return;
   }
@@ -414,7 +732,14 @@ async function submit() {
     saving.value = false;
     return;
   }
-  const target = saveBody(original, fields);
+  let target: AdminSaveSimpleActivityDto;
+  try {
+    target = saveBody(original, fields);
+  } catch (e) {
+    saving.value = false;
+    error.value = e instanceof Error ? e.message : "请核对活动地点。";
+    return;
+  }
   let sent = false;
   try {
     await verifyAccount();
@@ -476,9 +801,13 @@ async function useLatest() {
 
 function invalidateAccount() {
   generation++;
+  legacySessions.value = undefined;
   accountInvalid.value = true;
   draft.value = null;
-  managedDraft.value = undefined;
+  departmentDraft.value = undefined;
+  planningSource.value = undefined;
+  addSessionOnOpen.value = false;
+  startEditing.value = false;
   ownDraft.value = undefined;
   latest.value = null;
   editing.value = false;
@@ -490,6 +819,8 @@ function accountChanged(e: StorageEvent) {
 function preventClose(e: BeforeUnloadEvent) {
   if (
     planner.value?.needsProtection ||
+    departmentMetrics.value?.busy ||
+    questionsPending.value ||
     dirty.value ||
     saving.value ||
     uncertainTarget.value ||
@@ -506,7 +837,7 @@ watch(
   id,
   () => {
     notice.value = "";
-    void load();
+    void load(route.query.edit === "1");
   },
   { immediate: true }
 );
@@ -523,15 +854,21 @@ onBeforeUnmount(() => {
   <div class="m-6" data-testid="simple-draft">
     <SrvfDetailShell
       :loading="loading"
-      :found="!!draft || !!managedDraft || !!ownDraft"
+      :found="!!draft || !!departmentDraft || !!ownDraft || !!legacySessions"
       not-found-text="暂时无法打开此草稿，请重试或联系管理员核实本人资格"
-      back-text="返回活动与本机草稿入口"
+      back-text="返回活动列表"
       wrap
-      @back="router.push(activityListPath)"
+      @back="returnToList()"
     >
       <template #title
         ><h1 class="text-xl font-semibold">
-          {{ draft?.title || managedDraft?.title || ownDraft?.activity.title }}
+          {{
+            departmentDraft || editing
+              ? "编辑活动"
+              : draft?.title ||
+                ownDraft?.activity.title ||
+                legacySessions?.title
+          }}
         </h1>
         <el-tag>{{
           statusLabel(draft?.statusCode ?? "draft")
@@ -541,13 +878,30 @@ onBeforeUnmount(() => {
         ><el-button
           v-if="!editing && canSave"
           type="primary"
-          :disabled="loading || reviewState.locked"
+          :disabled="loading || reviewState.locked || questionsPending"
           @click="beginEdit"
-          >配置本次场次</el-button
+          >编辑活动</el-button
         ><el-button
-          v-if="!editing && !ownDraft"
-          :disabled="loading || reviewState.locked"
-          @click="load"
+          v-if="
+            planningSource &&
+            !editing &&
+            !ownDraft &&
+            canSave &&
+            draft?.statusCode === 'draft' &&
+            draft.review?.status !== 'pending'
+          "
+          :disabled="loading || reviewState.locked || questionsPending"
+          @click="startSession"
+          >添加场次和岗位</el-button
+        ><el-button
+          v-if="mayAdjustOwnership && !editing && !addSessionOnOpen"
+          :disabled="loading || planner?.needsProtection || questionsPending"
+          @click="editOwnership"
+          >调整组织和类型</el-button
+        ><el-button
+          v-if="!editing && !ownDraft && !departmentDraft"
+          :disabled="loading || reviewState.locked || questionsPending"
+          @click="load()"
           >刷新状态</el-button
         ></template
       >
@@ -557,36 +911,128 @@ onBeforeUnmount(() => {
             {{ organizationName || "承办组织名称暂不可用" }} ·
             {{ reviewLabel(draft.review) }}
           </p>
-          <p class="mt-2 text-sm">
-            此详情链接可收藏，用本人账号重新打开；刷新和返回不依赖活动列表能否看到草稿。
-          </p>
         </template>
-        <template v-else-if="managedDraft && !accountInvalid">
-          <p class="my-3 text-sm">
-            {{
-              managedDraft.allowSingleSession
-                ? "这份草稿使用抽签或资格排序。"
-                : "这份草稿包含多个场次。"
-            }}
-            这里可以修改场次地点。要编辑场次、岗位或报名规则，请在队员端打开「活动管理」，找到同一份草稿，再进入「活动设置」。
-          </p>
+        <template v-else-if="legacySessions && !accountInvalid">
+          <el-button
+            v-if="canReadDepartment && hasPerms('activity.update.record')"
+            :disabled="loading"
+            @click="beginEdit"
+            >编辑活动</el-button
+          >
+          <p class="my-3 text-sm">这份草稿可按场次修改地点。</p>
           <SessionLocationEditor
             :key="id"
             :activity-id="id"
-            :allow-single-session="managedDraft.allowSingleSession"
+            :allow-single-session="legacySessions.single"
             status="draft"
           />
+          <ActivitySetupLink :activity-id="id" />
         </template>
       </template>
     </SrvfDetailShell>
+    <el-card v-if="departmentDraft && !accountInvalid" shadow="never">
+      <p v-if="departmentMetrics?.dirty" class="mb-2">
+        请先保存或取消下方的成果选择，再修改活动信息。
+      </p>
+      <el-form
+        ref="formRef"
+        :model="fields"
+        :rules="rules"
+        label-position="top"
+        :disabled="
+          saving || departmentMetrics?.busy || departmentMetrics?.dirty
+        "
+        @submit.prevent
+      >
+        <div class="grid gap-x-4 sm:grid-cols-2">
+          <el-form-item label="承办组织">
+            <el-select
+              v-model="departmentForm.org"
+              :disabled="!organizations.length"
+            >
+              <el-option
+                v-for="o in organizations"
+                :key="o.value"
+                :label="o.label"
+                :value="o.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="活动类型">
+            <el-select
+              v-model="departmentForm.type"
+              :disabled="!activityTypes.length"
+            >
+              <el-option
+                v-for="o in activityTypes"
+                :key="o.value"
+                :label="o.label"
+                :value="o.value"
+              />
+            </el-select>
+          </el-form-item>
+        </div>
+        <ActivityDraftFields
+          v-if="!adjustOwnership"
+          :model-value="fields"
+          :activity-id="id"
+          :initial-capacity="departmentDraft.capacity"
+          :disabled="
+            saving || departmentMetrics?.busy || departmentMetrics?.dirty
+          "
+          @location-changed="formRef?.clearValidate('location')"
+        />
+      </el-form>
+      <el-button
+        type="primary"
+        :loading="saving"
+        :disabled="
+          !departmentDirty ||
+          conflict ||
+          departmentMetrics?.busy ||
+          departmentMetrics?.dirty
+        "
+        @click="saveDepartmentDraft"
+        >保存修改</el-button
+      >
+      <el-button
+        :disabled="saving || departmentMetrics?.busy"
+        @click="readAgain"
+        >重新读取草稿</el-button
+      >
+      <el-button
+        v-if="adjustOwnership"
+        :disabled="saving || departmentMetrics?.busy"
+        @click="leaveOwnership"
+        >返回活动</el-button
+      >
+      <el-button
+        :disabled="saving || departmentMetrics?.busy"
+        @click="returnToList()"
+        >返回列表</el-button
+      >
+    </el-card>
+    <DepartmentMetrics
+      v-if="canSetDepartmentMetric && departmentDraft && !accountInvalid"
+      :key="id"
+      ref="departmentMetrics"
+      :user-id="userId"
+      :activity-id="id"
+      :updated-at="departmentDraft.updatedAt"
+      :disabled="departmentDirty || saving || conflict || loading"
+      @saved="metricSaved"
+      @invalidate="invalidateAccount"
+    />
     <ManagedPlanning
       v-if="ownDraft && !accountInvalid"
       :key="id"
       ref="planner"
       :detail="ownDraft"
+      :start-editing="startEditing"
+      :add-session-on-open="addSessionOnOpen"
       :user-id="userId"
-      @reload="load"
-      @changed="ownDraft = $event"
+      @reload="load()"
+      @changed="planningChanged"
       @invalidate="invalidateAccount"
     />
     <el-alert
@@ -598,9 +1044,13 @@ onBeforeUnmount(() => {
       role="alert"
     />
     <el-button
-      v-if="!draft && !managedDraft && !ownDraft && !loading"
+      v-if="
+        !draft && !departmentDraft && !ownDraft && !legacySessions && !loading
+      "
       class="mb-3"
-      @click="load"
+      @click="
+        load(adjustOwnership || route.query.edit === '1', adjustOwnership)
+      "
       >重新加载草稿</el-button
     >
     <el-alert
@@ -635,6 +1085,7 @@ onBeforeUnmount(() => {
           canSave &&
           draft.statusCode === 'draft' &&
           !loading &&
+          !questionsPending &&
           !saving &&
           !checking &&
           !uncertainTarget &&
@@ -644,46 +1095,8 @@ onBeforeUnmount(() => {
         @edit="beginEdit"
         @identity-invalid="invalidateAccount"
       />
-      <el-alert
-        class="mb-3"
-        type="info"
-        :closable="false"
-        show-icon
-        title="名额分配：先到先得"
-      >
-        满足资格条件后，按服务端受理顺序分配本场次名额，满额可候补。本次只有一个场次和一个默认岗位。
-      </el-alert>
-      <el-card
-        v-if="!editing && (coverImageUrl || canSave)"
-        shadow="never"
-        class="mb-3"
-      >
-        <template #header>活动封面</template>
-        <ActivityCover
-          :activity-id="id"
-          :cover-url="coverImageUrl"
-          :editable="canSave && !reviewState.locked"
-          managed
-        />
-      </el-card>
-      <el-card v-if="!editing && visibleContent" shadow="never" class="mb-3">
-        <template #header>详情正文</template>
-        <ActivityMarkdownView :activity-id="id" :content="visibleContent" />
-      </el-card>
-      <el-card
-        v-if="!editing && canSave && !reviewState.locked"
-        shadow="never"
-        class="mb-3"
-      >
-        <template #header>报名表</template>
-        <ActivityRegistrationQuestions
-          :key="id"
-          :activity-id="id"
-          @saved="showRegistrationFormSaved"
-        />
-      </el-card>
       <el-card v-if="editing" shadow="never" class="mb-3">
-        <h2 class="mb-4 text-lg font-semibold">配置本次场次</h2>
+        <h2 class="mb-4 text-lg font-semibold">编辑活动</h2>
         <el-form
           ref="formRef"
           :model="fields"
@@ -691,114 +1104,16 @@ onBeforeUnmount(() => {
           label-position="top"
           :disabled="saving || checking || !!uncertainTarget"
         >
-          <el-form-item label="活动标题" prop="title"
-            ><el-input v-model="fields.title" maxlength="100" show-word-limit
-          /></el-form-item>
-          <div class="grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
-            <el-form-item label="开始时间（北京时间）" prop="startAt"
-              ><el-date-picker
-                v-model="fields.startAt"
-                type="datetime"
-                value-format="YYYY-MM-DDTHH:mm:ss.SSS"
-                format="YYYY-MM-DD HH:mm"
-                class="w-full!"
-            /></el-form-item>
-            <el-form-item label="结束时间（北京时间）" prop="endAt"
-              ><el-date-picker
-                v-model="fields.endAt"
-                type="datetime"
-                value-format="YYYY-MM-DDTHH:mm:ss.SSS"
-                format="YYYY-MM-DD HH:mm"
-                class="w-full!"
-            /></el-form-item>
-            <el-form-item
-              label="报名截止（北京时间，可清空为不限）"
-              prop="registrationDeadline"
-              class="sm:col-span-2 lg:col-span-1"
-              ><el-date-picker
-                v-model="fields.registrationDeadline"
-                type="datetime"
-                value-format="YYYY-MM-DDTHH:mm:ss.SSS"
-                format="YYYY-MM-DD HH:mm"
-                clearable
-                class="w-full!"
-            /></el-form-item>
-          </div>
-          <div class="grid gap-x-4 lg:grid-cols-3">
-            <el-form-item label="本次人数上限" prop="capacity">
-              <el-checkbox
-                :model-value="fields.capacity === null"
-                @change="
-                  value =>
-                    (fields.capacity = value
-                      ? null
-                      : (draft?.instance.capacity ?? 1))
-                "
-                >不限人数</el-checkbox
-              >
-              <el-input-number
-                v-if="fields.capacity !== null"
-                v-model="fields.capacity"
-                class="ml-3"
-                :min="1"
-                :max="2147483647"
-                :precision="0"
-                aria-label="本次人数上限"
-              />
-            </el-form-item>
-            <el-form-item label="主地点" prop="location" class="lg:col-span-2">
-              <ActivityLocationField
-                :online="fields.isOnline"
-                :disabled="!canEditPrimaryPlace(draft) || saving"
-                :address="fields.location"
-                :supplement="fields.locationSupplement"
-                :longitude="fields.coordinate?.longitude"
-                :latitude="fields.coordinate?.latitude"
-                :coordinate-system="fields.coordinate?.coordinateSystemCode"
-                @mode="changeMode"
-                @address="fields.location = $event"
-                @select="selectLocation"
-                @supplement="fields.locationSupplement = $event"
-              />
-            </el-form-item>
-          </div>
-          <ActivityInstanceSettings
-            v-model:gender="fields.genderRequirementCode"
-            v-model:insurance="fields.requiresInsurance"
-            v-model:registration-mode="fields.registrationModeCode"
-            v-model:visibility="fields.visibilityCode"
-            v-model:location-required="fields.defaultLocationRequired"
-            v-model:radius="fields.defaultCheckInRadiusMeters"
-            :online="fields.isOnline"
-            class="lg:grid-cols-3"
+          <ActivityDraftFields
+            :model-value="fields"
+            :activity-id="id"
+            simple
+            :initial-capacity="draft.instance.capacity"
+            :lock-place="!canEditPrimaryPlace(draft)"
+            :disabled="saving || checking || !!uncertainTarget"
+            managed
+            @location-changed="formRef?.clearValidate('location')"
           />
-          <div class="grid gap-x-4 sm:grid-cols-2">
-            <el-form-item label="活动说明"
-              ><el-input
-                v-model="fields.description"
-                type="textarea"
-                :rows="3"
-                maxlength="2000"
-                show-word-limit
-            /></el-form-item>
-            <el-form-item label="参与准备"
-              ><el-input
-                v-model="fields.registrationNotes"
-                type="textarea"
-                :rows="3"
-                maxlength="2000"
-                show-word-limit
-            /></el-form-item>
-          </div>
-          <el-form-item label="详情正文（Markdown）">
-            <ActivityMarkdownEditor
-              :activity-id="id"
-              :model-value="fields.content ?? ''"
-              managed
-              :disabled="saving || checking || !!uncertainTarget"
-              @update:model-value="fields.content = $event"
-            />
-          </el-form-item>
         </el-form>
         <div v-if="conflict || uncertainTarget" class="mb-3">
           <el-button :loading="checking" :disabled="saving" @click="reconcile"
@@ -816,7 +1131,7 @@ onBeforeUnmount(() => {
                 >{{ displayTime(latest.startAt) }} —
                 {{ displayTime(latest.endAt) }}</el-descriptions-item
               >
-              <el-descriptions-item label="人数">{{
+              <el-descriptions-item label="名额">{{
                 latest.instance.capacity ?? "不限"
               }}</el-descriptions-item>
               <el-descriptions-item label="报名截止">{{
@@ -825,7 +1140,7 @@ onBeforeUnmount(() => {
               <el-descriptions-item label="活动说明">{{
                 latest.instance.description || "未填写"
               }}</el-descriptions-item>
-              <el-descriptions-item label="参与准备">{{
+              <el-descriptions-item label="报名说明">{{
                 latest.instance.registrationNotes || "未填写"
               }}</el-descriptions-item>
               <el-descriptions-item label="地点"
@@ -841,6 +1156,9 @@ onBeforeUnmount(() => {
                   }}
                 </p></el-descriptions-item
               >
+              <el-descriptions-item label="队员等级限制">{{
+                gradeLabel(latest.instance.gradeCodes)
+              }}</el-descriptions-item>
               <el-descriptions-item label="状态"
                 >{{ statusLabel(latest.statusCode) }} ·
                 {{ reviewLabel(latest.review) }}</el-descriptions-item
@@ -855,7 +1173,13 @@ onBeforeUnmount(() => {
           <el-button
             type="primary"
             :loading="saving"
-            :disabled="checking || conflict || !!uncertainTarget || !canSave"
+            :disabled="
+              checking ||
+              conflict ||
+              !!uncertainTarget ||
+              !canSave ||
+              reviewState.locked
+            "
             @click="submit"
             >保存草稿</el-button
           >
@@ -864,87 +1188,185 @@ onBeforeUnmount(() => {
           >
         </div>
       </el-card>
-      <el-card v-else shadow="never" class="mb-3">
-        <h2 class="mb-3 text-lg font-semibold">
-          本次场次：{{ draft.session.name }}
-        </h2>
-        <el-descriptions :column="1" border>
-          <el-descriptions-item label="活动时间（北京时间）"
-            >{{ displayTime(draft.session.startAt) }} —
-            {{ displayTime(draft.session.endAt) }}</el-descriptions-item
-          >
-          <el-descriptions-item label="场次人数">{{
-            draft.session.capacity ?? "不限人数"
-          }}</el-descriptions-item>
-          <el-descriptions-item label="默认岗位"
-            >{{ draft.position.name }} ·
-            {{ draft.position.capacity ?? "不限" }} 人</el-descriptions-item
-          >
-          <el-descriptions-item label="报名截止（北京时间）">{{
-            draft.instance.registrationDeadline
-              ? displayTime(draft.instance.registrationDeadline)
-              : "不限"
-          }}</el-descriptions-item>
-          <el-descriptions-item
-            v-if="draft.session.preparationStartAt"
-            label="准备时间"
-            >{{
-              displayTime(draft.session.preparationStartAt)
-            }}</el-descriptions-item
-          >
-          <el-descriptions-item
-            :label="draft.isOnline ? '线上参与方式' : '地图标准地址'"
-            >{{ draft.location }}</el-descriptions-item
-          >
-          <el-descriptions-item
-            v-if="draft.locationSupplement && !draft.isOnline"
-            label="具体集合点"
-            >{{ draft.locationSupplement }}</el-descriptions-item
-          >
-          <el-descriptions-item label="活动可见范围">{{
-            activityVisibilityLabel(draft.instance.visibilityCode) ?? "无法识别"
-          }}</el-descriptions-item>
-          <el-descriptions-item label="地点安排（地址及可见范围）"
-            ><p v-for="place in draft.places" :key="place.roleCode">
-              {{ roleLabels[place.roleCode] }}：{{ placeLabel(place.inline) }} ·
-              {{
-                visibilityOptions.find(v => v.value === place.visibilityCode)
-                  ?.label
-              }}<span v-if="place.inline?.coordinate"
-                >（{{ place.inline.coordinate.longitude }},
-                {{ place.inline.coordinate.latitude }}）</span
-              ><span v-else-if="!draft.isOnline && place.roleCode === 'primary'"
-                >（未选点）</span
-              >
-            </p></el-descriptions-item
-          >
-          <el-descriptions-item label="活动说明"
-            ><p class="whitespace-pre-wrap">
-              {{ draft.instance.description || "未填写" }}
-            </p></el-descriptions-item
-          >
-          <el-descriptions-item label="参与准备"
-            ><p class="whitespace-pre-wrap">
-              {{ draft.instance.registrationNotes || "未填写" }}
-            </p></el-descriptions-item
-          >
-          <el-descriptions-item v-if="draft.policies.length" label="已选政策"
-            ><p
-              v-for="policy in draft.policies"
-              :key="`${policy.kind}:${policy.layerCode}`"
+      <template v-else
+        ><el-card shadow="never" class="mb-3">
+          <template #header><h2 class="font-medium">基本信息</h2></template>
+          <el-descriptions :column="1" border>
+            <el-descriptions-item label="场次">{{
+              draft.session.name
+            }}</el-descriptions-item>
+            <el-descriptions-item label="活动时间（北京时间）"
+              >{{ displayTime(draft.session.startAt) }} —
+              {{ displayTime(draft.session.endAt) }}</el-descriptions-item
             >
-              {{ policyLine(policy) }}
-            </p></el-descriptions-item
-          >
-        </el-descriptions>
-        <p v-if="!canSave" class="mt-3">
-          只有发起人能修改草稿，且须有该组织的修改权限。审核中不能修改。{{
-            draft.selectedTemplateVersionId
-              ? "已选模板还需要处于启用状态。"
-              : ""
-          }}
-        </p>
-      </el-card>
+            <el-descriptions-item
+              v-if="draft.session.preparationStartAt"
+              label="准备时间"
+              >{{
+                displayTime(draft.session.preparationStartAt)
+              }}</el-descriptions-item
+            >
+            <el-descriptions-item
+              :label="draft.isOnline ? '线上参与方式' : '地图标准地址'"
+              >{{ draft.location }}</el-descriptions-item
+            >
+            <el-descriptions-item
+              v-if="draft.locationSupplement && !draft.isOnline"
+              label="具体集合点"
+              >{{ draft.locationSupplement }}</el-descriptions-item
+            >
+            <el-descriptions-item label="活动可见范围">{{
+              activityVisibilityLabel(draft.instance.visibilityCode) ??
+              "无法识别"
+            }}</el-descriptions-item>
+            <el-descriptions-item label="地点安排（地址及可见范围）"
+              ><p v-for="place in draft.places" :key="place.roleCode">
+                {{ roleLabels[place.roleCode] }}：{{ placeLabel(place.inline) }}
+                ·
+                {{
+                  visibilityOptions.find(v => v.value === place.visibilityCode)
+                    ?.label
+                }}<span v-if="place.inline?.coordinate"
+                  >（{{ place.inline.coordinate.longitude }},
+                  {{ place.inline.coordinate.latitude }}）</span
+                ><span
+                  v-else-if="!draft.isOnline && place.roleCode === 'primary'"
+                  >（未选点）</span
+                >
+              </p></el-descriptions-item
+            >
+            <el-descriptions-item label="活动说明"
+              ><p class="whitespace-pre-wrap">
+                {{ draft.instance.description || "未填写" }}
+              </p></el-descriptions-item
+            >
+          </el-descriptions>
+        </el-card>
+        <el-card v-if="coverImageUrl || canSave" shadow="never" class="mb-3">
+          <template #header>活动封面</template>
+          <ActivityCover
+            :activity-id="id"
+            :cover-url="coverImageUrl"
+            :editable="canSave && !reviewState.locked"
+            managed
+          />
+        </el-card>
+        <el-card v-if="visibleContent" shadow="never" class="mb-3">
+          <template #header>详情正文</template>
+          <ActivityMarkdownView :activity-id="id" :content="visibleContent" />
+        </el-card>
+        <el-card shadow="never" class="mb-3">
+          <template #header><h2 class="font-medium">报名</h2></template>
+          <el-descriptions :column="1" border>
+            <el-descriptions-item label="录取方式"
+              >先到先得，满额后可以候补</el-descriptions-item
+            >
+            <el-descriptions-item label="名额">{{
+              draft.session.capacity ?? "不限人数"
+            }}</el-descriptions-item>
+            <el-descriptions-item label="默认岗位"
+              >{{ draft.position.name }} ·
+              {{ draft.position.capacity ?? "不限" }} 人</el-descriptions-item
+            >
+            <el-descriptions-item label="报名方式">{{
+              registrationModeOptions.find(
+                option => option.value === draft.instance.registrationModeCode
+              )?.label ?? "暂未设置"
+            }}</el-descriptions-item>
+            <el-descriptions-item label="队员等级限制">{{
+              gradeLabel(draft.instance.gradeCodes)
+            }}</el-descriptions-item>
+            <el-descriptions-item label="性别限制">{{
+              draft.instance.genderRequirementCode === "male"
+                ? "仅男"
+                : draft.instance.genderRequirementCode === "female"
+                  ? "仅女"
+                  : "不限"
+            }}</el-descriptions-item>
+            <el-descriptions-item label="报名截止（北京时间）">{{
+              draft.instance.registrationDeadline
+                ? displayTime(draft.instance.registrationDeadline)
+                : "不限"
+            }}</el-descriptions-item>
+            <el-descriptions-item label="保险">{{
+              draft.instance.requiresInsurance ? "需有保险" : "不要求"
+            }}</el-descriptions-item
+            ><el-descriptions-item label="报名说明"
+              ><p class="whitespace-pre-wrap">
+                {{ draft.instance.registrationNotes || "未填写" }}
+              </p></el-descriptions-item
+            >
+          </el-descriptions>
+        </el-card>
+        <el-card
+          v-if="canSave && !reviewState.locked"
+          shadow="never"
+          class="mb-3"
+        >
+          <template #header>报名表</template>
+          <ActivityRegistrationQuestions
+            ref="registrationQuestions"
+            :key="id"
+            :activity-id="id"
+            @saved="showRegistrationFormSaved"
+          />
+        </el-card>
+        <el-card shadow="never" class="mb-3">
+          <template #header><h2 class="font-medium">签到与考勤</h2></template>
+          <el-descriptions :column="1" border>
+            <el-descriptions-item label="签到时间（北京时间）"
+              >{{ displayTime(draft.session.checkInOpenAt) }} —
+              {{
+                displayTime(draft.session.checkInCloseAt)
+              }}</el-descriptions-item
+            >
+            <el-descriptions-item label="签退时间（北京时间）"
+              >{{ displayTime(draft.session.checkOutOpenAt) }} —
+              {{
+                displayTime(draft.session.checkOutCloseAt)
+              }}</el-descriptions-item
+            >
+            <el-descriptions-item label="定位签到"
+              >{{ draft.instance.defaultLocationRequired ? "需要" : "不要求"
+              }}<span
+                v-if="
+                  draft.instance.defaultLocationRequired &&
+                  draft.instance.defaultCheckInRadiusMeters
+                "
+                >（距签到点
+                {{ draft.instance.defaultCheckInRadiusMeters }} 米内）</span
+              ></el-descriptions-item
+            >
+          </el-descriptions> </el-card
+        ><el-card shadow="never" class="mb-3">
+          <template #header><h2 class="font-medium">收尾</h2></template>
+          <el-descriptions :column="1" border>
+            <el-descriptions-item v-if="draft.policies.length" label="已选政策"
+              ><p
+                v-for="policy in draft.policies"
+                :key="`${policy.kind}:${policy.layerCode}`"
+              >
+                {{ policyLine(policy) }}
+              </p></el-descriptions-item
+            >
+            <el-descriptions-item v-else label="工时与贡献"
+              >暂未选择政策</el-descriptions-item
+            >
+          </el-descriptions>
+          <ActivitySetupLink
+            v-if="canSave && !reviewState.locked"
+            :activity-id="id"
+            class="mt-3"
+          />
+          <p v-if="!canSave" class="mt-3">
+            只有发起人能修改草稿，且须有该组织的修改权限。审核中不能修改。{{
+              draft.selectedTemplateVersionId
+                ? "已选模板还需要处于启用状态。"
+                : ""
+            }}
+          </p>
+        </el-card>
+      </template>
       <el-alert
         type="info"
         :closable="false"
@@ -960,7 +1382,12 @@ onBeforeUnmount(() => {
         :organization-name="organizationName"
         :editing="editing"
         :disabled="
-          loading || saving || checking || !!uncertainTarget || conflict
+          loading ||
+          saving ||
+          checking ||
+          !!uncertainTarget ||
+          conflict ||
+          questionsPending
         "
         :account-invalid="accountInvalid"
         @updated="draft = $event"

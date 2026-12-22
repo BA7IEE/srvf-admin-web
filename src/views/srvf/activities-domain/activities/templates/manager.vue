@@ -416,7 +416,7 @@ defineExpose({ canClose });
             · {{ form.insurance ? "要求保险" : "不要求保险" }}
           </p>
           <p v-if="form.description">活动简介　{{ form.description }}</p>
-          <p v-if="form.notes">报名须知　{{ form.notes }}</p>
+          <p v-if="form.notes">报名说明　{{ form.notes }}</p>
         </template>
         <el-alert
           v-else
@@ -525,7 +525,7 @@ defineExpose({ canClose });
             maxlength="500"
             show-word-limit
         /></el-form-item>
-        <el-form-item label="报名须知"
+        <el-form-item label="报名说明"
           ><el-input
             v-model="form.notes"
             type="textarea"

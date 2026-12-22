@@ -380,6 +380,32 @@ test('V9 Markdown-only change can be approved with its unchanged policies fully 
   assert(!state.canDecide(extraChange, 'reviewer', approver, 'approve', extraCoverage));
 });
 
+test('审核摘要严格读取送审等级，不能把提醒、场次或岗位限制说成整场限制', async () => {
+  const {reviewGrades}=await import('../src/views/srvf/workbench/publish-review/qualification-rules.ts');
+  const { review } = data();
+  const { snapshot } = review;
+  assert.equal(reviewGrades({}), undefined);
+  snapshot.qualificationRuleSets={ruleSets:[]};
+  assert.equal(reviewGrades(snapshot),'不限');
+  const rules = [{ruleTypeCode:'grade',operator:'in',enforcementCode:'block',sortOrder:0,
+    warnScore:null,message:null,codes:Array.from({length:7},(_,i)=>`level-${i+1}`)}];
+  const definition = { scope:{sessionId:null,positionId:null},rules };
+  const summary=()=>{
+    snapshot.qualificationRuleSets.ruleSets=[{...definition,definitionHash:definitionHash(definition)}];
+    return reviewGrades(snapshot);
+  };
+  assert.equal(summary(),'仅正式队员');
+  rules[0].codes=['volunteer','reserve'];
+  assert.equal(summary(),'志愿者、后备队员');
+  rules[0].enforcementCode='warn';
+  rules[0].warnScore=0;
+  assert.match(summary(),/见下方/);
+  rules[0].enforcementCode='block';
+  rules[0].warnScore=null;
+  definition.scope.sessionId=snapshot.sessions[0].sessionId;
+  assert.match(summary(),/见下方/);
+});
+
 test('V9 initial review shows the allocation method and frozen qualification conditions', () => {
   for (const method of ['lottery', 'qualification_rank']) {
     const { review, policies } = data();

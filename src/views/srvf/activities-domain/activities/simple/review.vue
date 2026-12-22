@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { activityVisibilityLabel } from "../components/participation-settings";
+import {
+  activityVisibilityLabel,
+  gradeLabel,
+  registrationModeOptions
+} from "../components/participation-settings";
 import { locationError } from "../utils/activity-defaults";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { getAdminMe } from "@/api/user";
@@ -95,14 +99,15 @@ const visiblePlace = computed(
 );
 
 watch(
-  [busy, opened, pending],
+  [busy, opened, pending, storageBlocked],
   () =>
     emit("state", {
       busy: busy.value,
-      locked: busy.value || opened.value || !!pending.value,
+      locked:
+        busy.value || opened.value || !!pending.value || storageBlocked.value,
       pending: !!pending.value
     }),
-  { immediate: true }
+  { immediate: true, flush: "sync" }
 );
 watch(
   [
@@ -392,7 +397,7 @@ onBeforeUnmount(() => {
         type="warning"
         :closable="false"
         title="旧版提审结果尚未确认，仅支持读取核对"
-        description="已保留旧请求。当前版本不会替它补入新版本、换键或重新提交。刷新看到的最新审核不能证明这笔请求的结果，请保留本标签页并联系管理员核对。"
+        description="上次提交的结果还无法确认。请保留这个页面，联系管理员核对，先不要再次提交。"
       />
       <el-alert
         v-if="pending && !pending.receipt"
@@ -477,11 +482,11 @@ onBeforeUnmount(() => {
               activityVisibilityLabel(preview.instance.visibilityCode) ??
               "无法识别"
             }}</el-descriptions-item>
-            <el-descriptions-item label="唯一场次（北京时间）"
+            <el-descriptions-item label="活动时间（北京时间）"
               >{{ displayTime(preview.startAt) }} 至
               {{ displayTime(preview.endAt) }}</el-descriptions-item
             >
-            <el-descriptions-item label="名额规则"
+            <el-descriptions-item label="录取方式"
               >先到先得 ·
               {{
                 preview.instance.capacity === null
@@ -489,6 +494,21 @@ onBeforeUnmount(() => {
                   : `${preview.instance.capacity} 人`
               }}</el-descriptions-item
             >
+            <el-descriptions-item label="队员等级限制">{{
+              gradeLabel(preview.instance.gradeCodes)
+            }}</el-descriptions-item>
+            <el-descriptions-item label="报名方式">{{
+              registrationModeOptions.find(
+                opt => opt.value === preview.instance.registrationModeCode
+              )?.label ?? "暂未设置"
+            }}</el-descriptions-item>
+            <el-descriptions-item label="性别限制">{{
+              preview.instance.genderRequirementCode === "male"
+                ? "仅男"
+                : preview.instance.genderRequirementCode === "female"
+                  ? "仅女"
+                  : "不限"
+            }}</el-descriptions-item>
             <el-descriptions-item label="报名截止">{{
               displayTime(preview.instance.registrationDeadline)
             }}</el-descriptions-item>
@@ -562,7 +582,7 @@ onBeforeUnmount(() => {
                 {{ preview.instance.description || "未填写" }}
               </p></el-descriptions-item
             >
-            <el-descriptions-item label="参与准备"
+            <el-descriptions-item label="报名说明"
               ><p class="whitespace-pre-wrap">
                 {{ preview.instance.registrationNotes || "未填写" }}
               </p></el-descriptions-item

@@ -10,9 +10,10 @@ const route = useRoute();
 const levelList = ref([]);
 const router = useRouter();
 const routes: any = router.options.routes;
-const multiTags: any = useMultiTagsStoreHook().multiTags;
+const tagStore = useMultiTagsStoreHook();
 
 const getBreadcrumb = (): void => {
+  const multiTags = tagStore.multiTags;
   // 当前路由信息
   let currentRoute;
 

@@ -2,6 +2,7 @@ import { http } from "@/utils/http";
 import type { ApiEnvelope } from "./user";
 import type {
   ActivityMarkdownContent,
+  ActivityRegistrationMode,
   ActivityVisibility
 } from "./srvf-activity";
 import type { AdminActivityPublishReviewReadResponseDto } from "../../.generated/admin/types";
@@ -168,9 +169,17 @@ export type PositionChange = Partial<
   Pick<ActivityChangeFields, "startAt" | "endAt" | "capacity">
 >;
 export type ManagedChangeState = {
+  gradeCodes?: string[];
   draftCreationMode?: "template" | "direct" | "managed";
   counts?: { sessions?: number };
   activity: ActivityChangeFields & {
+    isPublicRegistration?: boolean;
+    activityTypeCode?: string;
+    genderRequirementCode?: string | null;
+    requiresInsurance?: boolean;
+    registrationModeCode?: ActivityRegistrationMode | null;
+    registrationDeadline?: string | null;
+    registrationNotes?: string | null;
     visibilityCode?: ActivityVisibility | null;
     isOnline: boolean;
     locationLongitude?: number | null;
@@ -218,6 +227,12 @@ export type DraftSessionInput = {
 export const updateManagedDraft = (
   id: string,
   data: ActivityChangePatch & {
+    gradeCodes?: string[];
+    genderRequirementCode?: string;
+    requiresInsurance?: boolean;
+    registrationModeCode?: ActivityRegistrationMode;
+    registrationDeadline?: string | null;
+    registrationNotes?: string;
     visibilityCode?: ActivityVisibility;
     expectedUpdatedAt: string;
     isOnline?: boolean;

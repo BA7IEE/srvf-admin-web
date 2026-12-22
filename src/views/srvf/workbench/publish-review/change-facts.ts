@@ -27,7 +27,7 @@ const labels = {
   locationLatitude: "活动纬度",
   longitude: "经度",
   latitude: "纬度",
-  capacity: "人数上限",
+  capacity: "名额",
   locationText: "场次地点",
   preparationStartAt: "准备开始"
 };

@@ -25,10 +25,10 @@ const activity: Shape = {
   isOnline: "线上活动|b",
   locationSupplement: "具体集合点|s?",
   description: "活动说明|s?",
-  capacity: "人数上限|n?",
-  genderRequirementCode: "性别要求|s?",
+  capacity: "名额|n?",
+  genderRequirementCode: "性别限制|s?",
   registrationDeadline: "报名截止|s?",
-  registrationNotes: "参与准备|s?",
+  registrationNotes: "报名说明|s?",
   isPublicRegistration: "公开报名|b",
   requiresInsurance: "需要保险|b",
   registrationSchema: "旧报名定义|none",
@@ -49,11 +49,11 @@ const position = {
   code: "岗位代码|s",
   name: "岗位名称|s",
   attendanceRoleCode: "考勤身份|s",
-  capacity: "人数上限|n?",
+  capacity: "名额|n?",
   startAt: "岗位开始|s?",
   endAt: "岗位结束|s?",
-  genderRequirementCode: "性别要求|s?",
-  qualificationRuleSetId: "资格规则引用|s?",
+  genderRequirementCode: "性别限制|s?",
+  qualificationRuleSetId: "资格条件编号|s?",
   locationRequired: "要求定位|b?",
   radiusMeters: "定位半径（米）|n?",
   leaderMemberId: "负责人标识|s?",
@@ -82,7 +82,7 @@ const session = {
   evacuationPoint: "撤离点|s?",
   longitude: "经度|s?",
   latitude: "纬度|s?",
-  capacity: "人数上限|n?",
+  capacity: "名额|n?",
   checkInOpenAt: "签到开放|s",
   checkInCloseAt: "签到截止|s",
   checkOutOpenAt: "签退开放|s",
@@ -173,7 +173,7 @@ const target: Record<string, Shape> = {
   activity,
   sessions: [session],
   registrationForm: "报名表单|registrationForm",
-  qualificationRuleSets: "资格规则|qualificationRules",
+  qualificationRuleSets: "资格条件|qualificationRules",
   categoryCode: "活动类别|s?",
   plannedSemanticAssignments: "活动分类标签|facets",
   selectedTemplateVersionId: "原选择模板版本标识|s?",
@@ -196,7 +196,7 @@ const labels: Record<string, string> = {
   resolution: "解析来源",
   base: "提审时的冻结原基线（不是当前草稿）",
   activityPlaces: "地点使用安排",
-  qualificationRuleSets: "资格规则",
+  qualificationRuleSets: "资格条件",
   contentVisibilitySummary: "内容可见性",
   registrationModeCode: "报名方式",
   locationRequired: "定位要求",
@@ -347,7 +347,7 @@ function render(
     }
     if (type === "qualificationRules") {
       const children = qualificationRuleFacts(value, parent?.sessions);
-      if (!children) return invalid("资格规则不完整或引用无法核对");
+      if (!children) return invalid("资格条件不完整或编号无法核对");
       return children.length ? { label, children } : { label, value: "无" };
     }
     if (type === "facets") {

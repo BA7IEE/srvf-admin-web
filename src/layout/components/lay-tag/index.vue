@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import {
+  APPROVALS_PATH,
+  visibleApprovalQueues
+} from "@/views/srvf/workbench/utils/queues";
 import { emitter } from "@/utils/mitt";
 import NProgress from "@/utils/progress";
 import type { RouteConfigs, tagsViewsType } from "../../types";
@@ -63,8 +67,31 @@ const containerDom = ref();
 const scrollbarDom = ref();
 const contextmenuRef = ref();
 const isShowArrow = ref(false);
-const topPath = getTopMenu()?.path;
-const { VITE_HIDE_HOME } = import.meta.env;
+const startsInWorkbench = visibleApprovalQueues().length > 0;
+const topPath = startsInWorkbench ? APPROVALS_PATH : getTopMenu()?.path;
+// 仅替换原来的首页标签，保留带队列、筛选条件的标签和用户已有的工作页。
+if (startsInWorkbench) {
+  watch(
+    () =>
+      visibleApprovalQueues().length > 0 &&
+      multiTags.value.some(tab => tab.path === "/welcome"),
+    hasWelcome => {
+      if (!hasWelcome) return;
+      const approvals = router.resolve(APPROVALS_PATH);
+      const rest = multiTags.value.filter(
+        tab =>
+          tab.path !== "/welcome" &&
+          (tab.path !== APPROVALS_PATH ||
+            Object.keys(tab.query ?? {}).length > 0)
+      );
+      useMultiTagsStoreHook().handleTags("equal", [
+        { path: APPROVALS_PATH, name: approvals.name, meta: approvals.meta },
+        ...rest
+      ]);
+    },
+    { immediate: true }
+  );
+}
 const fixedTags = [
   ...routerArrays,
   ...usePermissionStoreHook().flatteningRoutes.filter(v => v?.meta?.fixedTag)

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GradeLimit from "./GradeLimit.vue";
 import {
   activityVisibilityOptions,
   registrationModeOptions,
@@ -8,6 +9,7 @@ import {
 
 defineProps<{ inheritable?: boolean; online?: boolean }>();
 const gender = defineModel<string | null>("gender");
+const grades = defineModel<string[]>("grades");
 const insurance = defineModel<boolean>("insurance");
 const registrationMode = defineModel<RegistrationMode>("registrationMode");
 const visibility = defineModel<ActivityVisibility>("visibility");
@@ -46,6 +48,12 @@ const genderOptions = [
           :label="option.label"
         />
       </el-select>
+    </el-form-item>
+    <el-form-item label="队员等级限制">
+      <GradeLimit v-if="grades !== undefined" v-model="grades" />
+      <span v-else class="text-sm"
+        >此处保留已有的资格条件，修改其他设置不会覆盖它。</span
+      >
     </el-form-item>
     <el-form-item label="要求保险">
       <el-select

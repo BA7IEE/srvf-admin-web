@@ -18,29 +18,16 @@ import {
   getActivities,
   getActivity,
   type ActivityDetail,
-  createActivity,
   updateActivity,
   deleteActivity,
   activityBizErrorMessage,
   type ActivityItem,
   type ActivityListQuery,
-  type CreateActivityBody,
   type UpdateActivityBody
 } from "@/api/srvf-activity";
-import {
-  asMarkdownContent,
-  markdownBody,
-  beijingInput,
-  beijingIso
-} from "../simple/state";
+import { markdownBody, beijingInput, beijingIso } from "../simple/state";
 import { getSimpleOrganizations } from "@/api/srvf-simple-activity";
-import { getAdminMe } from "@/api/user";
-import {
-  defaultActivityTime,
-  resolveOrganization,
-  lastOrganization,
-  rememberOrganization
-} from "./activity-defaults";
+import { simpleDraftPath } from "../simple/state";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 import {
   openPublishDialog,
@@ -106,7 +93,6 @@ export function useActivities() {
   // 活动列表仅需登录，前端不设 hasPerms 读码门。
   // 后端按组织授权范围过滤，无授权时只列本人发起的活动，并保留 Q-A7 状态限制。
   // 写操作按真实 RBAC 码做按钮级显隐（SUPER_ADMIN 拥有全部码故全部可见）。
-  const canCreate = hasPerms("activity.create.record");
   const canUpdate = hasPerms("activity.update.record");
   const canDelete = hasPerms("activity.delete.record");
   const canPublish = hasPerms("activity.publish.record");
@@ -322,71 +308,15 @@ export function useActivities() {
     };
   }
 
-  async function ensureFormOptions(isEdit: boolean) {
+  async function ensureFormOptions() {
     await dict.ensureTypes(["activity_type", "gender_requirement"]);
     activityTypeOptions.value = dict.options("activity_type");
     genderRequirementOptions.value = dict.options("gender_requirement");
-    organizationOptions.value = [];
-    try {
-      const [{ data: options }, me] = await Promise.all([
-        getSimpleOrganizations(),
-        isEdit ? null : getAdminMe()
-      ]);
-      const key = me?.data.userId
-        ? `srvf:activity-org:${me.data.userId}`
-        : null;
-      organizationOptions.value = options.map(o => ({
-        label: o.pathLabel,
-        value: o.organizationId
-      }));
-      return {
-        key,
-        selected: resolveOrganization(options, "", lastOrganization(key))
-      };
-    } catch {
-      return { key: null, selected: "" };
-    }
-  }
-
-  function buildBody(m: ActivityFormModel): CreateActivityBody {
-    return {
-      title: m.title.trim(),
-      activityTypeCode: m.activityTypeCode,
-      allocationModeCode: m.allocationModeCode,
-      organizationId: m.organizationId,
-      startAt: beijingIso(m.startAt),
-      endAt: beijingIso(m.endAt),
-      location: m.location.trim(),
-      isOnline: m.isOnline,
-      locationSupplement: m.locationSupplement.trim() || undefined,
-      registrationModeCode: m.registrationModeCode,
-      visibilityCode: m.visibilityCode,
-      isPublicRegistration: m.registrationModeCode === "open_apply",
-      requiresInsurance: m.requiresInsurance,
-      defaultLocationRequired: m.defaultLocationRequired,
-      ...(m.defaultLocationRequired &&
-      typeof m.defaultCheckInRadiusMeters === "number"
-        ? { defaultCheckInRadiusMeters: m.defaultCheckInRadiusMeters }
-        : {}),
-      ...(!m.isOnline && m.locationMoved
-        ? {
-            locationLongitude: m.locationLongitude,
-            locationLatitude: m.locationLatitude
-          }
-        : {}),
-      ...(m.description ? { description: m.description } : {}),
-      ...(typeof m.capacity === "number" ? { capacity: m.capacity } : {}),
-      ...(m.genderRequirementCode
-        ? { genderRequirementCode: m.genderRequirementCode }
-        : {}),
-      ...(m.registrationDeadline
-        ? { registrationDeadline: beijingIso(m.registrationDeadline) }
-        : {}),
-      ...(m.registrationNotes
-        ? { registrationNotes: m.registrationNotes }
-        : {}),
-      ...(m.content ? { content: asMarkdownContent(m.content) } : {})
-    };
+    const result = await getSimpleOrganizations().catch(() => null);
+    organizationOptions.value = (result?.data ?? []).map(o => ({
+      label: o.pathLabel,
+      value: o.organizationId
+    }));
   }
 
   function buildUpdate(
@@ -433,43 +363,44 @@ export function useActivities() {
       update.locationLongitude = m.locationLongitude;
       update.locationLatitude = m.locationLatitude;
     }
-    if (m.statusCode === "draft" && m.content !== original.content)
-      update.content = asMarkdownContent(m.content);
     return update;
   }
 
   /** 编辑时读取完整活动详情，按实际变更提交。 */
-  async function openDialog(title: "新建" | "编辑", row?: ActivityItem) {
-    const isEdit = title === "编辑";
-    const organization = await ensureFormOptions(isEdit);
-    let detail: ActivityDetail | undefined;
-    if (isEdit && row) {
-      try {
-        const result = await getActivity(row.id);
-        if (result.code !== 0) throw new Error("未能读取活动详情");
-        detail = result.data;
-      } catch (error) {
-        message(activityBizErrorMessage(error, "无法读取活动详情"), {
-          type: "error"
+  async function editActivity(row: ActivityItem) {
+    if (!canUpdate) return;
+    if (row.statusCode === "draft")
+      return router.push({
+        path: simpleDraftPath(row.id),
+        query: { ...listQuery(), edit: "1" }
+      });
+    await ensureFormOptions();
+    let detail: ActivityDetail;
+    try {
+      const result = await getActivity(row.id);
+      if (result.code !== 0) throw new Error("未能读取活动详情");
+      detail = result.data;
+      if (detail.statusCode === "draft")
+        return router.push({
+          path: simpleDraftPath(row.id),
+          query: { ...listQuery(), edit: "1" }
         });
-        return;
-      }
+    } catch (error) {
+      message(activityBizErrorMessage(error, "无法读取活动详情"), {
+        type: "error"
+      });
+      return;
     }
-    const times = defaultActivityTime();
     const original: ActivityFormModel = {
-      isEdit,
+      isEdit: true,
       activityId: detail?.id,
       statusCode: detail?.statusCode ?? "",
       title: detail?.title ?? "",
       activityTypeCode: detail?.activityTypeCode ?? "",
       allocationModeCode: "first_come",
-      organizationId: detail?.organizationId ?? organization.selected,
-      startAt: detail?.startAt
-        ? beijingInput(detail.startAt).slice(0, 19)
-        : times.startAt,
-      endAt: detail?.endAt
-        ? beijingInput(detail.endAt).slice(0, 19)
-        : times.endAt,
+      organizationId: detail.organizationId,
+      startAt: beijingInput(detail.startAt).slice(0, 19),
+      endAt: beijingInput(detail.endAt).slice(0, 19),
       location: detail?.location ?? "",
       isOnline: detail?.isOnline ?? false,
       locationSupplement: detail?.locationSupplement ?? "",
@@ -498,12 +429,10 @@ export function useActivities() {
       content: markdownBody(detail?.content)
     };
     addDialog({
-      title: `${title}活动`,
+      title: "编辑活动",
       width: "min(1000px, calc(100vw - 32px))",
       top: "5vh",
-      class: isEdit
-        ? "srvf-form-dialog srvf-activity-edit-dialog"
-        : "srvf-form-dialog",
+      class: "srvf-form-dialog srvf-activity-edit-dialog",
       draggable: true,
       fullscreen: deviceDetection(),
       fullscreenIcon: true,
@@ -525,46 +454,28 @@ export function useActivities() {
             return;
           }
           try {
-            if (isEdit && row) {
-              // terminated（提前终止）与 completed / cancelled 同属终态：
-              // 后端状态机只有 published 能被 terminate，之后不再有任何出边。
-              // 漏判它会走 buildBody 发全量字段，被 20030 拒之后还给出错误成因文案。
-              const isTerminal =
-                row.statusCode === "completed" ||
-                row.statusCode === "cancelled" ||
-                row.statusCode === "terminated";
-              try {
-                const body = buildUpdate(curData, original);
-                if (Object.keys(body).length) {
-                  if (original.statusCode === "draft") {
-                    if (!detail?.updatedAt)
-                      throw new Error("无法核对草稿版本，请重新打开");
-                    body.expectedUpdatedAt = detail.updatedAt;
-                  }
-                  await updateActivity(row.id, body);
-                }
-              } catch (err: any) {
-                // 终态被拒时给准确成因,别让人以为是自己填错了哪一项
-                if (isTerminal && Number(err?.response?.data?.code) === 20030) {
-                  message(
-                    "已完结 / 已取消 / 已终止的活动不能再修改（20030）：如果确实需要更正，请联系后端管理员",
-                    { type: "error", duration: 6000 }
-                  );
-                  closeLoading();
-                  return;
-                }
-                throw err;
+            const isTerminal =
+              row.statusCode === "completed" ||
+              row.statusCode === "cancelled" ||
+              row.statusCode === "terminated";
+            try {
+              const body = buildUpdate(curData, original);
+              if (Object.keys(body).length) {
+                await updateActivity(row.id, body);
               }
-              message("修改成功", { type: "success" });
-            } else {
-              const result = await createActivity(buildBody(curData));
-              if (result.code !== 0) throw new Error("创建活动失败");
-              rememberOrganization(organization.key, curData.organizationId);
-              message("草稿已创建，可继续设置封面和报名表", {
-                type: "success"
-              });
-              openCockpit(result.data);
+            } catch (err: any) {
+              // 终态被拒时给准确成因,别让人以为是自己填错了哪一项
+              if (isTerminal && Number(err?.response?.data?.code) === 20030) {
+                message(
+                  "已完结 / 已取消 / 已终止的活动不能再修改（20030）：如果确实需要更正，请联系后端管理员",
+                  { type: "error", duration: 6000 }
+                );
+                closeLoading();
+                return;
+              }
+              throw err;
             }
+            message("修改成功", { type: "success" });
             done();
             onSearch();
           } catch (error: any) {
@@ -639,7 +550,6 @@ export function useActivities() {
   }
 
   return {
-    canCreate,
     canUpdate,
     canDelete,
     canPublish,
@@ -664,7 +574,7 @@ export function useActivities() {
     clearFilters,
     onSearch,
     onFilterChange,
-    openDialog,
+    editActivity,
     openCockpit,
     handleDelete,
     handlePublish,

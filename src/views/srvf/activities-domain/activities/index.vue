@@ -48,7 +48,7 @@ const {
   clearFilters,
   onSearch,
   onFilterChange,
-  openDialog,
+  editActivity,
   openCockpit,
   handleDelete,
   handlePublish,
@@ -227,7 +227,7 @@ onMounted(() => {
         link
         :size="size"
         :icon="useRenderIcon(EditPen)"
-        @click="openDialog('编辑', row)"
+        @click="editActivity(row)"
       >
         编辑
       </el-button>

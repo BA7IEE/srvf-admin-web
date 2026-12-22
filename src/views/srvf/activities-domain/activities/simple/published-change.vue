@@ -68,7 +68,7 @@ const problem = computed(() => {
       Number(capacity.value) < 1 ||
       Number(capacity.value) > 2147483647)
   )
-    return "人数上限须为正整数，留空表示不限人数。";
+    return "名额须为正整数，留空表示不限人数。";
   return timeProblem(
     start.value,
     end.value,
@@ -281,13 +281,13 @@ async function submit() {
         @select="move"
       />
       <p>
-        活动、场次和默认岗位人数上限：{{
+        活动、场次和默认岗位名额：{{
           draft.instance.capacity ?? "不限人数"
         }}。留空表示不限人数。
       </p>
       <el-input
         v-model="capacity"
-        aria-label="申请的人数上限"
+        aria-label="申请的名额"
         inputmode="numeric"
         :disabled="busy"
       />

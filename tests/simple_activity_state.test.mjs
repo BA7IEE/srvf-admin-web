@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { simpleChangeChildren } from "../src/views/srvf/activities-domain/activities/simple/published-layout.ts";
 import {
-  beijingInput, beijingIso, timeProblem, fieldsFromDraft, placeLabel, saveBody,
+  canReadAdminDraft, useLegacyDraftEditor, departmentFieldsChanged, departmentEditAllowed, activityFields, activityChanges, canKeepPreviousPlace, sameFields, templateSettings, templateHasOverrides, beijingInput, beijingIso, timeProblem, fieldsFromDraft, placeLabel, saveBody,
   matchesTarget, recoveryStore, canEditPrimaryPlace, policyLine, reviewLabel
 } from "../src/views/srvf/activities-domain/activities/simple/state.ts";
 
@@ -40,6 +40,37 @@ test("旧草稿默认全队可见，切换到仅本部门可见不公开原有�
   const saved={...draft,instance:{...draft.instance,visibilityCode:"department"}};
   assert.equal(fieldsFromDraft(saved).visibilityCode,"department");
   assert.equal(saveBody(saved,fieldsFromDraft(saved)).instance.visibilityCode,undefined);
+});
+
+test("同一编辑页能设置、清空、保留等级，不覆盖其他资格规则或只读的主地点", () => {
+  const source = {...draft,instance:{...draft.instance,gradeCodes:["volunteer","reserve"]}};
+  const fields = fieldsFromDraft(source);
+  fields.gradeCodes.reverse();
+  assert.equal(saveBody(source, fields).instance.gradeCodes,undefined);
+  fields.gradeCodes = [];
+  assert.deepEqual(saveBody(source, fields).instance.gradeCodes,[]);
+  const a={...draft,visibilityCode:"department",registrationModeCode:"open_apply",
+    locationLongitude:114.002,locationLatitude:22.56,locationSupplement:"北门",isOnline:false};
+  const pc = activityFields(a,["volunteer","reserve"]);
+  const other = {...pc,gradeCodes:["reserve","volunteer"]};
+  assert.deepEqual(activityChanges(other,pc),{});
+  const changes=activityChanges({...other,gradeCodes:[],genderRequirementCode:"male",registrationModeCode:"admin_only"},pc);
+  assert.deepEqual(changes,{genderRequirementCode:"male",gradeCodes:[],registrationModeCode:"admin_only"});
+  const advanced = activityFields(a,undefined);
+  assert.deepEqual(activityChanges({...advanced, gradeCodes:[], title:"改名"},advanced),{title:"改名"});
+  assert.deepEqual(activityChanges({...pc,locationSupplement:" 南门 "},pc),{locationSupplement:"南门"});
+});
+
+test("队员等级支持一键正式七级、恢复不限和个别勾选", async () => {
+  const settings=await import("../src/views/srvf/activities-domain/activities/components/participation-settings.ts");
+  assert.equal(settings.gradeLabel(undefined),"请查看详细资格条件");
+  assert.equal(settings.gradeLabel([]),"不限");
+  assert.equal(settings.gradeLabel([...settings.formalGrades].reverse()),"仅正式队员");
+  assert.deepEqual(settings.formalGrades,Array.from({length:7},(_,i)=>`level-${i+1}`));
+  assert.equal(settings.gradeOptions.length,9);
+  assert.deepEqual(settings.orderedGrades(["unknown","reserve"]),["reserve","unknown"]);
+  assert.deepEqual(settings.orderedGrades(["level-7","reserve","volunteer"]),["volunteer","reserve","level-7"]);
+  assert.equal(settings.gradeLabel(["volunteer","reserve"]),"志愿者、后备队员");
 });
 
 test("complete save preserves nullable instance fields, secondary places and coordinate metadata", () => {
@@ -181,4 +212,86 @@ test("地点摘要保留不同的名称和地址，同名时只展示一遍", ()
   assert.equal(placeLabel({name:"体育馆", addressText:"合成路 3 号"}),"体育馆 · 合成路 3 号");
   assert.equal(placeLabel({addressText:"历史地点"}),"历史地点");
   assert.equal(placeLabel(undefined),"未填写");
+});
+
+test("切换模板隔离报名、等级、保险与定位覆盖项，不清空本次活动资料", () => {
+  const form = {
+    ...templateSettings(),
+    title: "上午训练",
+    registrationModeCode: "open_apply",
+    gradeCodes:["level-2"],
+    genderRequirementCode:"male",
+    requiresInsurance:false,
+    defaultLocationRequired:true,
+    defaultCheckInRadiusMeters:500
+  };
+  assert.ok(templateHasOverrides(form,"internal"));
+  Object.assign(form, templateSettings("invitation"));
+  assert.equal(form.title, "上午训练");
+  assert.equal(form.visibilityCode, "invitation");
+  for(const key of ["registrationModeCode","genderRequirementCode","requiresInsurance","defaultLocationRequired","defaultCheckInRadiusMeters"]) {
+    assert.equal(form[key],undefined);
+  }
+  assert.deepEqual(form.gradeCodes,[]);
+  assert.equal(templateHasOverrides(form,"invitation"),false);
+});
+test("不同的字段顺序不触发放弃编辑提示，切换定位开关不提交隐藏半径",()=>{
+  const fields=activityFields(draft,["volunteer"]);
+  assert.ok(sameFields({location:fields.location,coordinate:fields.coordinate,...fields},fields));
+  assert.equal(sameFields({...fields,gradeCodes:[]},fields),false);
+  assert.deepEqual(activityChanges({...fields,defaultCheckInRadiusMeters:500},fields),{});
+  assert.deepEqual(activityChanges({...fields,defaultCheckInRadiusMeters:500},{...fields,defaultLocationRequired:true}),{
+    defaultLocationRequired:false,defaultCheckInRadiusMeters:null
+  });
+  const simple = {...draft,instance:{...draft.instance,defaultLocationRequired:false}};
+  const original=fieldsFromDraft(simple);
+  assert.deepEqual(saveBody(simple,{...original,defaultCheckInRadiusMeters:500}),saveBody(simple,original));
+});
+test("旧的未选点草稿可以单独修改标题或等级，修改地点或新开定位不能沿用缺失的坐标",()=>{
+  const original=activityFields(draft,[]);
+  const next={...original, title:"训练", gradeCodes:["reserve"]};
+  assert.ok(canKeepPreviousPlace(next,original));
+  assert.deepEqual(activityChanges(next,original),{title:"训练",gradeCodes:["reserve"]});
+  assert.equal(canKeepPreviousPlace({...next,location:"新地点"},original),false);
+  assert.equal(canKeepPreviousPlace({...next,defaultLocationRequired:true},original),false);
+  assert.throws(()=>activityChanges({...next,location:"新地点"},original),/地图/);
+});
+
+test("只有明确不是本人发起的草稿才走部门编辑，本人旧草稿保留原有编辑", () => {
+  assert.equal(departmentEditAllowed("self","self","department"),false);
+  assert.equal(departmentEditAllowed("self",undefined,"department"),false);
+  assert.equal(departmentEditAllowed("self","other","department"),true);
+  assert.equal(departmentEditAllowed(null,"other","department"),true);
+  assert.equal(departmentEditAllowed("self","self","legacy"),true);
+  assert.equal(departmentEditAllowed("self","other","legacy"),false);
+  assert.equal(departmentEditAllowed("self","other","ownership"),false);
+});
+
+test("切换模板后仍会提交的报名说明、正文等应计入折叠提示", () => {
+  const fields=templateSettings("department");
+  for(const patch of [{registrationNotes:"记得带帽子"},{description:"外展"},{content:"正文"},{isOnline:true},{registrationDeadline:"2026-12-22 09:00"}])
+    assert.equal(templateHasOverrides({...fields,...patch},"department"),true);
+});
+
+test("后台草稿读取保留原访问限制，部门管理员与超级管理员再按实际修改权限操作", () => {
+  for(const role of ["ADMIN","SUPER_ADMIN"]) assert.equal(canReadAdminDraft(role), true);
+  for(const role of ["USER",undefined,""]) assert.equal(canReadAdminDraft(role), false);
+});
+test("本人没有场次的旧草稿和没有坐标的旧地点都可以局部编辑，正常单场仍读原草稿",()=>{
+  const detail={activity:{...draft,isOnline:false,allocationModeCode:"first_come",locationLongitude:114,locationLatitude:22},counts:{sessions:1}};
+  assert.equal(useLegacyDraftEditor(detail),false);
+  assert.equal(useLegacyDraftEditor({...detail,counts:{sessions:0}}),true);
+  assert.equal(useLegacyDraftEditor({...detail,counts:{}}),false);
+  assert.equal(useLegacyDraftEditor({...detail,draftCreationMode:"direct",counts:{sessions:0}}),false);
+  assert.equal(useLegacyDraftEditor({...detail,activity:{...detail.activity,locationLongitude:null,locationLatitude:null}}),true);
+  assert.equal(useLegacyDraftEditor({...detail,activity:{...detail.activity,isOnline:true,locationLongitude:null,locationLatitude:null}}),false);
+  assert.equal(useLegacyDraftEditor({...detail,activity:{...detail.activity,allocationModeCode:"lottery"}}),true);
+  assert.equal(useLegacyDraftEditor({...detail,draftCreationMode:"managed"}),false);
+});
+test("部门草稿不把未生效的半径或顺序当作修改，未完成的地点修改也不能静默丢失",()=>{
+  const original=activityFields({...draft,isOnline:false,defaultLocationRequired:false},["reserve","volunteer"]);
+  assert.equal(departmentFieldsChanged({...original,defaultCheckInRadiusMeters:500},original),false);
+  assert.equal(departmentFieldsChanged({...original,gradeCodes:["volunteer","reserve"]},original),false);
+  assert.equal(departmentFieldsChanged({...original,defaultCheckInRadiusMeters:500,defaultLocationRequired:true},original),true);
+  assert.equal(departmentFieldsChanged({...original,location:"新地点",coordinate:undefined},original),true);
 });
