@@ -15,6 +15,32 @@ export const stagePermission = {
 export type SettlementStage = keyof typeof stagePermission;
 export type SettlementDecision = "approve" | "return";
 
+type SettlementEvidence = Pick<
+  AdminSettlementFrozenResultDto,
+  "serviceHourSources" | "isOnsite" | "reviewNote" | "adjustmentReason"
+>;
+
+export function reviewEvidenceText(item: SettlementEvidence) {
+  const unavailable = "暂未提供";
+  const note = item.reviewNote?.trim();
+  const onsite = () => {
+    if (item.isOnsite === false) return "否";
+    if (item.isOnsite !== true) return unavailable;
+    if (item.reviewNote === undefined) return "是，补录原因暂未提供";
+    return note ? `是，${note}` : "是，未填写补录原因";
+  };
+  return {
+    sources: Array.isArray(item.serviceHourSources)
+      ? item.serviceHourSources.join("、") || "暂无打卡记录"
+      : unavailable,
+    reason:
+      item.adjustmentReason === undefined
+        ? unavailable
+        : item.adjustmentReason?.trim() || "未填写",
+    onsite: onsite()
+  };
+}
+
 export function finalReviewPermissionHint(
   request: { stage: SettlementStage; decision: SettlementDecision },
   code: unknown

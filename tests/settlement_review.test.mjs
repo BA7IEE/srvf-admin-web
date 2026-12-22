@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   contributionAdjustment,
+  reviewEvidenceText,
   reviewCommand,
   reviewStage,
   reviewStatus,
@@ -256,5 +257,48 @@ test("新版审核只对照该次政策建议和人工核定分，保留人工�
   assert.equal(
     contributionAdjustment({ ...row, contributionResultState: "pending" }),
     null
+  );
+});
+
+test("逐人显示时长来源、认定依据和补录原因，普通报名备注不展示", () => {
+  const evidence = {
+    serviceHourSources: ["扫码", "负责人结束后补签退"],
+    isOnsite: true,
+    adjustmentReason: " 纸表核实  ",
+    reviewNote: " 现场增援 "
+  };
+  assert.deepEqual(reviewEvidenceText(evidence), {
+    sources: "扫码、负责人结束后补签退",
+    reason: "纸表核实",
+    onsite: "是，现场增援"
+  });
+  assert.deepEqual(
+    reviewEvidenceText({
+      ...evidence,
+      isOnsite: false,
+      serviceHourSources: [],
+      adjustmentReason: null
+    }),
+    {
+      sources: "暂无打卡记录",
+      reason: "未填写",
+      onsite: "否"
+    }
+  );
+  assert.equal(
+    reviewEvidenceText({ ...evidence, reviewNote: null }).onsite,
+    "是，未填写补录原因"
+  );
+});
+
+test("旧版审核响应没有来源或原因时不能断言未补录、未认定", () => {
+  assert.deepEqual(reviewEvidenceText({ hasAdjustment: true }), {
+    sources: "暂未提供",
+    reason: "暂未提供",
+    onsite: "暂未提供"
+  });
+  assert.equal(
+    reviewEvidenceText({ isOnsite: true }).onsite,
+    "是，补录原因暂未提供"
   );
 });

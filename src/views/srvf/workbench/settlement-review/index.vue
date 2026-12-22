@@ -18,6 +18,7 @@ import type {
 } from "../../../../../.generated/admin/types";
 import {
   contributionAdjustment,
+  reviewEvidenceText,
   finalReviewPermissionHint,
   reviewCommand,
   reviewStage,
@@ -521,7 +522,7 @@ onMounted(() => {
     <el-drawer
       v-model="drawerOpen"
       title="结算审核详情"
-      size="min(880px, 100%)"
+      size="min(1120px, 100%)"
     >
       <div v-if="selected" v-loading="detailLoading">
         <h2 class="mb-2 text-lg font-semibold">{{ selected.activityTitle }}</h2>
@@ -600,9 +601,14 @@ onMounted(() => {
             row-key="id"
             empty-text="这版没有逐场次结果"
           >
-            <el-table-column label="队员" prop="member.label" min-width="130" />
-            <el-table-column label="场次" prop="session.name" min-width="130" />
-            <el-table-column label="认定时长" min-width="175">
+            <el-table-column
+              label="队员"
+              prop="member.label"
+              min-width="130"
+              fixed="left"
+            />
+            <el-table-column label="场次" prop="session.name" min-width="118" />
+            <el-table-column label="认定时长" min-width="158">
               <template #default="{ row }">
                 <span v-if="row.timeResultState === 'legacy'"
                   >{{ row.recognizedServiceHours }} 小时</span
@@ -619,7 +625,7 @@ onMounted(() => {
                 <span v-else>来源尚未准备</span>
               </template>
             </el-table-column>
-            <el-table-column label="认定贡献" min-width="170">
+            <el-table-column label="认定贡献" min-width="144">
               <template #default="{ row }">
                 <div
                   v-if="
@@ -643,6 +649,32 @@ onMounted(() => {
                   </div>
                 </div>
                 <span v-else>来源尚未准备</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="时长来源" min-width="156">
+              <template #default="{ row }">
+                {{ reviewEvidenceText(row).sources }}
+                <div
+                  v-for="(note, i) in row.attendanceReasons"
+                  :key="i"
+                  class="mt-1 whitespace-pre-wrap wrap-break-word text-xs"
+                >
+                  {{ note }}
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="认定依据" min-width="166">
+              <template #default="{ row }">
+                <div class="whitespace-pre-wrap wrap-break-word">
+                  {{ reviewEvidenceText(row).reason }}
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="现场补录及原因" min-width="166">
+              <template #default="{ row }">
+                <div class="whitespace-pre-wrap wrap-break-word">
+                  {{ reviewEvidenceText(row).onsite }}
+                </div>
               </template>
             </el-table-column>
           </el-table>
