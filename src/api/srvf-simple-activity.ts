@@ -136,7 +136,7 @@ export type AdminCreateSimpleActivityDto = {
   /** 仅确认模板容量，必须等值；不是实例覆盖 */
   confirmedCapacity?: number | null;
   /** 主地点的默认可见范围 */
-  defaultPlaceVisibilityCode: "public" | "accepted" | "staff" | "command";
+  defaultPlaceVisibilityCode?: "public" | "accepted" | "staff" | "command";
   /** 未指定的实例参数沿用模板设置 */
   instance?: Partial<AdminSimpleActivityInstanceDto>;
   /** 线下活动及唯一场次共用同一地图位置 */
@@ -361,6 +361,8 @@ export type AdminSimplePlaceCoordinateDto = {
 };
 
 export type AdminSimpleTemplateVersionOptionDto = {
+  /** 选中该版本时活动采用的可见范围 */
+  visibilityCode: ActivityVisibility;
   /** 精确模板版本 ID */
   id: string;
   /** 模板稳定编码 */

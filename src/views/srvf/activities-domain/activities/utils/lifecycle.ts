@@ -24,6 +24,7 @@ import {
 export type ActivityLifecycleTarget = {
   id: string;
   title: string;
+  visibilityCode: PublishConfirmModel["visibilityCode"];
   requiresInsurance: boolean;
 };
 
@@ -46,6 +47,7 @@ export function openPublishDialog(
     props: {
       formInline: {
         title: target.title,
+        visibilityCode: target.visibilityCode,
         requiresInsurance: target.requiresInsurance
       } as PublishConfirmModel
     },

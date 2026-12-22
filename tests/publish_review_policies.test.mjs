@@ -136,6 +136,31 @@ function definitionHash(definition) {
   return createHash('sha256').update(json, 'utf8').digest('hex');
 }
 
+test('审核页准确展示三档活动可见范围，未知代码不能误读成全队', async () => {
+  const {frozenActivityVisibility}=await import('../src/views/srvf/workbench/publish-review/snapshot.ts');
+  assert.equal(frozenActivityVisibility(undefined),undefined);
+  assert.equal(frozenActivityVisibility({}),undefined);
+  for (const [code,label] of [[null,'全队可见'],['internal','全队可见'],['department','仅本部门可见'],['invitation','仅受邀人可见'],['unknown',null]]) {
+    const {review,policies} = withForms();
+    for (const side of [review.snapshot,review.snapshot.base]) {
+      side.activity.visibilityCode=code;
+      side.contentVisibilitySummary.visibilityCode=code;
+    }
+    assert.equal(frozenActivityVisibility(review.snapshot.activity.visibilityCode),label ?? undefined);
+    await verifyRegistrationForms(review.snapshot);
+    const coverage = binding.bindReferencedPolicies(review,policies);
+    const {sections,issues}=state.projectReview(review,coverage);
+    if (label===null) {
+      assert(issues.some(v=>v.includes('无法识别活动可见范围')));
+      assert(!state.canDecide(review,'reviewer',approver,'approve',coverage));
+      continue;
+    }
+    assert.deepEqual(issues,[]);
+    const activity=sections.find(f=>f.label==='活动事实');
+    assert.equal(activity.children.find(f=>f.label==='活动可见范围').value,label);
+  }
+});
+
 test('V9 renders the full frozen attachment requirement on both sides before allowing independent approval', async () => {
   const { review, policies } = withForms();
   const coverage = binding.bindReferencedPolicies(review, policies);

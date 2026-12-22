@@ -33,7 +33,10 @@ import ActivityRegistrationQuestions from "./components/ActivityRegistrationQues
 import PublishedBodyChange from "./components/PublishedBodyChange.vue";
 import SessionLocationEditor from "./components/SessionLocationEditor.vue";
 import { markdownBody } from "./simple/state";
-import { registrationModeOptions } from "./components/participation-settings";
+import {
+  activityVisibilityLabel,
+  registrationModeOptions
+} from "./components/participation-settings";
 import ActivityReadState from "./activity-read-state.vue";
 
 import AddFill from "~icons/ri/add-circle-line";
@@ -186,6 +189,7 @@ function handlePublish() {
     {
       id: activityId,
       title: detail.value.title,
+      visibilityCode: detail.value.visibilityCode,
       requiresInsurance: detail.value.requiresInsurance
     },
     fetchDetail
@@ -500,6 +504,14 @@ onMounted(async () => {
               <div v-if="detail.allocationModeCode">
                 <dt>分配方式</dt>
                 <dd>{{ allocationText(detail.allocationModeCode) }}</dd>
+              </div>
+              <div>
+                <dt>活动可见范围</dt>
+                <dd>
+                  {{
+                    activityVisibilityLabel(detail.visibilityCode) ?? "无法识别"
+                  }}
+                </dd>
               </div>
               <div>
                 <dt>报名方式</dt>

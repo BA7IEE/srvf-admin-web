@@ -41,8 +41,7 @@ import {
   getSimpleOrganizations,
   getSimpleTemplates,
   type AdminSimpleOrganizationOptionDto,
-  type AdminSimpleTemplateVersionOptionDto,
-  type AdminCreateSimpleActivityDto
+  type AdminSimpleTemplateVersionOptionDto
 } from "@/api/srvf-simple-activity";
 import {
   asMarkdownContent,
@@ -50,7 +49,6 @@ import {
   beijingIso,
   recoveryStore,
   timeProblem,
-  visibilityOptions,
   type PendingCreate
 } from "./state";
 
@@ -121,12 +119,9 @@ const fields = reactive({
   genderRequirementCode: undefined as string | null | undefined,
   requiresInsurance: undefined as boolean | undefined,
   registrationModeCode: undefined as ActivityRegistrationMode | undefined,
-  visibilityCode: undefined as ActivityVisibility | undefined,
+  visibilityCode: "internal" as ActivityVisibility,
   defaultLocationRequired: undefined as boolean | undefined,
-  defaultCheckInRadiusMeters: undefined as number | null | undefined,
-  visibility: "" as
-    | ""
-    | AdminCreateSimpleActivityDto["defaultPlaceVisibilityCode"]
+  defaultCheckInRadiusMeters: undefined as number | null | undefined
 });
 function changeMode(online: boolean) {
   fields.isOnline = online;
@@ -199,8 +194,7 @@ const rules: FormRules = {
       },
       trigger: "change"
     }
-  ],
-  visibility: required("请明确地点对谁可见")
+  ]
 };
 
 async function loadOrganizations() {
@@ -237,6 +231,7 @@ async function loadTemplates(nextPage = 1) {
   const request = ++templateRequest;
   templates.value = [];
   fields.templateVersionId = "";
+  fields.visibilityCode = "internal";
   total.value = 0;
   page.value = nextPage;
   templateError.value = "";
@@ -281,8 +276,7 @@ function restore() {
         ),
         content: b.instance?.content?.body ?? "",
         startAt: beijingInput(b.startAt),
-        endAt: beijingInput(b.endAt),
-        visibility: b.defaultPlaceVisibilityCode
+        endAt: beijingInput(b.endAt)
       });
       if (!useTemplate.value) Object.assign(directSettings, b.instance);
     }
@@ -312,10 +306,9 @@ async function submit() {
       return;
     }
     if (
-      (useTemplate.value
+      useTemplate.value
         ? !chosen.value
-        : !activityTypes.value.some(t => t.code === fields.activityTypeCode)) ||
-      !fields.visibility
+        : !activityTypes.value.some(t => t.code === fields.activityTypeCode)
     ) {
       error.value = useTemplate.value
         ? "请重新选择可用的模板"
@@ -383,8 +376,7 @@ async function submit() {
           endAt: beijingIso(fields.endAt),
           location: fields.location.trim(),
           isOnline: fields.isOnline,
-          defaultPlaceVisibilityCode:
-            fields.visibility as AdminCreateSimpleActivityDto["defaultPlaceVisibilityCode"],
+          defaultPlaceVisibilityCode: "public" as const,
           ...(Object.values(instance).some(value => value !== undefined)
             ? { instance }
             : {}),
@@ -393,8 +385,7 @@ async function submit() {
                 places: [
                   {
                     roleCode: "primary",
-                    visibilityCode:
-                      fields.visibility as AdminCreateSimpleActivityDto["defaultPlaceVisibilityCode"],
+                    visibilityCode: "public" as const,
                     inline: {
                       name: fields.location.trim(),
                       addressText: fields.location.trim(),
@@ -701,6 +692,9 @@ defineExpose({ busy });
                 :loading="loadingTemplates"
                 :disabled="!fields.organizationId || !!templateError"
                 placeholder="选择适用于本次活动的模板版本"
+                @change="
+                  fields.visibilityCode = chosen?.visibilityCode ?? 'internal'
+                "
               >
                 <el-option
                   v-if="pending"
@@ -785,7 +779,7 @@ defineExpose({ busy });
           </re-col>
         </el-row>
         <el-row :gutter="16">
-          <re-col :value="16" :xs="24">
+          <re-col :value="24">
             <el-form-item label="活动地点" prop="location">
               <ActivityLocationField
                 :online="fields.isOnline"
@@ -800,22 +794,6 @@ defineExpose({ busy });
                 @select="selectLocation"
                 @supplement="fields.locationSupplement = $event"
               />
-            </el-form-item>
-          </re-col>
-          <re-col :value="8" :xs="24">
-            <el-form-item label="地点对谁可见" prop="visibility">
-              <el-select
-                v-model="fields.visibility"
-                class="w-full"
-                placeholder="请选择可见范围"
-              >
-                <el-option
-                  v-for="option in visibilityOptions"
-                  :key="option.value"
-                  :value="option.value"
-                  :label="option.label"
-                />
-              </el-select>
             </el-form-item>
           </re-col>
         </el-row>

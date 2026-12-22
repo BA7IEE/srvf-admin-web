@@ -77,21 +77,23 @@ async function create(p, legacy) {
     await p.getByRole("option", { name }).first().click();
   }
   await select("承办组织", /Lab team/);
+  await p.getByText("使用模板", { exact: true }).click();
   await select(
-    "活动模板版本",
+    "常用模板",
     legacy ? /T37 未配置/ : noMetrics ? /T34 单场次/ : /T36 指标/
   );
   for (const [key, v] of [
     ["活动标题", legacy ? "T37 未配置活动" : title],
     ["开始时间", "2026-12-01 09:00"],
-    ["结束时间", "2026-12-01 11:00"],
-    ["活动地点", "T37 场地"]
+    ["结束时间", "2026-12-01 11:00"]
   ]) {
     const el = item(key).locator("input").first();
     await el.fill(v);
     await el.press("Tab");
   }
-  await select("地点对谁可见", "录取后可见");
+  assert.equal(await item("地点对谁可见").count(), 0);
+  await p.getByText("线上活动", { exact: true }).click();
+  await p.getByLabel("线上参与方式", { exact: true }).fill("T37 线上演练");
   return (
     await post(
       p,

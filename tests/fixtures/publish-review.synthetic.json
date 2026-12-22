@@ -111,7 +111,7 @@
       "locationLongitude": null,
       "locationLatitude": null,
       "registrationModeCode": "open",
-      "visibilityCode": "public",
+      "visibilityCode": "internal",
       "defaultCheckInRadiusMeters": 100,
       "defaultLocationRequired": false,
       "archiveWaitingDays": 3
@@ -174,7 +174,7 @@
     "selectedTemplateVersionId": "template-synthetic-0001",
     "activityPlaces": [],
     "contentVisibilitySummary": {
-      "visibilityCode": "public",
+      "visibilityCode": "internal",
       "isPublicRegistration": false
     },
     "metricRequirementCode": "not_required",

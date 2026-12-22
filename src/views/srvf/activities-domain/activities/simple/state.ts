@@ -176,7 +176,7 @@ export function fieldsFromDraft(
     genderRequirementCode: draft.instance.genderRequirementCode,
     requiresInsurance: draft.instance.requiresInsurance,
     registrationModeCode: draft.instance.registrationModeCode,
-    visibilityCode: draft.instance.visibilityCode,
+    visibilityCode: draft.instance.visibilityCode ?? "internal",
     defaultLocationRequired: draft.instance.defaultLocationRequired,
     defaultCheckInRadiusMeters: draft.instance.defaultCheckInRadiusMeters
   };
@@ -230,7 +230,11 @@ export function saveBody(
     "defaultCheckInRadiusMeters"
   ] as const;
   for (const key of keys) {
-    if (fields[key] !== draft.instance[key] && fields[key] !== undefined)
+    const current =
+      key === "visibilityCode"
+        ? (draft.instance[key] ?? "internal")
+        : draft.instance[key];
+    if (fields[key] !== current && fields[key] !== undefined)
       Object.assign(settings, { [key]: fields[key] });
   }
   if (fields.content !== markdownBody(draft.instance.content))

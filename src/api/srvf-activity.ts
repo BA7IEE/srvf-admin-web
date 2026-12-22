@@ -7,7 +7,7 @@ export type ActivityRegistrationMode =
   | "invitation_only"
   | "admin_only"
   | "paused";
-export type ActivityVisibility = "internal" | "invitation";
+export type ActivityVisibility = "internal" | "department" | "invitation";
 
 type Envelope<T> = { code: number; message: string; data: T };
 type PageResult<T> = {
@@ -40,6 +40,7 @@ export type ActivityItem = {
    */
   phase: "upcoming" | "ongoing" | "ended";
   isPublicRegistration: boolean;
+  visibilityCode: ActivityVisibility | null;
   requiresInsurance: boolean;
   coverImageUrl: string | null;
   locationLongitude: string | null;
@@ -133,7 +134,6 @@ export type ActivityDetail = ActivityItem & {
   /** 正文内容（Json；前端约定结构，后端不解析） */
   content: Record<string, unknown> | null;
   registrationModeCode: ActivityRegistrationMode | null;
-  visibilityCode: ActivityVisibility | null;
   defaultLocationRequired: boolean | null;
   defaultCheckInRadiusMeters: number | null;
 };

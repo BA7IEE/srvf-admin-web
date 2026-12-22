@@ -11,6 +11,25 @@ import {
 } from "../src/views/srvf/activities-domain/activities/templates/model.ts";
 import { recoveryStore } from "../src/views/srvf/activities-domain/activities/simple/state.ts";
 
+import { activityVisibilityOptions, activityVisibilityLabel } from "../src/views/srvf/activities-domain/activities/components/participation-settings.ts";
+
+test("新模板默认全队可见，三档活动范围与报名方式分别保存", () => {
+  assert.deepEqual(activityVisibilityOptions.map(({value,label}) => [value,label]), [
+    ["internal","全队可见"],["department","仅本部门可见"],["invitation","仅受邀人可见"]
+  ]);
+  assert.equal(activityVisibilityLabel(null),"全队可见");
+  assert.equal(activityVisibilityLabel("unsupported"),undefined);
+  const defaults=templateForm(starters[0]);
+  assert.equal(defaults.visibility,"internal");
+  for (const {value} of activityVisibilityOptions) {
+    const form={...defaults,visibility:value};
+    const definition=templateDefinition(form);
+    assert.equal(definition.activity.visibilityCode,value);
+    assert.equal(definition.activity.registrationModeCode,defaults.registration);
+    assert.deepEqual(editableTemplate(row(form,definition)),form);
+  }
+});
+
 const options = {
   types: starters.map(({ type: code, name: label }) => ({ code, label })),
   categories: starters.map(({ category: code }) => ({ code, label: code })),

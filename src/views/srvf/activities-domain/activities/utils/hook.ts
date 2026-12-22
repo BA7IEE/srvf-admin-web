@@ -605,6 +605,7 @@ export function useActivities() {
       {
         id: row.id,
         title: row.title,
+        visibilityCode: row.visibilityCode,
         requiresInsurance: row.requiresInsurance
       },
       onSearch

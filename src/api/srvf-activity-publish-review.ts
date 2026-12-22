@@ -1,6 +1,9 @@
 import { http } from "@/utils/http";
 import type { ApiEnvelope } from "./user";
-import type { ActivityMarkdownContent } from "./srvf-activity";
+import type {
+  ActivityMarkdownContent,
+  ActivityVisibility
+} from "./srvf-activity";
 import type { AdminActivityPublishReviewReadResponseDto } from "../../.generated/admin/types";
 
 /** 审核使用后台接口，发起人编辑使用本人活动接口。 */
@@ -168,6 +171,7 @@ export type ManagedChangeState = {
   draftCreationMode?: "template" | "direct" | "managed";
   counts?: { sessions?: number };
   activity: ActivityChangeFields & {
+    visibilityCode?: ActivityVisibility | null;
     isOnline: boolean;
     locationLongitude?: number | null;
     locationLatitude?: number | null;
@@ -214,6 +218,7 @@ export type DraftSessionInput = {
 export const updateManagedDraft = (
   id: string,
   data: ActivityChangePatch & {
+    visibilityCode?: ActivityVisibility;
     expectedUpdatedAt: string;
     isOnline?: boolean;
     defaultLocationRequired?: boolean;

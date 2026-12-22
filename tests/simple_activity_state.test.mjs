@@ -30,6 +30,18 @@ test("Beijing timestamps round-trip independently of machine timezone, retaining
   assert.match(timeProblem("2026-12-01T09:00:00", "2026-12-01T10:00:00", "2026-12-01T11:00:00"), /截止/);
 });
 
+test("旧草稿默认全队可见，切换到仅本部门可见不公开原有受限地点", () => {
+  const fields = fieldsFromDraft(draft);
+  assert.equal(fields.visibilityCode,"internal");
+  fields.visibilityCode="department";
+  const body=saveBody(draft,fields);
+  assert.equal(body.instance.visibilityCode,"department");
+  assert.deepEqual(body.places,draft.places);
+  const saved={...draft,instance:{...draft.instance,visibilityCode:"department"}};
+  assert.equal(fieldsFromDraft(saved).visibilityCode,"department");
+  assert.equal(saveBody(saved,fieldsFromDraft(saved)).instance.visibilityCode,undefined);
+});
+
 test("complete save preserves nullable instance fields, secondary places and coordinate metadata", () => {
   const fields = fieldsFromDraft(draft);
   fields.location = "新的地图地址"; fields.capacity = null;
