@@ -1,9 +1,12 @@
 import { http } from "@/utils/http";
 import type { ApiEnvelope } from "./user";
-import type { ActivityMarkdownContent } from "./srvf-activity";
+import type {
+  ActivityMarkdownContent,
+  ActivityVisibility
+} from "./srvf-activity";
 import type { AdminActivityPublishReviewReadResponseDto } from "../../.generated/admin/types";
 
-/** Fixed ea4a3579 source contract; tests/fixtures/publish-review-contract.txt provenance. */
+/** 审核使用后台接口，发起人编辑使用本人活动接口。 */
 export type PublishReviewStatus =
   | "pending"
   | "approved"
@@ -129,19 +132,27 @@ export type ActivityChangePatch = Partial<
   Omit<ActivityChangeFields, "description"> & {
     description: string;
     content: ActivityMarkdownContent;
+    locationLongitude: number;
+    locationLatitude: number;
+    locationSupplement: string;
   }
 >;
 export type SessionLocationPatch = {
   locationText?: string;
+  locationSupplement?: string;
   longitude?: number;
   latitude?: number;
 };
 export type ManagedSessionLocation = {
   sessionId: string;
+  capacity?: number | null;
+  startAt: string;
+  endAt: string;
   name: string;
   code: string;
   statusCode: string;
   locationText: string;
+  locationSupplement: string | null;
   longitude: number | null;
   latitude: number | null;
 };
@@ -156,8 +167,19 @@ export type SessionChange = SessionLocationPatch &
 export type PositionChange = Partial<
   Pick<ActivityChangeFields, "startAt" | "endAt" | "capacity">
 >;
-type ManagedChangeState = {
+export type ManagedChangeState = {
+  draftCreationMode?: "template" | "direct" | "managed";
+  counts?: { sessions?: number };
   activity: ActivityChangeFields & {
+    visibilityCode?: ActivityVisibility | null;
+    isOnline: boolean;
+    locationLongitude?: number | null;
+    locationLatitude?: number | null;
+    defaultLocationRequired?: boolean | null;
+    defaultCheckInRadiusMeters?: number | null;
+    updatedAt: string;
+    organizationId: string;
+    locationSupplement: string | null;
     allocationModeCode: string;
     content?: unknown;
     coverImageUrl?: string | null;
@@ -169,10 +191,140 @@ type ManagedChangeState = {
   publishReview: {
     status: PublishReviewStatus | null;
     latestRequestId: string | null;
+    reviewNote?: string | null;
+    emergencyDraft?: boolean;
   };
 };
 export const getManagedChangeState = (id: string) =>
   http.request<ApiEnvelope<ManagedChangeState>>("get", managedActivity(id));
+// AppManagedActivitiesController 的本人草稿接口。权限由当前队员身份与草稿状态共同决定。
+export type DraftSessionInput = {
+  code: string;
+  name: string;
+  startAt: string;
+  endAt: string;
+  locationText: string;
+  locationSupplement?: string;
+  longitude?: number;
+  latitude?: number;
+  capacity: number | null;
+  checkInOpenAt: string;
+  checkInCloseAt: string;
+  checkOutOpenAt: string;
+  checkOutCloseAt: string;
+  locationRequired: boolean;
+  radiusMeters?: number;
+};
+export const updateManagedDraft = (
+  id: string,
+  data: ActivityChangePatch & {
+    visibilityCode?: ActivityVisibility;
+    expectedUpdatedAt: string;
+    isOnline?: boolean;
+    defaultLocationRequired?: boolean;
+    defaultCheckInRadiusMeters?: number | null;
+  }
+) =>
+  http.request<ApiEnvelope<ManagedChangeState>>("patch", managedActivity(id), {
+    data
+  });
+export const createDraftSession = (id: string, data: DraftSessionInput) =>
+  http.request<ApiEnvelope<ManagedSessionLocation>>(
+    "post",
+    managedSessions(id),
+    { data }
+  );
+type DraftPosition = { positionId: string; name: string; code: string };
+const draftPositions = (id: string, sessionId: string) =>
+  managedSessions(id) + "/" + encodeURIComponent(sessionId) + "/positions";
+export const getDraftPositions = (id: string, sessionId: string, page = 1) =>
+  http.request<ApiEnvelope<{ items: DraftPosition[]; total: number }>>(
+    "get",
+    draftPositions(id, sessionId),
+    { params: { page, pageSize: 20 } }
+  );
+export const createDraftPosition = (
+  id: string,
+  sessionId: string,
+  name: string,
+  capacity: number | null
+) =>
+  http.request<ApiEnvelope<DraftPosition>>(
+    "post",
+    draftPositions(id, sessionId),
+    {
+      data: { code: "member", name, attendanceRoleCode: "member", capacity }
+    }
+  );
+export type MetricOption = {
+  id: string;
+  code: string;
+  name: string;
+  definitionHash: string;
+  schemaVersion: 1;
+  version: number;
+};
+export type ManagedMetric = {
+  activityId: string;
+  metricSelectionRevision: number;
+  metricRequirementCode: "unconfigured" | "not_required" | "required";
+  metricSetPointer: Omit<MetricOption, "name"> | null;
+  metricSetName: string | null;
+  selectable: boolean;
+};
+export const getManagedMetric = (id: string) =>
+  http.request<ApiEnvelope<ManagedMetric>>(
+    "get",
+    managedActivity(id) + "/metric-selection"
+  );
+export async function getManagedMetricOptions(organizationId: string) {
+  const items: MetricOption[] = [];
+  for (let page = 1; page <= 10; page++) {
+    const { code, data } = await http.request<
+      ApiEnvelope<{ items: MetricOption[]; total: number }>
+    >("get", managedActivities + "/metric-set-options", {
+      params: { organizationId, page, pageSize: 100 }
+    });
+    if (code !== 0) break;
+    items.push(...data.items);
+    if (items.length === data.total) return items;
+    if (!data.items.length) break;
+  }
+  throw new Error("指标选项读取不完整");
+}
+export function saveManagedMetric(
+  id: string,
+  expectedRevision: number,
+  selected: MetricOption | null
+) {
+  const metricSetPointer = selected
+    ? {
+        id: selected.id,
+        code: selected.code,
+        version: selected.version,
+        schemaVersion: selected.schemaVersion,
+        definitionHash: selected.definitionHash
+      }
+    : null;
+  return http.request<
+    ApiEnvelope<Pick<ManagedMetric, "activityId" | "metricSelectionRevision">>
+  >("put", managedActivity(id) + "/metric-selection", {
+    data: {
+      expectedRevision,
+      operationKey: crypto.randomUUID(),
+      metricSelection: {
+        metricRequirementCode: metricSetPointer ? "required" : "not_required",
+        metricSetPointer
+      }
+    }
+  });
+}
+export const submitManagedDraft = (id: string) =>
+  http.request<ApiEnvelope<PublishReview>>(
+    "post",
+    managedActivity(id) + "/publish-reviews",
+    { data: { operationKey: crypto.randomUUID(), confirmation: true } }
+  );
 const managedSessions = (id: string) => managedActivity(id) + "/sessions";
 export const sessionLocationPageSize = 20;
 export const getManagedSessionLocations = (id: string, page: number) =>

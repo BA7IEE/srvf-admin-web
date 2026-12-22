@@ -20,9 +20,15 @@ const labels = {
   content: "详情正文",
   startAt: "开始时间",
   endAt: "结束时间",
-  location: "地点文字",
+  location: "活动地点",
+  isOnline: "线上活动",
+  locationSupplement: "具体集合点",
+  locationLongitude: "活动经度",
+  locationLatitude: "活动纬度",
+  longitude: "经度",
+  latitude: "纬度",
   capacity: "人数上限",
-  locationText: "地点文字",
+  locationText: "场次地点",
   preparationStartAt: "准备开始"
 };
 const activityKeys = [
@@ -32,6 +38,10 @@ const activityKeys = [
   "startAt",
   "endAt",
   "location",
+  "isOnline",
+  "locationSupplement",
+  "locationLongitude",
+  "locationLatitude",
   "capacity"
 ] as const;
 const instant = (v: unknown): v is string =>
@@ -46,6 +56,8 @@ const onlyRecord = (items: unknown) =>
     ? (items[0] as Record<string, unknown>)
     : null;
 function shown(key: keyof typeof labels, v: unknown) {
+  if (key === "isOnline") return v === true ? "是" : "否";
+  if (v === undefined) return "未设置";
   if (key === "content") return markdownBody(v) || "未填写";
   if (key === "capacity" && v === null) return "不限人数";
   if (v === null) return "未设置";
@@ -139,6 +151,9 @@ export function changeFacts(review: PublishReview): FrozenFact[] | null {
     patch.startAt !== undefined ||
     patch.endAt !== undefined ||
     patch.location !== undefined ||
+    patch.locationLongitude !== undefined ||
+    patch.locationLatitude !== undefined ||
+    patch.locationSupplement !== undefined ||
     patch.capacity !== undefined
   ) {
     const session = onlyRecord(expected.sessions),

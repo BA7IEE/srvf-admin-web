@@ -116,10 +116,7 @@ export type ActivityPublishReviewResponseDto = {
   affectedMemberCount?: number;
 };
 
-/** Live export from API 15421e9 (2026-11-06), subset SHA-256:
- * 48ff27edc0fea03ffe4c30cc2a5c617a600bb5cc093e43034076b6a8ad25c858.
- * DTO nullability follows the verified export; review can be null.
- */
+/** 模板创建必须传入具体版本。直接创建使用生成客户端的独立接口。 */
 export type AdminCreateSimpleActivityDto = {
   /** 本次活动标题 */
   title: string;
@@ -129,19 +126,20 @@ export type AdminCreateSimpleActivityDto = {
   startAt: string;
   /** 本次结束时间 */
   endAt: string;
-  /** 文字地点；有明确地点快照时以服务端最终主地点为准 */
+  /** 线上参与方式或线下主地点标准地址 */
   location: string;
+  isOnline?: boolean;
   /** 精确模板版本 ID，不接受族 ID 或自动取最新 */
   templateVersionId: string;
   /** 同内容重试复用的创建幂等键 */
   operationKey: string;
   /** 仅确认模板容量，必须等值；不是实例覆盖 */
   confirmedCapacity?: number | null;
-  /** 缺省文字地点的明确可见性 */
-  defaultPlaceVisibilityCode: "public" | "accepted" | "staff" | "command";
-  /** 可选封闭实例参数；缺省保留模板默认和旧 Quick hash */
+  /** 主地点的默认可见范围 */
+  defaultPlaceVisibilityCode?: "public" | "accepted" | "staff" | "command";
+  /** 未指定的实例参数沿用模板设置 */
   instance?: Partial<AdminSimpleActivityInstanceDto>;
-  /** 活动及唯一场次使用同一份类型化地点，省略复制文字地点 */
+  /** 线下活动及唯一场次共用同一地图位置 */
   places?: Array<AdminSimpleActivityPlaceDto>;
 };
 
@@ -154,8 +152,9 @@ export type AdminSaveSimpleActivityDto = {
   startAt: string;
   /** 本次结束时间 */
   endAt: string;
-  /** 文字地点；有明确地点快照时以服务端最终主地点为准 */
+  /** 线上参与方式或线下主地点标准地址 */
   location: string;
+  isOnline?: boolean;
   /** 最近一次读取所得完整草稿并发指纹，不是授权凭据 */
   expectedDraftHash: string;
   /** 完整目标实例参数；不接受局部补丁 */
@@ -227,20 +226,21 @@ export type AdminSimpleDraftResponseDto = {
   endAt: string;
   /** 最终主地点文字 */
   location: string;
+  isOnline: boolean;
+  locationSupplement: string | null;
   /** 最终实例事实 */
   instance: AdminSimpleActivityInstanceDto;
   /** 实际活动状态 */
   statusCode: string;
   /** 最新审核；null 尚无审核 */
   review: AdminSimpleDraftReviewDto | null;
-  /** 仅当前草稿无待审且模板仍可选时为 true，操作仍重新鉴权 */
+  /** 无待审且所用模板仍可选，直接创建的草稿无模板要求。 */
   editable: boolean;
   /** 本次读取的完整并发指纹 */
   draftHash: string;
-  /** 原精确模板版本 ID */
-  selectedTemplateVersionId: string;
-  /** 原精确模板定义摘要 */
-  definitionHash: string;
+  /** 直接创建时没有模板版本及其摘要。 */
+  selectedTemplateVersionId: string | null;
+  definitionHash: string | null;
   /** 唯一场次最终事实 */
   session: AdminSimpleDraftSessionDto;
   /** 唯一默认岗位最终事实 */
@@ -326,7 +326,7 @@ export type AdminSimpleInlinePlaceDto = {
   addressText: string;
   /** 有界地点说明 */
   instruction?: string;
-  /** 明确坐标，省略为纯文字地点 */
+  /** 线下主地点必须提供坐标 */
   coordinate?: AdminSimplePlaceCoordinateDto;
   /** 地图来源标识 */
   providerCode?: string;
@@ -361,6 +361,8 @@ export type AdminSimplePlaceCoordinateDto = {
 };
 
 export type AdminSimpleTemplateVersionOptionDto = {
+  /** 选中该版本时活动采用的可见范围 */
+  visibilityCode: ActivityVisibility;
   /** 精确模板版本 ID */
   id: string;
   /** 模板稳定编码 */

@@ -11,8 +11,9 @@ import {
 } from "@/api/srvf-activity-publish-review";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { getAdminMe } from "@/api/user";
-import MapLocationPicker from "./MapLocationPicker.vue";
-import type { MapLocation } from "./amap-picker";
+import ActivityLocationField from "./ActivityLocationField.vue";
+import type { LocationSelection as MapLocation } from "./participation-settings";
+import { locationError } from "../utils/activity-defaults";
 
 const props = defineProps<{
   activityId: string;
@@ -27,6 +28,8 @@ const page = ref(1);
 const total = ref(0);
 const selected = ref<ManagedSessionLocation>();
 const address = ref("");
+const online = ref(false);
+const supplement = ref("");
 const point = ref<MapLocation>();
 const notice = ref("");
 
@@ -49,20 +52,42 @@ const patch = computed<SessionLocationPatch>(() => {
   const moved =
     point.value &&
     (point.value.longitude !== original.longitude ||
-      point.value.latitude !== original.latitude);
+      point.value.latitude !== original.latitude ||
+      locationText !== original.locationText);
   return {
-    ...(locationText !== original.locationText ? { locationText } : {}),
-    ...(moved && point.value
-      ? { longitude: point.value.longitude, latitude: point.value.latitude }
+    ...(online.value && locationText !== original.locationText
+      ? { locationText }
+      : {}),
+    ...(moved && !online.value
+      ? {
+          locationText,
+          longitude: point.value.longitude,
+          latitude: point.value.latitude
+        }
+      : {}),
+    ...(supplement.value.trim() !== (original.locationSupplement ?? "")
+      ? { locationSupplement: supplement.value.trim() }
       : {})
   };
 });
-const canSave = computed(
-  () =>
-    address.value.trim().length > 0 &&
-    address.value.trim().length <= 200 &&
+const canSave = computed(() => {
+  const row = selected.value;
+  if (
+    !row ||
+    (!online.value &&
+      address.value.trim() !==
+        (point.value?.address ?? row.locationText).trim())
+  )
+    return false;
+  const current =
+    row.longitude != null && row.latitude != null
+      ? { longitude: row.longitude, latitude: row.latitude }
+      : null;
+  return (
+    !locationError(online.value, address.value, point.value ?? current) &&
     Object.keys(patch.value).length > 0
-);
+  );
+});
 
 async function minimumEditableSessions() {
   const state = await getManagedChangeState(props.activityId);
@@ -74,6 +99,7 @@ async function minimumEditableSessions() {
     detail.publishReview.status === "pending"
   )
     return null;
+  online.value = detail.activity.isOnline ?? false;
   if (props.status === "published")
     return detail.myResponsibility?.responsibilityType === "owner" ? 2 : null;
   const me = await getAdminMe();
@@ -124,6 +150,7 @@ async function readPage(target: number) {
 function choose(id?: string) {
   selected.value = rows.value.find(row => row.sessionId === id);
   address.value = selected.value?.locationText ?? "";
+  supplement.value = selected.value?.locationSupplement ?? "";
   point.value = undefined;
   notice.value = "";
 }
@@ -167,6 +194,7 @@ async function save() {
       !latest ||
       latest.statusCode !== "scheduled" ||
       latest.locationText !== original.locationText ||
+      latest.locationSupplement !== original.locationSupplement ||
       latest.longitude !== original.longitude ||
       latest.latitude !== original.latitude
     )
@@ -250,21 +278,17 @@ async function save() {
         @current-change="load"
       />
       <div v-if="selected" :key="selected.sessionId">
-        <el-form-item label="本场地点文字">
-          <el-input
-            v-model="address"
-            aria-label="本场地点文字"
-            maxlength="200"
-            :disabled="busy"
-          />
-        </el-form-item>
-        <MapLocationPicker
-          v-if="!busy"
+        <ActivityLocationField
+          fixed-mode
+          :disabled="busy"
+          :online="online"
           :address="address"
+          :supplement="supplement"
           :longitude="point?.longitude ?? selected.longitude"
           :latitude="point?.latitude ?? selected.latitude"
-          coordinate-system="wgs84"
           @select="selectPoint"
+          @address="address = $event"
+          @supplement="supplement = $event"
         />
         <el-button
           class="mt-2"

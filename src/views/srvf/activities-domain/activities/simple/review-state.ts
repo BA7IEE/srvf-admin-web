@@ -87,6 +87,7 @@ export function confirmedReviewBody(
 /** Only locally observable conditions; policy/identity/snapshot validation stays server-side. */
 export function reviewIssues(
   draft: AdminSimpleDraftResponseDto,
+  locationError: typeof import("../utils/activity-defaults").locationError,
   now = Date.now()
 ) {
   const issues: string[] = [];
@@ -97,9 +98,19 @@ export function reviewIssues(
   if (draft.review?.status === "pending")
     issues.push("已有发布审核正在处理，请等待审核结果。");
   if (!draft.editable)
-    issues.push("当前草稿不可编辑，请核实审核状态和模板有效性。");
-  if (!draft.title.trim() || !draft.location.trim())
-    issues.push("请先完善活动标题和地点，再保存草稿。");
+    issues.push(
+      draft.selectedTemplateVersionId
+        ? "当前草稿不可编辑，请核实审核状态、修改权限和模板是否仍然启用。"
+        : "当前草稿不可编辑，请核实审核状态和修改权限。"
+    );
+  if (!draft.title.trim()) issues.push("请先完善活动标题，再保存草稿。");
+  const primary = draft.places?.find(place => place.roleCode === "primary");
+  const issue = locationError(
+    !!draft.isOnline,
+    draft.location,
+    primary?.inline?.coordinate
+  );
+  if (issue) issues.push(`${issue}，保存草稿后再提交。`);
   const start = Date.parse(draft.startAt),
     end = Date.parse(draft.endAt);
   if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end)

@@ -1,20 +1,32 @@
+import { locationError } from "../src/views/srvf/activities-domain/activities/utils/activity-defaults.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { reviewIssues, reviewFailure, reviewRecoveryStore } from "../src/views/srvf/activities-domain/activities/simple/review-state.ts";
+import { reviewIssues as checkReview, reviewFailure, reviewRecoveryStore } from "../src/views/srvf/activities-domain/activities/simple/review-state.ts";
 
+const reviewIssues = (draft, now) => checkReview(draft, locationError, now);
 const now = Date.parse("2099-01-01T00:00:00Z");
 const draft = {
   draftHash: "a".repeat(64),
+  selectedTemplateVersionId: "training-version",
+  places: [{roleCode: "primary", inline: {coordinate: {longitude: 114.05, latitude: 22.55}}}],
   title: "合成培训", location: "合成场地", statusCode: "draft", editable: true,
   review: null, startAt: "2099-01-02T01:00:00Z", endAt: "2099-01-02T03:00:00Z",
   instance: { registrationDeadline: null }
 };
 test("preflight observes saved state and valid time boundaries without inventing content requirements", () => {
   assert.deepEqual(reviewIssues(draft, now), []);
+  assert.match(reviewIssues({...draft, places: []}, now).join(), /地图上选点/);
+  assert.deepEqual(reviewIssues({...draft, isOnline: true, places: []}, now), []);
+  assert.match(reviewIssues({...draft, isOnline: true}, now).join(), /清除/);
   assert(reviewIssues({...draft, review: {status: "pending"}}, now).some(x => x.includes("已有发布审核")));
   assert(reviewIssues({...draft, statusCode: "published"}, now).some(x => x.includes("不在草稿")));
   assert(reviewIssues({...draft, editable: false}, now).some(x => x.includes("模板")));
+  const direct = {...draft, selectedTemplateVersionId: null};
+  assert.deepEqual(reviewIssues(direct, now), []);
+  const problems = reviewIssues({...direct, editable: false}, now);
+  assert(problems.some(x => x.includes("修改权限")));
+  assert(!problems.some(x => x.includes("模板")));
   assert(reviewIssues({...draft, endAt: "2098-01-01T00:00:00Z", startAt: "2097-01-01T00:00:00Z"}, now).some(x => x.includes("结束时间已过")));
   assert(reviewIssues({...draft, instance: {registrationDeadline: "2098-12-31T00:00:00Z"}}, now).some(x => x.includes("截止时间已过")));
   assert.deepEqual(reviewIssues({...draft, instance: {registrationDeadline: new Date(now).toISOString()}}, now), []);

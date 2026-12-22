@@ -1,3 +1,4 @@
+import { locationError } from "../src/views/srvf/activities-domain/activities/utils/activity-defaults.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -22,7 +23,7 @@ test("version conflicts and professional rejection are different 409 outcomes", 
 });
 test("a missing or malformed draftHash cannot be confirmed using definitionHash instead", () => {
   for (const invalid of [undefined, null, "", "A".repeat(64), 12, "z".repeat(64)]) {
-    assert(review.reviewIssues({...draft,draftHash:invalid},Date.parse("2098-01-01")).some(x=>x.includes("版本")));
+    assert(review.reviewIssues({...draft,draftHash:invalid}, locationError,Date.parse("2098-01-01")).some(x=>x.includes("版本")));
   }
 });
 test("recovery round-trips the exact three-field body and never upgrades legacy records", () => {

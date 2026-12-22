@@ -22,7 +22,14 @@ export function simpleChangeChildren(
 ) {
   const nextSession: Pick<
     SessionChange,
-    "startAt" | "endAt" | "preparationStartAt" | "locationText" | "capacity"
+    | "startAt"
+    | "endAt"
+    | "preparationStartAt"
+    | "locationText"
+    | "longitude"
+    | "latitude"
+    | "locationSupplement"
+    | "capacity"
   > = {};
   const nextPosition: PositionChange = {};
   function shifted(value: string, from: string, to: string) {
@@ -45,6 +52,15 @@ export function simpleChangeChildren(
     if (position.endAt !== null) nextPosition.endAt = patch.endAt;
   }
   if (patch.location !== undefined) nextSession.locationText = patch.location;
+  if (
+    patch.locationLongitude !== undefined &&
+    patch.locationLatitude !== undefined
+  ) {
+    nextSession.longitude = patch.locationLongitude;
+    nextSession.latitude = patch.locationLatitude;
+  }
+  if (patch.locationSupplement !== undefined)
+    nextSession.locationSupplement = patch.locationSupplement;
   if (patch.capacity !== undefined)
     nextSession.capacity = nextPosition.capacity = patch.capacity;
   return { session: nextSession, position: nextPosition };

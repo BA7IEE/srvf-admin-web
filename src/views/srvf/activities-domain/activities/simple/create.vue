@@ -1,4 +1,11 @@
 <script setup lang="ts">
+import {
+  createDirectActivity,
+  getActivityTypes,
+  type ActivityOption
+} from "@/api/srvf-activity-templates";
+import { distinctOptions, templateLabel } from "../templates/model";
+import { openTemplateManager } from "../templates/open";
 import ActivityMarkdownEditor from "../components/ActivityMarkdownEditor.vue";
 import {
   computed,
@@ -10,7 +17,14 @@ import {
 } from "vue";
 import type { FormInstance, FormRules } from "element-plus";
 import ActivityInstanceSettings from "../components/ActivityInstanceSettings.vue";
-import MapLocationPicker from "../components/MapLocationPicker.vue";
+import ActivityLocationField from "../components/ActivityLocationField.vue";
+import {
+  locationError,
+  lastOrganization,
+  defaultActivityTime,
+  resolveOrganization,
+  rememberOrganization
+} from "../utils/activity-defaults";
 import type { LocationSelection } from "../components/participation-settings";
 import ReCol from "@/components/ReCol";
 import { SrvfFlowSteps } from "@/srvf-kit";
@@ -27,8 +41,7 @@ import {
   getSimpleOrganizations,
   getSimpleTemplates,
   type AdminSimpleOrganizationOptionDto,
-  type AdminSimpleTemplateVersionOptionDto,
-  type AdminCreateSimpleActivityDto
+  type AdminSimpleTemplateVersionOptionDto
 } from "@/api/srvf-simple-activity";
 import {
   asMarkdownContent,
@@ -36,12 +49,12 @@ import {
   beijingIso,
   recoveryStore,
   timeProblem,
-  visibilityOptions,
   type PendingCreate
 } from "./state";
 
 const props = defineProps<{ userId: string }>();
 const ownerId = props.userId;
+const organizationKey = `srvf:activity-org:${ownerId}`;
 const emit = defineEmits<{ created: [id: string]; cancel: [] }>();
 const store = recoveryStore(
   localStorage,
@@ -63,13 +76,41 @@ const accountInvalid = ref(false);
 const pending = ref<PendingCreate | null>(null);
 const page = ref(1);
 const total = ref(0);
+const useTemplate = ref(false);
+const activityTypes = ref<ActivityOption[]>([]);
+const typeError = ref("");
+const loadingTypes = ref(false);
+async function loadTypes() {
+  typeError.value = "";
+  loadingTypes.value = true;
+  try {
+    activityTypes.value = distinctOptions((await getActivityTypes()).data);
+    if (!activityTypes.value.length)
+      typeError.value = "还没有启用的活动类型，请联系管理员。";
+  } catch (e) {
+    typeError.value = bizErrorMessage(e, "读取活动类型失败");
+  } finally {
+    loadingTypes.value = false;
+  }
+}
+const directSettings = reactive({
+  genderRequirementCode: undefined as string | null | undefined,
+  requiresInsurance: false,
+  registrationModeCode: "open_apply" as ActivityRegistrationMode,
+  visibilityCode: "internal" as ActivityVisibility,
+  defaultLocationRequired: false,
+  defaultCheckInRadiusMeters: undefined as number | null | undefined
+});
 const fields = reactive({
+  activityTypeCode: "",
+  capacity: undefined as number | undefined,
   organizationId: "",
   templateVersionId: "",
   title: "",
-  startAt: "",
-  endAt: "",
+  ...defaultActivityTime(),
   location: "",
+  isOnline: false,
+  locationSupplement: "",
   coordinate: undefined as AdminSimplePlaceCoordinateDto | undefined,
   registrationDeadline: "",
   description: "",
@@ -78,14 +119,35 @@ const fields = reactive({
   genderRequirementCode: undefined as string | null | undefined,
   requiresInsurance: undefined as boolean | undefined,
   registrationModeCode: undefined as ActivityRegistrationMode | undefined,
-  visibilityCode: undefined as ActivityVisibility | undefined,
+  visibilityCode: "internal" as ActivityVisibility,
   defaultLocationRequired: undefined as boolean | undefined,
-  defaultCheckInRadiusMeters: undefined as number | null | undefined,
-  visibility: "" as
-    | ""
-    | AdminCreateSimpleActivityDto["defaultPlaceVisibilityCode"]
+  defaultCheckInRadiusMeters: undefined as number | null | undefined
 });
+function changeMode(online: boolean) {
+  fields.isOnline = online;
+  fields.coordinate = undefined;
+  fields.location = "";
+  fields.locationSupplement = "";
+  fields.defaultLocationRequired = online ? false : undefined;
+  fields.defaultCheckInRadiusMeters = undefined;
+  formRef.value?.clearValidate("location");
+  directSettings.defaultLocationRequired = false;
+  directSettings.defaultCheckInRadiusMeters = undefined;
+}
+const settings = computed(() => (useTemplate.value ? fields : directSettings));
+function manageTemplates() {
+  openTemplateManager(ownerId, () => {
+    if (!accountInvalid.value && !pending.value && fields.organizationId)
+      void loadTemplates(1);
+  });
+}
+function changeOrganization() {
+  useTemplate.value = false;
+  void loadTemplates(1);
+}
 function selectLocation(value: LocationSelection) {
+  if (fields.isOnline || pending.value) return;
+  formRef.value?.clearValidate("location");
   fields.location = value.address;
   fields.coordinate = {
     longitude: value.longitude,
@@ -107,7 +169,8 @@ const required = (message: string) => [
 ];
 const rules: FormRules = {
   organizationId: required("请选择承办组织"),
-  templateVersionId: required("请选择一个模板版本"),
+  templateVersionId: required("请选择常用模板"),
+  activityTypeCode: required("请选择活动类型"),
   title: [
     {
       required: true,
@@ -119,9 +182,19 @@ const rules: FormRules = {
   startAt: required("请选择开始时间"),
   endAt: required("请选择结束时间"),
   location: [
-    { required: true, whitespace: true, message: "请填写地点", trigger: "blur" }
-  ],
-  visibility: required("请明确地点对谁可见")
+    {
+      required: true,
+      validator: (_rule, _value, done) => {
+        const problem = locationError(
+          fields.isOnline,
+          fields.location,
+          fields.coordinate
+        );
+        done(problem ? new Error(problem) : undefined);
+      },
+      trigger: "change"
+    }
+  ]
 };
 
 async function loadOrganizations() {
@@ -129,6 +202,17 @@ async function loadOrganizations() {
   organizationError.value = "";
   try {
     organizations.value = (await getSimpleOrganizations()).data;
+    if (!pending.value && !blocked.value) {
+      const id = resolveOrganization(
+        organizations.value,
+        fields.organizationId,
+        lastOrganization(organizationKey)
+      );
+      if (id !== fields.organizationId) {
+        fields.organizationId = id;
+        await loadTemplates(1);
+      }
+    }
   } catch (e) {
     const status = (e as { response?: { status?: number } })?.response?.status;
     // 403 是后端的既定行为：这个接口只返回「本人可发起」的组织，要求正式成员身份 + 对应组织的发起资格，
@@ -147,9 +231,11 @@ async function loadTemplates(nextPage = 1) {
   const request = ++templateRequest;
   templates.value = [];
   fields.templateVersionId = "";
+  fields.visibilityCode = "internal";
   total.value = 0;
   page.value = nextPage;
   templateError.value = "";
+  loadingTemplates.value = false;
   if (!fields.organizationId) return;
   loadingTemplates.value = true;
   try {
@@ -157,9 +243,16 @@ async function loadTemplates(nextPage = 1) {
     if (request !== templateRequest) return;
     templates.value = data.items;
     total.value = data.total;
+    if (!data.items.length && nextPage > 1) return loadTemplates(1);
+    if (!data.items.length) useTemplate.value = false;
   } catch (e) {
-    if (request === templateRequest)
-      templateError.value = bizErrorMessage(e, "模板加载失败");
+    if (request === templateRequest) {
+      useTemplate.value = false;
+      templateError.value = bizErrorMessage(
+        e,
+        "暂时无法读取模板，仍可直接创建活动"
+      );
+    }
   } finally {
     if (request === templateRequest) loadingTemplates.value = false;
   }
@@ -170,12 +263,22 @@ function restore() {
     pending.value = store.pending();
     if (pending.value) {
       const b = pending.value.body;
+      useTemplate.value = "templateVersionId" in b;
+      const primary = b.places?.find(p => p.roleCode === "primary")?.inline;
       Object.assign(fields, {
         ...b,
+        ...b.instance,
+        isOnline: b.isOnline ?? false,
+        locationSupplement: primary?.instruction ?? "",
+        coordinate: primary?.coordinate,
+        registrationDeadline: beijingInput(
+          b.instance?.registrationDeadline ?? null
+        ),
+        content: b.instance?.content?.body ?? "",
         startAt: beijingInput(b.startAt),
-        endAt: beijingInput(b.endAt),
-        visibility: b.defaultPlaceVisibilityCode
+        endAt: beijingInput(b.endAt)
       });
+      if (!useTemplate.value) Object.assign(directSettings, b.instance);
     }
   } catch (e) {
     blocked.value = true;
@@ -202,7 +305,21 @@ async function submit() {
       busy.value = false;
       return;
     }
-    if (!chosen.value || !fields.visibility) {
+    if (
+      useTemplate.value
+        ? !chosen.value
+        : !activityTypes.value.some(t => t.code === fields.activityTypeCode)
+    ) {
+      error.value = useTemplate.value
+        ? "请重新选择可用的模板"
+        : "请选择可用的活动类型";
+      busy.value = false;
+      return;
+    }
+    if (
+      !organizations.value.some(o => o.organizationId === fields.organizationId)
+    ) {
+      error.value = "请重新选择可发起活动的组织";
       busy.value = false;
       return;
     }
@@ -217,7 +334,9 @@ async function submit() {
       return;
     }
     if (!pending.value) {
+      const defaults = settings.value;
       const instance = {
+        ...(!useTemplate.value ? { capacity: fields.capacity ?? null } : {}),
         ...(fields.registrationDeadline
           ? {
               registrationDeadline: beijingIso(fields.registrationDeadline)
@@ -230,18 +349,25 @@ async function submit() {
         ...(fields.content
           ? { content: asMarkdownContent(fields.content) }
           : {}),
-        genderRequirementCode: fields.genderRequirementCode,
-        requiresInsurance: fields.requiresInsurance,
-        registrationModeCode: fields.registrationModeCode,
-        visibilityCode: fields.visibilityCode,
-        defaultLocationRequired: fields.defaultLocationRequired,
-        defaultCheckInRadiusMeters: fields.defaultCheckInRadiusMeters
+        genderRequirementCode: defaults.genderRequirementCode,
+        requiresInsurance: defaults.requiresInsurance,
+        registrationModeCode: defaults.registrationModeCode,
+        visibilityCode: defaults.visibilityCode,
+        defaultLocationRequired: fields.isOnline
+          ? false
+          : defaults.defaultLocationRequired,
+        defaultCheckInRadiusMeters:
+          fields.isOnline || defaults.defaultLocationRequired === false
+            ? undefined
+            : defaults.defaultCheckInRadiusMeters
       };
       const record: PendingCreate = {
         body: {
           title: fields.title.trim(),
           organizationId: fields.organizationId,
-          templateVersionId: fields.templateVersionId,
+          ...(useTemplate.value
+            ? { templateVersionId: fields.templateVersionId }
+            : { activityTypeCode: fields.activityTypeCode }),
           operationKey: Array.from(
             crypto.getRandomValues(new Uint8Array(16)),
             byte => byte.toString(16).padStart(2, "0")
@@ -249,25 +375,28 @@ async function submit() {
           startAt: beijingIso(fields.startAt),
           endAt: beijingIso(fields.endAt),
           location: fields.location.trim(),
-          defaultPlaceVisibilityCode:
-            fields.visibility as AdminCreateSimpleActivityDto["defaultPlaceVisibilityCode"],
+          isOnline: fields.isOnline,
+          defaultPlaceVisibilityCode: "public" as const,
           ...(Object.values(instance).some(value => value !== undefined)
             ? { instance }
             : {}),
-          ...(fields.coordinate
+          ...(!fields.isOnline && fields.coordinate
             ? {
                 places: [
                   {
                     roleCode: "primary",
-                    visibilityCode:
-                      fields.visibility as AdminCreateSimpleActivityDto["defaultPlaceVisibilityCode"],
+                    visibilityCode: "public" as const,
                     inline: {
                       name: fields.location.trim(),
                       addressText: fields.location.trim(),
+                      instruction:
+                        fields.locationSupplement.trim() || undefined,
                       coordinate: fields.coordinate,
-                      checkInEligible: fields.defaultLocationRequired === true,
-                      ...(typeof fields.defaultCheckInRadiusMeters === "number"
-                        ? { radiusMeters: fields.defaultCheckInRadiusMeters }
+                      checkInEligible:
+                        defaults.defaultLocationRequired === true,
+                      ...(defaults.defaultLocationRequired === true &&
+                      typeof defaults.defaultCheckInRadiusMeters === "number"
+                        ? { radiusMeters: defaults.defaultCheckInRadiusMeters }
                         : {})
                     }
                   }
@@ -283,11 +412,16 @@ async function submit() {
     let id = pending.value.activityId;
     if (!id) {
       sent = true;
-      const { data } = await createSimpleActivity(pending.value.body);
+      const body = pending.value.body;
+      const { data } =
+        "templateVersionId" in body
+          ? await createSimpleActivity(body)
+          : await createDirectActivity(body);
       id = data.activityId;
       pending.value = { ...pending.value, activityId: id };
       store.putPending(pending.value);
     }
+    rememberOrganization(organizationKey, pending.value.body.organizationId);
     store.remember(id);
     store.clearPending();
     if (!accountInvalid.value) emit("created", id);
@@ -301,6 +435,7 @@ async function submit() {
       response &&
       response.status >= 400 &&
       response.status < 500 &&
+      response.status !== 408 &&
       response.data?.code !== 20162
     ) {
       // A definite rejection can be corrected; an uncertain result retains its exact command.
@@ -340,6 +475,7 @@ watch(fields, () => {
 onMounted(() => {
   restore();
   loadOrganizations();
+  if (!pending.value) void loadTypes();
   window.addEventListener("beforeunload", preventClose);
   window.addEventListener("storage", accountChanged);
 });
@@ -356,7 +492,7 @@ defineExpose({ busy });
     <div class="simple-create__intro">
       <SrvfFlowSteps :steps="flowSteps" :active="0" />
       <p class="form-hint text-center">
-        当前流程为一个场次、一个默认岗位，按先到先得分配名额；资格条件仍需满足，满额后可候补。创建后会显示实际名额与安排。
+        一个场次、一个岗位。符合条件的队员先到先得，满额后可候补。
       </p>
     </div>
     <el-alert
@@ -424,9 +560,14 @@ defineExpose({ busy });
     >
       <section class="form-section">
         <header class="form-section__head">
-          <h3>组织与模板</h3>
-          <span
-            >模板决定初始配置，创建后可核对本次活动的实际人数、地点和政策</span
+          <h3>承办组织与创建方式</h3>
+          <el-button
+            v-if="hasPerms('activity-template.read.catalog')"
+            link
+            type="primary"
+            :disabled="busy || !!pending"
+            @click="manageTemplates"
+            >管理常用模板</el-button
           >
         </header>
         <el-row :gutter="16">
@@ -437,7 +578,7 @@ defineExpose({ busy });
                 class="w-full"
                 :loading="loadingOrganizations"
                 placeholder="选择本人可发起的组织"
-                @change="loadTemplates(1)"
+                @change="changeOrganization"
               >
                 <el-option
                   v-if="
@@ -469,13 +610,91 @@ defineExpose({ busy });
             </el-form-item>
           </re-col>
           <re-col :value="12" :xs="24">
-            <el-form-item label="活动模板版本" prop="templateVersionId">
+            <el-form-item label="创建方式">
+              <el-radio-group v-model="useTemplate" aria-label="创建方式">
+                <el-radio-button :value="false">直接创建</el-radio-button>
+                <el-radio-button
+                  :value="true"
+                  :disabled="
+                    !pending &&
+                    (!fields.organizationId ||
+                      loadingTemplates ||
+                      !!templateError ||
+                      !templates.length)
+                  "
+                  >使用模板</el-radio-button
+                >
+              </el-radio-group>
+              <p
+                v-if="!pending && fields.organizationId"
+                class="form-hint"
+                role="status"
+              >
+                {{
+                  loadingTemplates
+                    ? "正在查询常用模板…"
+                    : templateError
+                      ? "模板暂时读不到，可以直接创建。"
+                      : templates.length
+                        ? "选模板可带入常用设置，只改这次活动也可以。"
+                        : "还没有可用模板。选好活动类型就能继续。"
+                }}
+              </p>
+            </el-form-item>
+          </re-col>
+          <re-col v-if="!useTemplate" :value="12" :xs="24">
+            <el-form-item label="活动类型" prop="activityTypeCode">
+              <el-select
+                v-model="fields.activityTypeCode"
+                filterable
+                placeholder="选择活动类型"
+                :loading="loadingTypes"
+                class="w-full"
+              >
+                <el-option
+                  v-if="pending"
+                  :value="fields.activityTypeCode"
+                  label="原已选活动类型（继续确认原请求）"
+                />
+                <el-option
+                  v-for="item in activityTypes"
+                  :key="item.code"
+                  :value="item.code"
+                  :label="item.label"
+                />
+              </el-select>
+              <div v-if="typeError" class="form-hint is-warning" role="alert">
+                {{ typeError
+                }}<el-button link type="primary" @click="loadTypes"
+                  >重试</el-button
+                >
+              </div>
+            </el-form-item>
+          </re-col>
+          <re-col v-if="!useTemplate" :value="12" :xs="24">
+            <el-form-item label="人数上限">
+              <el-input-number
+                v-model="fields.capacity"
+                :min="1"
+                :max="2147483647"
+                :precision="0"
+                :controls="false"
+                placeholder="留空不限人数"
+                class="w-full!"
+              />
+            </el-form-item>
+          </re-col>
+          <re-col v-else :value="24">
+            <el-form-item label="常用模板" prop="templateVersionId">
               <el-select
                 v-model="fields.templateVersionId"
                 class="w-full"
                 :loading="loadingTemplates"
                 :disabled="!fields.organizationId || !!templateError"
                 placeholder="选择适用于本次活动的模板版本"
+                @change="
+                  fields.visibilityCode = chosen?.visibilityCode ?? 'internal'
+                "
               >
                 <el-option
                   v-if="pending"
@@ -486,7 +705,7 @@ defineExpose({ busy });
                   v-for="t in templates"
                   :key="t.id"
                   :value="t.id"
-                  :label="`${t.family.name} · ${t.name}（第 ${t.version} 版）`"
+                  :label="templateLabel(t)"
                 />
               </el-select>
               <el-pagination
@@ -499,20 +718,10 @@ defineExpose({ busy });
                 :current-page="page"
                 @current-change="loadTemplates"
               />
-              <p
-                v-if="
-                  fields.organizationId &&
-                  !loadingTemplates &&
-                  !templateError &&
-                  !templates.length &&
-                  !pending
-                "
-                class="form-hint is-warning"
-              >
-                该组织当前没有可用的常规单场次模板，请联系模板维护人员。
-              </p>
-              <p v-else-if="chosen" class="form-hint">
-                已选第 {{ chosen.version }} 版。
+              <p v-if="chosen" class="form-hint">
+                选用第
+                {{ chosen.version }}
+                版。建好草稿后可修改本次名额和安排，不会改动模板。
               </p>
             </el-form-item>
           </re-col>
@@ -570,37 +779,21 @@ defineExpose({ busy });
           </re-col>
         </el-row>
         <el-row :gutter="16">
-          <re-col :value="16" :xs="24">
+          <re-col :value="24">
             <el-form-item label="活动地点" prop="location">
-              <el-input
-                v-model="fields.location"
-                maxlength="200"
-                show-word-limit
-                placeholder="填写便于参与者找到的地点"
-              />
-              <MapLocationPicker
+              <ActivityLocationField
+                :online="fields.isOnline"
+                :disabled="busy || !!pending || blocked"
                 :address="fields.location"
+                :supplement="fields.locationSupplement"
                 :longitude="fields.coordinate?.longitude"
                 :latitude="fields.coordinate?.latitude"
                 :coordinate-system="fields.coordinate?.coordinateSystemCode"
+                @mode="changeMode"
+                @address="fields.location = $event"
                 @select="selectLocation"
+                @supplement="fields.locationSupplement = $event"
               />
-            </el-form-item>
-          </re-col>
-          <re-col :value="8" :xs="24">
-            <el-form-item label="地点对谁可见" prop="visibility">
-              <el-select
-                v-model="fields.visibility"
-                class="w-full"
-                placeholder="请选择可见范围"
-              >
-                <el-option
-                  v-for="option in visibilityOptions"
-                  :key="option.value"
-                  :value="option.value"
-                  :label="option.label"
-                />
-              </el-select>
             </el-form-item>
           </re-col>
         </el-row>
@@ -609,17 +802,18 @@ defineExpose({ busy });
       <section class="form-section">
         <header class="form-section__head">
           <h3>报名与签到</h3>
-          <span>不选择的项目沿用模板配置</span>
+          <span v-if="useTemplate">没有填写的设置沿用模板</span>
         </header>
         <ActivityInstanceSettings
-          v-model:gender="fields.genderRequirementCode"
-          v-model:insurance="fields.requiresInsurance"
-          v-model:registration-mode="fields.registrationModeCode"
-          v-model:visibility="fields.visibilityCode"
-          v-model:location-required="fields.defaultLocationRequired"
-          v-model:radius="fields.defaultCheckInRadiusMeters"
+          v-model:gender="settings.genderRequirementCode"
+          v-model:insurance="settings.requiresInsurance"
+          v-model:registration-mode="settings.registrationModeCode"
+          v-model:visibility="settings.visibilityCode"
+          v-model:location-required="settings.defaultLocationRequired"
+          v-model:radius="settings.defaultCheckInRadiusMeters"
+          :online="fields.isOnline"
           class="lg:grid-cols-3"
-          inheritable
+          :inheritable="useTemplate"
         />
       </section>
 

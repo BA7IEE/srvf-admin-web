@@ -15,6 +15,7 @@ import {
   type AdminSimpleDraftResponseDto
 } from "@/api/srvf-simple-activity";
 import { bizErrorMessage } from "@/api/srvf-error";
+import { openTemplateManager } from "../templates/open";
 import CreateForm from "./create.vue";
 import {
   recoveryStore,
@@ -223,6 +224,12 @@ defineExpose({ openCreate });
       >
         {{ pending ? "继续上次创建" : "筹备单场次活动" }}
       </el-button>
+      <el-button
+        v-if="hasPerms('activity-template.read.catalog')"
+        :disabled="loading || !userId"
+        @click="openTemplateManager(userId)"
+        >管理常用模板</el-button
+      >
       <el-button
         aria-controls="activity-recent-drafts"
         :aria-expanded="recentOpen"

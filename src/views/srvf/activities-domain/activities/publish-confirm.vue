@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import {
+  activityVisibilityLabel,
+  type ActivityVisibility
+} from "./components/participation-settings";
 
 export type PublishConfirmModel = {
   /** 活动标题（只读展示） */
   title: string;
+  visibilityCode: ActivityVisibility | null;
   /** 本活动是否要求保险（后端 `requiresInsurance`，只读展示） */
   requiresInsurance: boolean;
 };
@@ -15,6 +20,7 @@ const props = withDefaults(
   {
     formInline: () => ({
       title: "",
+      visibilityCode: null,
       requiresInsurance: false
     })
   }
@@ -30,6 +36,11 @@ const newFormInline = ref(props.formInline);
       >」的发布操作吗？如需审核，审核通过后才会按活动设置显示和接受报名。
     </p>
 
+    <p>
+      活动可见范围　{{
+        activityVisibilityLabel(newFormInline.visibilityCode) ?? "无法识别"
+      }}
+    </p>
     <el-alert
       :type="newFormInline.requiresInsurance ? 'warning' : 'info'"
       :closable="false"

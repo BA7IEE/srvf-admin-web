@@ -1,4 +1,5 @@
-/** Read-only coverage of ea4a3579 proposal fields. Unknown/complex facts never disappear into approval. */
+/** 只展示已识别的冻结字段。未知内容必须阻止审核通过。 */
+import { activityVisibilityLabel } from "../../activities-domain/activities/components/participation-settings";
 import { metricFacts } from "./metrics";
 import { qualificationRuleFacts } from "./qualification-rules";
 import {
@@ -20,7 +21,9 @@ const activity: Shape = {
   organizationId: "承办组织标识|s",
   startAt: "开始时间|s",
   endAt: "结束时间|s",
-  location: "主地点|s",
+  location: "主地点或线上参与方式|s",
+  isOnline: "线上活动|b",
+  locationSupplement: "具体集合点|s?",
   description: "活动说明|s?",
   capacity: "人数上限|n?",
   genderRequirementCode: "性别要求|s?",
@@ -35,7 +38,7 @@ const activity: Shape = {
   locationLongitude: "经度|s?",
   locationLatitude: "纬度|s?",
   registrationModeCode: "报名方式|s?",
-  visibilityCode: "可见范围|s?",
+  visibilityCode: "活动可见范围|activityVisibility",
   defaultCheckInRadiusMeters: "默认签到半径（米）|n?",
   defaultLocationRequired: "默认要求定位|b?",
   archiveWaitingDays: "归档等待（天）|n"
@@ -73,6 +76,7 @@ const session = {
   startAt: "场次开始|s",
   endAt: "场次结束|s",
   locationText: "场次地点|s",
+  locationSupplement: "场次具体集合点|s?",
   meetingPoint: "集合点|s?",
   executionPoint: "执行点|s?",
   evacuationPoint: "撤离点|s?",
@@ -147,7 +151,7 @@ const place: Shape = {
   coordinateSystemCode: "坐标系|s?",
   providerCode: "地图来源|s?",
   providerPlaceId: "地图地点标识|s?",
-  visibilityCode: "可见范围|s",
+  visibilityCode: "地点可见范围|s",
   checkInEligible: "可用于签到|b",
   radiusMeters: "签到半径（米）|n?",
   sourcePresetId: "来源预设标识|s?",
@@ -175,7 +179,7 @@ const target: Record<string, Shape> = {
   selectedTemplateVersionId: "原选择模板版本标识|s?",
   activityPlaces: [place],
   contentVisibilitySummary: {
-    visibilityCode: "可见范围|s?",
+    visibilityCode: "活动可见范围|activityVisibility",
     isPublicRegistration: "公开报名|b"
   },
   metricRequirementCode: "指标要求|s?",
@@ -274,6 +278,11 @@ export function formatReviewTime(value: unknown) {
   return Number.isFinite(date) ? reviewTime.format(date) + "（北京时间）" : "";
 }
 
+export function frozenActivityVisibility(value: unknown) {
+  if (value === null) return activityVisibilityLabel(null);
+  return typeof value === "string" ? activityVisibilityLabel(value) : undefined;
+}
+
 export function frozenTitle(snapshot: Record<string, unknown>) {
   const activity = snapshot.activity;
   return objectValue(activity) &&
@@ -311,6 +320,12 @@ function render(
   if (typeof shape === "string") {
     const type = shape.split("|")[1];
     if (value === undefined) return invalid("缺少冻结字段");
+    if (type === "activityVisibility") {
+      const display = frozenActivityVisibility(value);
+      return display
+        ? { label, value: display, rawValue: String(value) }
+        : invalid("无法识别活动可见范围");
+    }
     if (type === "markdown") {
       if (value === null) return { label, value: "未填写" };
       if (
@@ -425,8 +440,10 @@ function render(
   }
   if (!objectValue(value)) return invalid("缺少有效冻结内容");
   const children = Object.entries(shape).flatMap(([name, child]) => {
+    // 线下和未填写的集合点在快照里可以省略；其他缺字段仍拦截。
+    if (!Object.hasOwn(value, name) && name === "locationSupplement") return [];
     const fact = render(
-      value[name],
+      !Object.hasOwn(value, name) && name === "isOnline" ? false : value[name],
       child,
       name,
       `${path}.${name}`,

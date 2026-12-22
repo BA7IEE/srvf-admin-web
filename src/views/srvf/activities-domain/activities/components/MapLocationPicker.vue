@@ -105,7 +105,7 @@ function confirm() {
 <template>
   <div>
     <p v-if="!mapConfigured()" class="text-sm text-gray-500">
-      地图服务尚未配置。可先填写地址。
+      地图暂不可用，请选择常用地点或稍后再试。
     </p>
     <el-button v-else type="primary" plain @click="open ? close() : start()">
       {{ open ? "关闭地图" : "地图选点" }}

@@ -1,3 +1,4 @@
+import * as activityDefaults from "../src/views/srvf/activities-domain/activities/utils/activity-defaults.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -101,7 +102,8 @@ function fixture(
         data: { memberId: owner ? "member" : "other", role: "ADMIN" }
       })
     },
-    "./MapLocationPicker.vue": {}
+    "./ActivityLocationField.vue": {},
+    "../utils/activity-defaults": activityDefaults
   };
   const exports = {};
   new Function("require", "exports", compiled)((name) => {
@@ -115,7 +117,7 @@ function fixture(
   return { editor, activity, rows, requests, mount };
 }
 
-test("draft: selecting B and editing text patches only B without coordinates", async () => {
+test("草稿切换到 B 后，拒绝仅替换地址，重新选点仅修改 B", async () => {
   const { editor, requests, mount } = fixture("draft");
   await mount();
   assert.equal(editor.eligible.value, true);
@@ -124,14 +126,18 @@ test("draft: selecting B and editing text patches only B without coordinates", a
   editor.selectPoint({ address: "A 未保存", longitude: 110, latitude: 20 });
   editor.choose("B");
   editor.address.value = "B 新地址";
+  assert.equal(editor.canSave.value,false);
+  await editor.save();
+  assert.equal(requests.some(([kind])=>kind==="patch"),false);
+  editor.selectPoint({address:"B 新地址",longitude:114.25,latitude:23.2});
   await editor.save();
   assert.deepEqual(requests.at(-1), [
     "patch",
     "activity",
     "B",
-    { locationText: "B 新地址" }
+    { locationText: "B 新地址",longitude:114.25,latitude:23.2 }
   ]);
-  assert.equal(editor.selected.value.longitude, 114.2);
+  assert.equal(editor.selected.value.longitude, 114.25);
 });
 
 test("published: map selection goes to review with only the selected session", async () => {
@@ -177,13 +183,13 @@ test("an organizer draft can opt into editing its only session without enabling 
   assert.equal(draft.editor.eligible.value, true);
   await draft.editor.load(1);
   draft.editor.choose("A");
-  draft.editor.address.value = "单场新地址";
+  draft.editor.selectPoint({address:"单场新地址",longitude:115.1,latitude:23.1});
   await draft.editor.save();
   assert.deepEqual(draft.requests.at(-1), [
     "patch",
     "activity",
     "A",
-    { locationText: "单场新地址" }
+    { locationText: "单场新地址",longitude:115.1,latitude:23.1 }
   ]);
 
   const published = fixture("published", options);
@@ -203,7 +209,7 @@ test("a switch to first-come prevents a stale organizer tab from editing its onl
   await mount();
   await editor.load(1);
   editor.choose("A");
-  editor.address.value = "旧页面更改地址";
+  editor.selectPoint({address:"旧页面更改地址",longitude:113.2,latitude:22.2});
   activity.allocationModeCode = "first_come";
   await editor.save();
   assert.equal(editor.open.value, false);
@@ -231,7 +237,7 @@ test("refuses to submit if B's point changed since selection", async () => {
   await mount();
   await editor.load(1);
   editor.choose("B");
-  editor.address.value = "B 新地址";
+  editor.selectPoint({address:"B 新地址",longitude:115,latitude:23.5});
   // Replace the server row; leave the originally selected object unchanged.
   rows[1] = { ...rows[1], longitude: 114.25 };
   await editor.save();
