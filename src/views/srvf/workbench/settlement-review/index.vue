@@ -18,6 +18,7 @@ import type {
 } from "../../../../../.generated/admin/types";
 import {
   contributionAdjustment,
+  reviewAttendanceLabel,
   reviewEvidenceText,
   finalReviewPermissionHint,
   reviewCommand,
@@ -601,12 +602,14 @@ onMounted(() => {
             row-key="id"
             empty-text="这版没有逐场次结果"
           >
-            <el-table-column
-              label="队员"
-              prop="member.label"
-              min-width="130"
-              fixed="left"
-            />
+            <el-table-column label="队员" min-width="130" fixed="left">
+              <template #default="{ row }">
+                <div>{{ row.member?.label || "队员信息待核对" }}</div>
+                <div class="mt-1 text-xs">
+                  {{ reviewAttendanceLabel(row.resultCode) }}
+                </div>
+              </template>
+            </el-table-column>
             <el-table-column label="场次" prop="session.name" min-width="118" />
             <el-table-column label="认定时长" min-width="158">
               <template #default="{ row }">

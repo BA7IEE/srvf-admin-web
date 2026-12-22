@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   contributionAdjustment,
   reviewEvidenceText,
+  reviewAttendanceLabel,
   reviewCommand,
   reviewStage,
   reviewStatus,
@@ -301,4 +302,17 @@ test("旧版审核响应没有来源或原因时不能断言未补录、未认�
     reviewEvidenceText({ isOnsite: true }).onsite,
     "是，补录原因暂未提供"
   );
+});
+
+test("逐人审核按送审结果区分缺席、到场和零时长离场，不根据分值或时长猜测", () => {
+  assert.equal(reviewAttendanceLabel("present"), "到场");
+  assert.equal(reviewAttendanceLabel("absent"), "缺席");
+  assert.equal(reviewAttendanceLabel("leave"), "请假");
+  assert.equal(
+    reviewAttendanceLabel("early_departure_zero"),
+    "提前离场（零时长）"
+  );
+  assert.equal(reviewAttendanceLabel("exempt"), "免计");
+  assert.equal(reviewAttendanceLabel("future"), "结果待核对");
+  assert.equal(reviewAttendanceLabel(undefined), "结果待核对");
 });

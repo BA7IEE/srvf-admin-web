@@ -15,6 +15,26 @@ export const stagePermission = {
 export type SettlementStage = keyof typeof stagePermission;
 export type SettlementDecision = "approve" | "return";
 
+// Zero hours can mean absence, exemption or an explicitly confirmed early departure.
+const attendanceLabels = new Map([
+  ["present", "到场"],
+  ["leave", "请假"],
+  ["absent", "缺席"],
+  ["cancelled", "已取消"],
+  ["not_selected", "未入选"],
+  ["waitlist_expired", "候补过期"],
+  ["review_expired", "审核过期"],
+  ["invitation_expired", "邀请过期"],
+  ["exempt", "免计"],
+  ["early_departure_zero", "提前离场（零时长）"]
+]);
+
+export function reviewAttendanceLabel(
+  resultCode?: AdminSettlementFrozenResultDto["resultCode"]
+) {
+  return attendanceLabels.get(resultCode ?? "") ?? "结果待核对";
+}
+
 type SettlementEvidence = Pick<
   AdminSettlementFrozenResultDto,
   "serviceHourSources" | "isOnsite" | "reviewNote" | "adjustmentReason"
