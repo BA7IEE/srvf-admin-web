@@ -373,6 +373,7 @@ async function load(edit = false, ownershipOnly = false) {
       accountInvalid.value = false;
       adjustOwnership.value = ownershipOnly;
       departmentDraft.value = a;
+      if (mine && legacy) rememberOpenedDraft();
       canSetDepartmentMetric.value =
         !mine && canReadDepartment.value && hasPerms("activity.update.record");
       departmentForm.type = a.activityTypeCode;

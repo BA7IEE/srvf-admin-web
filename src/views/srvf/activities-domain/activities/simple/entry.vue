@@ -34,7 +34,8 @@ const loading = ref(false);
 const pending = ref(false);
 const dialogOpen = ref(false);
 const recentOpen = ref(false);
-const hasMember = ref(false);
+const memberId = ref<string>();
+const hasMember = computed(() => !!memberId.value);
 const managedDrafts = ref<ManagedDraftListItem[]>([]);
 const managedLoading = ref(false);
 const managedError = ref("");
@@ -46,6 +47,7 @@ const rows = ref<
     id: string;
     draft?: AdminSimpleDraftResponseDto;
     managedStatus?: string;
+    managedTitle?: string;
     error?: string;
     loading?: boolean;
   }[]
@@ -72,13 +74,29 @@ async function loadRow(id: string) {
   row.loading = true;
   row.error = "";
   try {
-    if (managedDrafts.value.some(item => item.activityId === id)) {
-      const { data, code } = await getManagedChangeState(id);
+    // 列表只含当前页。刚打开的本人草稿可能在别页，也可能已有多个场次。
+    if (memberId.value) {
+      const managed = await getManagedChangeState(id).catch(cause => {
+        // 有些旧单场草稿仅能通过后台的本人草稿接口读取。
+        const response = cause?.response;
+        if (response?.status === 404 && response.data?.code === 20004)
+          return null;
+        throw cause;
+      });
       if (round !== generation) return;
-      if (code !== 0 || data.activity.id !== id || !data.publishReview)
-        throw new Error("暂时无法核对草稿状态");
-      row.managedStatus = reviewStatusLabel(data.publishReview.status);
-      return;
+      if (managed) {
+        const { data, code } = managed;
+        if (
+          code !== 0 ||
+          data.activity.id !== id ||
+          data.initiator?.id !== memberId.value ||
+          !data.publishReview
+        )
+          throw new Error("暂时无法核对草稿状态");
+        row.managedTitle = data.activity.title;
+        row.managedStatus = reviewStatusLabel(data.publishReview.status);
+        return;
+      }
     }
     const { data, code } = await getSimpleDraft(id);
     if (code !== 0 || data.activityId !== id)
@@ -132,7 +150,7 @@ async function load() {
   const round = ++generation;
   userId.value = "";
   rows.value = [];
-  hasMember.value = false;
+  memberId.value = undefined;
   managedDrafts.value = [];
   managedLoading.value = false;
   managedTotal.value = 0;
@@ -142,7 +160,7 @@ async function load() {
     const { data } = await getAdminMe();
     if (round !== generation) return;
     userId.value = data.userId;
-    hasMember.value = !!data.memberId;
+    memberId.value = data.memberId ?? undefined;
     pending.value = !!store().pending();
     rows.value = store()
       .recent()
@@ -208,7 +226,7 @@ function accountChanged(e: StorageEvent) {
     generation++;
     userId.value = "";
     rows.value = [];
-    hasMember.value = false;
+    memberId.value = undefined;
     managedDrafts.value = [];
     managedLoading.value = false;
     managedTotal.value = 0;
@@ -382,11 +400,17 @@ defineExpose({ openCreate });
             <el-tag>{{ statusLabel(row.draft.statusCode) }}</el-tag>
             <span>{{ reviewLabel(row.draft.review) }}</span>
           </template>
+          <template v-else-if="row.managedTitle">
+            <RouterLink class="text-primary" :to="simpleDraftPath(row.id)">{{
+              row.managedTitle
+            }}</RouterLink>
+            <span>{{ row.managedStatus }}</span>
+          </template>
           <span v-else>{{
             row.error || row.managedStatus || "最近打开的活动"
           }}</span>
           <el-button
-            v-if="!row.draft"
+            v-if="!row.draft && !row.managedTitle"
             link
             :loading="row.loading"
             @click="loadRow(row.id)"

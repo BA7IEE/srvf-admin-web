@@ -84,6 +84,7 @@ async function canLeaveQuestions() {
       {
         confirmButtonText: "放弃修改并离开",
         cancelButtonText: "继续编辑",
+        closeOnHashChange: false,
         type: "warning"
       }
     );

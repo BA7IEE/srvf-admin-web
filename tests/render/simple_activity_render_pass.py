@@ -17,6 +17,7 @@ BASE = os.environ.get("RP_BASE", "http://127.0.0.1:8848")
 SHOTS = Path(os.environ.get("RP_SHOT_DIR", "/tmp/srvf-simple-render"))
 LIST = "/srvf/activities-domain/activities"
 ID = "activity-fixture-0001"
+MULTI = "activity-multi-0002"
 ORG = "organization-fixture-0001"
 TEMPLATE = "template-version-fixture-0001"
 NOW = "2026-12-01T01:00:00.000Z"
@@ -49,6 +50,7 @@ def snapshot(body):
 class Fixture:
     def __init__(self):
         self.user = "organizer-fixture"
+        self.multi = False
         self.permissions = ["activity.create.record", "activity.update.record"]
         self.org_mode = "ok"
         self.template_mode = "ok"
@@ -76,7 +78,7 @@ class Fixture:
         if path == "/api/auth/v1/login":
             return ok({"accessToken": "fixture-only-token", "tokenType": "Bearer", "expiresIn": "2h", "refreshToken": "fixture-refresh", "refreshExpiresAt": "2099-01-01T00:00:00.000Z"})
         if path == "/api/admin/v1/me":
-            return ok({"userId": self.user, "username": "fixture", "email": None, "nickname": "测试组织者", "avatarKey": None, "role": "USER", "status": "ACTIVE", "lastLoginAt": None, "memberId": "member-fixture-0001"})
+            return ok({"userId": self.user, "username": "fixture", "email": None, "nickname": "测试组织者", "avatarKey": None, "role": "ADMIN" if self.multi else "USER", "status": "ACTIVE", "lastLoginAt": None, "memberId": "member-fixture-0001"})
         if path == "/api/system/v1/authz/me/effective-permissions":
             return ok({"permissions": self.permissions})
         if path.endswith("/activity-type-options"):
@@ -141,6 +143,23 @@ class Fixture:
                 if self.before_save_response:
                     self.before_save_response()
                 return ok(copy.deepcopy(self.draft))
+        if self.multi and method == "GET":
+            draft = {**self.draft, "id": MULTI, "updatedAt": NOW, "title": "第二页的多场草稿",
+                     "initiatorMemberId": "member-fixture-0001", "statusCode": "draft"}
+            if path == f"/api/app/v1/my/managed-activities/{MULTI}":
+                return ok({"activity": draft, "initiator": {"id": draft["initiatorMemberId"]},
+                           "counts": {"sessions": 2}, "publishReview": {"status": "returned"}})
+            if path == f"/api/admin/v1/activities/{MULTI}":
+                return ok(draft)
+            if path == f"/api/admin/v1/activities/{MULTI}/simple-draft":
+                self.unexpected.append((method, path))
+                return fail(20004, "单场表单不能查看多场草稿", 404)
+            if path == "/api/app/v1/my/managed-activities":
+                current = int(parse_qs(urlsplit(request.url).query)["page"][0])
+                items = [{"activityId": f"other-{i}", "relationship": "initiator", "title": f"其他草稿 {i}"} for i in range(10)]
+                if current == 2:
+                    items = [{"activityId": MULTI, "relationship": "initiator", "title": draft["title"]}]
+                return ok({"items": items, "page": current, "total": 11, "pageSize": 10})
         if path == f"/api/app/v1/my/managed-activities/{ID}" and method == "GET":
             return fail(20004, "不可通过队员端读取此活动", 404)
         if path == "/api/app/v1/my/managed-activities" and method == "GET":
@@ -382,6 +401,25 @@ def main():
         assert not f.unexpected, f.unexpected
         assert not page_errors, page_errors
         print("PASS entry: legacy list empty, refresh/account isolation, 404 keeps recovery link, removal only local, late response hidden after account switch")
+        # 本人从活动列表编辑旧版多场草稿，回到第一页时还能读审核状态，翻页不出现两行。
+        f.multi = True
+        f.user = "organizer-fixture"
+        page.goto(BASE + "/#" + LIST + f"/{MULTI}/simple-draft?edit=1")
+        page.reload()
+        expect(field(page, "活动标题")).to_have_value("第二页的多场草稿")
+        page.get_by_role("button", name="返回活动列表", exact=True).click()
+        recent.click()
+        item = entry.locator("li").filter(has_text="第二页的多场草稿")
+        expect(item).to_have_count(1)
+        expect(item).to_contain_text("审核已退回")
+        entry.locator(".el-pagination .btn-next").click()
+        expect(entry.locator(".el-pager .is-active")).to_have_text("2")
+        expect(item).to_have_count(1)
+        expect(item).to_contain_text("审核已退回")
+        expect(item.get_by_role("link")).to_be_visible()
+        assert not f.unexpected, f.unexpected
+        assert not page_errors, page_errors
+        print("PASS multi-session draft: owner edit, recent status and page 2 share one row")
         print(f"PASS all fixture render scenarios; screenshots: {SHOTS}; real backend integration: NOT RUN")
         browser.close()
 

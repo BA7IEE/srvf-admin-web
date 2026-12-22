@@ -245,7 +245,6 @@ function onFresh() {
 function deleteMenu(item: OpenTab | undefined, mode: TagCloseMode = "current") {
   if (!item) return;
   const previous = multiTags.value as OpenTab[];
-  const selected = activeTag.value as OpenTab | undefined;
   const remaining = tabsAfterClose(
     previous,
     item,
@@ -253,14 +252,26 @@ function deleteMenu(item: OpenTab | undefined, mode: TagCloseMode = "current") {
     fixedTags.length,
     isFixedTag.value
   );
-  if (remaining.length === previous.length) return;
+  return applyTabClose(remaining);
+}
 
-  useMultiTagsStoreHook().handleTags("equal", remaining);
-  if (selected && !remaining.includes(selected)) {
-    const next = remaining.at(-1);
-    if (next) navigateToTag(next);
-    else if (topPath) router.push(topPath);
+async function applyTabClose(remaining: OpenTab[], toHome = false) {
+  const previous = multiTags.value as OpenTab[];
+  const removed = new Set(previous.filter(tab => !remaining.includes(tab)));
+  if (!removed.size) return;
+  const selected = activeTag.value as OpenTab | undefined;
+  // 有未保存内容时，先让当前页面确认。取消或导航失败不动任何标签。
+  if (selected && removed.has(selected)) {
+    const next = toHome ? undefined : remaining.at(-1);
+    if (next) {
+      if (await navigateToTag(next)) return;
+    } else if (!topPath || (await router.push(topPath))) return;
   }
+  // 等待确认期间其他页面可能已打开，不能用旧数组覆盖它们。
+  useMultiTagsStoreHook().handleTags(
+    "equal",
+    (multiTags.value as OpenTab[]).filter(tab => !removed.has(tab))
+  );
   dynamicTagView();
   handleAliveRoute(route as ToRouteType);
 }
@@ -294,13 +305,12 @@ function onClickDrop(key, item, selectRoute?: OpenTab) {
       break;
     case 5:
       // 关闭全部标签页
-      useMultiTagsStoreHook().handleTags("splice", "", {
-        startIndex: fixedTags.length,
-        length: multiTags.value.length
-      });
-      router.push(topPath);
-      // router.push(fixedTags[fixedTags.length - 1]?.path);
-      handleAliveRoute(route as ToRouteType);
+      void applyTabClose(
+        (multiTags.value as OpenTab[]).filter(
+          (tab, index) => index < fixedTags.length || isFixedTag.value(tab)
+        ),
+        true
+      );
       break;
     case 6:
       // 内容区全屏
@@ -454,9 +464,9 @@ function openMenu(tag, e) {
 /** 触发tags标签切换 */
 function navigateToTag({ name, path, params, query }: OpenTab) {
   if (name) {
-    router.push({ name, params, query });
+    return router.push({ name, params, query });
   } else if (path) {
-    router.push({ path, query });
+    return router.push({ path, query });
   }
 }
 

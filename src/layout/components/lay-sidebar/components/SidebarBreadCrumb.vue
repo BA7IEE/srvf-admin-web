@@ -17,7 +17,8 @@ const getBreadcrumb = (): void => {
   // 标签和面包屑按同一组活动、筛选条件定位。
   const currentRoute =
     multiTags[findActiveTagIndex(multiTags, route)] ??
-    findRouteByPath(route.path, routes);
+    route.matched.at(-1) ??
+    route;
 
   // 当前路由的父级路径组成的数组
   const parentRoutes = getParentPaths(
@@ -87,11 +88,12 @@ watch(
   <el-breadcrumb v-else class="leading-12.5! select-none" separator="/">
     <transition-group name="breadcrumb">
       <el-breadcrumb-item
-        v-for="item in levelList"
+        v-for="(item, index) in levelList"
         :key="item.path"
         class="inline! items-stretch!"
       >
-        <a @click.prevent="handleLink(item)">
+        <span v-if="index === levelList.length - 1">{{ item.meta.title }}</span>
+        <a v-else @click.prevent="handleLink(item)">
           {{ item.meta.title }}
         </a>
       </el-breadcrumb-item>
