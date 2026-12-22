@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import RegistrationAttachmentsButton from "@/views/srvf/activities-domain/registrations/attachments-button.vue";
 import { bizErrorMessage } from "@/api/srvf-error";
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import {
   useRoute,
   useRouter,
@@ -59,6 +59,18 @@ const route = useRoute();
 const router = useRouter();
 const activityId = route.params.id as string;
 const questions = ref<InstanceType<typeof ActivityRegistrationQuestions>>();
+const questionsPending = computed(
+  () => !!questions.value?.busy || !!questions.value?.dirty
+);
+function protectQuestions(event: BeforeUnloadEvent) {
+  if (!questionsPending.value) return;
+  event.preventDefault();
+  event.returnValue = "";
+}
+onMounted(() => window.addEventListener("beforeunload", protectQuestions));
+onBeforeUnmount(() =>
+  window.removeEventListener("beforeunload", protectQuestions)
+);
 async function canLeaveQuestions() {
   if (questions.value?.busy) {
     message("正在核对报名表，请稍等。", { type: "warning" });
@@ -82,7 +94,7 @@ async function canLeaveQuestions() {
 }
 onBeforeRouteLeave(canLeaveQuestions);
 onBeforeRouteUpdate(
-  (to, from) => to.params.id === from.params.id || canLeaveQuestions()
+  (to, from) => to.fullPath === from.fullPath || canLeaveQuestions()
 );
 
 /**
@@ -217,7 +229,7 @@ async function fetchDetail() {
 
 /** 发布（draft → published；与活动列表共用 openPublishDialog：共享确认；成功后重拉详情） */
 function handlePublish() {
-  if (!detail.value) return;
+  if (!detail.value || questionsPending.value) return;
   openPublishDialog(
     {
       id: activityId,
@@ -239,7 +251,7 @@ function handleComplete() {
 }
 
 function handleCancel() {
-  if (!detail.value) return;
+  if (!detail.value || questionsPending.value) return;
   openCancelDialog({ id: activityId, title: detail.value.title }, fetchDetail);
 }
 
@@ -435,6 +447,12 @@ onMounted(async () => {
         </el-tag>
       </template>
       <template #actions>
+        <span
+          v-if="questions?.dirty"
+          class="text-sm text-(--el-color-warning)"
+          role="status"
+          >报名表有修改，请先保存或放弃，再发布或取消活动。</span
+        >
         <el-button
           v-if="
             detail.statusCode === 'draft' && hasPerms('activity.update.record')
@@ -452,6 +470,7 @@ onMounted(async () => {
           v-if="canPublish && detail.statusCode === 'draft'"
           class="cockpit-primary"
           type="primary"
+          :disabled="questionsPending"
           @click="handlePublish"
         >
           发布活动
@@ -475,9 +494,10 @@ onMounted(async () => {
         <el-dropdown
           v-if="canCancel && detail.statusCode !== 'cancelled'"
           trigger="click"
+          :disabled="questionsPending"
           @command="handleCancel"
         >
-          <el-button>更多操作</el-button>
+          <el-button :disabled="questionsPending">更多操作</el-button>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item command="cancel">

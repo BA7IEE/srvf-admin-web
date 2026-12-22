@@ -229,6 +229,18 @@ const rules: FormRules = {
 };
 
 let generation = 0;
+function rememberOpenedDraft() {
+  try {
+    recoveryStore(
+      localStorage,
+      sessionStorage,
+      location.origin,
+      userId.value
+    ).remember(id.value);
+  } catch {
+    storageWarning.value = "本设备未能保存找回记录，请收藏此详情链接后再离开。";
+  }
+}
 function showRegistrationFormSaved() {
   notice.value = "报名表已保存。";
   void load();
@@ -382,6 +394,7 @@ async function load(edit = false, ownershipOnly = false) {
         userId.value = me.data.userId;
         accountInvalid.value = false;
         if (canPlanDraft(id.value, me.data.memberId, detail)) {
+          rememberOpenedDraft();
           ownDraft.value = detail;
           return;
         }
@@ -392,6 +405,7 @@ async function load(edit = false, ownershipOnly = false) {
             detail.activity.allocationModeCode
           );
         if (!detail.draftCreationMode && (count > 1 || single)) {
+          rememberOpenedDraft();
           legacySessions.value = { title: detail.activity.title, single };
           return;
         }
@@ -406,6 +420,7 @@ async function load(edit = false, ownershipOnly = false) {
           detail &&
           canResumeSeparateDraft(id.value, me.data.memberId, detail, cause)
         ) {
+          rememberOpenedDraft();
           ownDraft.value = detail;
           return null;
         }
@@ -431,17 +446,7 @@ async function load(edit = false, ownershipOnly = false) {
         editing.value = true;
       }
     }
-    try {
-      recoveryStore(
-        localStorage,
-        sessionStorage,
-        location.origin,
-        userId.value
-      ).remember(result.data.activityId);
-    } catch {
-      storageWarning.value =
-        "本设备未能保存找回记录，请收藏此详情链接后再离开。";
-    }
+    rememberOpenedDraft();
     getSimpleOrganizations()
       .then(({ data }) => {
         if (round === generation)

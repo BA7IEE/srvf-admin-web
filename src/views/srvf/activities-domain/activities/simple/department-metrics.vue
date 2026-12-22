@@ -20,6 +20,7 @@ const props = defineProps<{
 const emit = defineEmits<{ saved: []; invalidate: [] }>();
 const choice = ref("");
 const busy = ref(false);
+const stale = ref(false);
 const problem = ref("");
 const current = ref<DepartmentMetric>();
 const options = ref<DepartmentMetricSet[]>([]);
@@ -44,6 +45,7 @@ async function check() {
   busy.value = true;
   problem.value = "";
   choice.value = "";
+  stale.value = false;
   current.value = undefined;
   try {
     const saved = await read();
@@ -88,6 +90,7 @@ async function save() {
   if (
     props.disabled ||
     busy.value ||
+    stale.value ||
     !choice.value ||
     baseline?.metricRequirementCode !== "unconfigured"
   )
@@ -118,8 +121,10 @@ async function save() {
       data.statusCode !== "draft" ||
       data.updatedAt !== props.updatedAt
     ) {
-      problem.value = "草稿有变化，请先重新读取草稿。";
-      current.value = undefined;
+      // 尚未发送保存请求，保留用户选择和离开保护，禁止再次提交过期内容。
+      stale.value = true;
+      problem.value =
+        "草稿有变化，成果要求未保存。请记下当前选择，重新读取草稿后再核对。";
       return;
     }
     sent = true;
@@ -184,7 +189,7 @@ async function save() {
       <template v-if="current?.metricRequirementCode === 'unconfigured'">
         <el-select
           v-model="choice"
-          :disabled="busy || disabled"
+          :disabled="busy || disabled || stale"
           aria-label="补充成果要求"
           placeholder="请选择成果要求"
           style="max-width: 320px"
@@ -199,7 +204,7 @@ async function save() {
         </el-select>
         <el-button
           type="primary"
-          :disabled="disabled || !choice"
+          :disabled="disabled || !choice || stale"
           :loading="busy"
           @click="save"
           >保存成果要求</el-button

@@ -309,7 +309,11 @@ export function templateHasOverrides(
 }
 
 export function sameFields(current: DraftFields, initial: DraftFields) {
-  return canonical(current) === canonical(initial);
+  const effective = (value: DraftFields) =>
+    value.defaultLocationRequired
+      ? value
+      : { ...value, defaultCheckInRadiusMeters: null };
+  return canonical(effective(current)) === canonical(effective(initial));
 }
 
 // 没有重选旧地点且未新开定位时，局部更新不发送地址和坐标。

@@ -246,6 +246,10 @@ test("不同的字段顺序不触发放弃编辑提示，切换定位开关不�
   const simple = {...draft,instance:{...draft.instance,defaultLocationRequired:false}};
   const original=fieldsFromDraft(simple);
   assert.deepEqual(saveBody(simple,{...original,defaultCheckInRadiusMeters:500}),saveBody(simple,original));
+  assert.equal(sameFields({...original,defaultCheckInRadiusMeters:500},original),true);
+  const active={...original,defaultLocationRequired:true,defaultCheckInRadiusMeters:100};
+  assert.equal(sameFields({...active,defaultCheckInRadiusMeters:500},active),false);
+  assert.equal(sameFields(active,original),false);
 });
 test("旧的未选点草稿可以单独修改标题或等级，修改地点或新开定位不能沿用缺失的坐标",()=>{
   const original=activityFields(draft,[]);
