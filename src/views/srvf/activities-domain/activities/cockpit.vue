@@ -190,9 +190,8 @@ const canCancel = hasPerms("activity.cancel.record");
 const canComplete = hasPerms("activity.complete.record");
 
 /**
- * 「完结活动」的显示条件 = 后端 complete 的两个前置条件（少判一条就是死按钮）：
- * published + 活动时间已结束。`phase` 直读后端派生值，前端不自算 endAt < now。
- * 活动一结束按钮就出现，正是最容易忘记完结、导致活动永远停在「已发布」的时刻。
+ * 仅在有完结权限、活动已发布且时间已结束时显示。phase 由后端判定。
+ * 有考勤场次还须先完成结算入账。确认时由后端锁定活动并复核，失败展示具体原因。
  */
 const showComplete = computed(
   () =>

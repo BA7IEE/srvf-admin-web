@@ -2,6 +2,7 @@ import { h } from "vue";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
+import { bizErrorMessage } from "@/api/srvf-error";
 import { addDialog } from "@/components/ReDialog";
 import { publishReceiptMessage } from "./publish-receipt";
 import PublishConfirm, {
@@ -83,16 +84,16 @@ export function openCompleteDialog(
   ElMessageBox.confirm(
     h("div", { class: "leading-6" }, [
       h("p", `确定要完结活动「${target.title}」吗？`),
-      h("p", { class: "mt-2 font-medium" }, "完结后："),
-      h("ul", { class: "mt-1 pl-4 list-disc text-xs" }, [
-        h("li", "不能再新增报名，待审报名也不能再通过"),
-        h("li", "参与核对、评价汇总等完结后才有的功能开始可用")
-      ]),
-      h("p", { class: "mt-2 font-medium" }, "会保留："),
-      h("ul", { class: "mt-1 pl-4 list-disc text-xs" }, [
-        h("li", "仍可继续补录和审核考勤"),
-        h("li", "既有报名、考勤与贡献值记录原样保留")
-      ])
+      h(
+        "p",
+        { class: "mt-2 font-medium" },
+        "有考勤场次的活动，请先在手机端整理考勤、封场并提交结算，等结算入账后再完结。"
+      ),
+      h(
+        "p",
+        { class: "mt-2" },
+        "完结后不能再补签退、作废打卡或补录到场队员，也不能再报名或通过待审报名。已入账的时长和贡献值不变。"
+      )
     ]),
     "完结活动",
     {
@@ -107,15 +108,10 @@ export function openCompleteDialog(
         message("活动已完结", { type: "success" });
         onDone();
       } catch (error: unknown) {
-        // 按钮已按「published + 已结束」两条前置显隐，还撞上 20030 基本只剩
-        // 「页面停留太久、状态被他人改过」这一种成因，所以文案直接指向刷新。
-        message(
-          activityBizErrorMessage(
-            error,
-            "完结失败：活动状态可能已被他人改动，请刷新后重试"
-          ),
-          { type: "error" }
-        );
+        // 保留接口给出的具体结算阻止原因，不能笼统提示刷新重试。
+        message(bizErrorMessage(error, "完结失败，请先核对考勤和结算状态"), {
+          type: "error"
+        });
         onDone();
       }
     })
