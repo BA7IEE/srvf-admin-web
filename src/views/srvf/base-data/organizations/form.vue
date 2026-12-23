@@ -124,7 +124,7 @@ defineExpose({ getRef, canSubmitNodeType });
           >
             <el-option
               v-if="showOriginal"
-              :label="`${originalNodeType}（原类别）`"
+              label="保留原类别"
               :value="originalNodeType"
               disabled
             />

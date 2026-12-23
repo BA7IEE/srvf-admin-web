@@ -1,3 +1,4 @@
+import { businessMessage } from "@/api/srvf-error";
 import { http } from "@/utils/http";
 import { activityBizErrorMessage } from "@/api/srvf-activity";
 
@@ -71,7 +72,7 @@ export const REGISTRATION_APPROVAL_HINT =
   "抽签或资格排序活动的场次和岗位，以分配结果为准。";
 
 const allocationApprovalHint =
-  "这条报名暂时无法审核（21038）。请核对报名记录中的场次和岗位信息。";
+  "这条报名暂时无法审核。请核对报名记录中的场次和岗位信息。";
 
 /**
  * 报名审核失败的专用文案。码源 = 后端 `biz-code.constant.ts` + handoff §2.1：
@@ -96,22 +97,18 @@ export function registrationReviewErrorMessage(
     error as { response?: { data?: { code?: unknown; message?: string } } }
   )?.response?.data;
   const code = Number(data?.code);
-  if (code === 21030)
-    return "这条报名刚被其他人处理过（21030），当前状态已经变了；列表已刷新，请按最新状态再决定";
-  if (code === 21033)
-    return "这条报名已经有考勤记录了，不能取消（21033）：如确需撤销，请先到「考勤」页签把对应的考勤记录删掉";
-  if (code === 21035) return "这个活动按岗位报名，必须先选岗位（21035）";
-  if (code === 17030)
-    return "该队员已停用（17030）：停用的队员不能报名，也不能通过审核";
+  if (code === 21030) return "报名状态有变化，请核对最新结果";
+  if (code === 21033) return "已有考勤记录，无法取消报名，请先核对考勤";
+  if (code === 21035) return "这个活动按岗位报名，必须先选岗位";
+  if (code === 17030) return "该队员已停用，停用的队员不能报名，也不能通过审核";
   if (code === 21038 && approve) return allocationApprovalHint;
   if (code === 21038)
-    return "这个活动只能由队员自己在 App 里报名（21038）：它启用了新版报名主链（有场次 / 报名表 / 岗位资格规则），后台代报名不适用，请引导队员自行提交";
+    return "这场活动需要队员本人从手机端选择场次、岗位并填写报名资料";
   if (code === 21040)
-    return "这名队员不满足该活动的资格条件（21040）：这不是填错了，改参数重试没用；需要先把等级 / 证书 / 保险等事实补齐再来";
-  if (code === 21041)
-    return "活动的资格规则配置有问题，系统无法安全判定（21041）：这不是操作问题，请联系运营检查该活动的资格规则配置";
+    return "该队员不符合报名要求，请核对等级、证书和保险等条件";
+  if (code === 21041) return "无法确认报名资格，请联系活动负责人核对报名条件";
   if (code === 26030)
-    return "该活动要求保险，这名队员当前没有覆盖活动日期的有效保险（26030）：请先到队员档案的「保险」页签处理，不要在这里挑选历史凭证";
+    return "该队员的保险未覆盖活动日期，请先到队员档案的保险页核对";
   return activityBizErrorMessage(error, fallback);
 }
 
@@ -138,18 +135,22 @@ export function bulkFailureText(
       return "活动还是草稿，需先发布";
     case 21038:
       if (approve) return allocationApprovalHint;
-      return "这条报名需要走 App 报名主链";
+      return "请队员从手机端提交报名";
     case 21040:
-      return "不满足活动资格条件（重试无用）";
+      return "不符合活动报名条件，请核对资格";
     case 21041:
-      return "活动资格规则配置有问题，需运营检查";
+      return "请联系负责人核对报名条件";
     case 26030:
       return "无覆盖活动日期的有效保险";
     case 30100:
       return "没有该操作的权限";
     default:
-      // 后端已给安全提示,拿不到映射时直出它比显示裸码强
-      return failure.message || `失败（${failure.code}）`;
+      // 批量失败和单条失败使用同一套中文提示。
+      return businessMessage(
+        failure.code,
+        failure.message,
+        "未能处理这条报名，请刷新核对"
+      );
   }
 }
 

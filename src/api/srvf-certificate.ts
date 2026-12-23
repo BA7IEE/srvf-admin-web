@@ -1,3 +1,4 @@
+import { bizErrorMessage } from "@/api/srvf-error";
 import { http } from "@/utils/http";
 import type { CertificateListItemDto } from "../../.generated/admin/types";
 
@@ -559,6 +560,6 @@ export function qualificationErrorMessage(
   )?.response?.data;
   const code = Number(data?.code);
   if (code === 18010 || code === 18002)
-    return `查不到这个判据（${code}）：大类或证书标准的 code 可能填错了或已下线——这不代表该队员不具备资质，请先核对判据配置`;
-  return data?.message ?? fallback;
+    return "暂时找不到证书类别或标准，请先核对设置，再判断队员是否符合条件";
+  return bizErrorMessage(error, fallback);
 }

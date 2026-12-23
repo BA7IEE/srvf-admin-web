@@ -1,3 +1,4 @@
+import { optionLabel } from "@/srvf-kit/utils/option-label";
 import { h, ref, computed, onMounted } from "vue";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
@@ -66,7 +67,7 @@ export const STANDARD_STATUS_TAG: Record<
 export const POLICY_STATUS_LABEL: Record<string, string> = {
   DRAFT: "草稿",
   ACTIVE: "生效中",
-  RETIRED: "已退役"
+  RETIRED: "已停用"
 };
 
 export const POLICY_STATUS_TAG: Record<
@@ -98,9 +99,9 @@ export function validityText(policy: RecognitionPolicy): string {
     case "FIXED_MONTHS":
       return `固定 ${policy.validityMonths ?? "?"} 个月`;
     case "EXPLICIT_REQUIRED":
-      return "建证时必填到期日";
+      return "登记时必填到期日";
     case "EXPLICIT_OPTIONAL":
-      return "建证时可填到期日";
+      return "登记时可填到期日";
     default:
       return policy.validityMode;
   }
@@ -148,11 +149,11 @@ export function useCertificateStandards() {
   const levelOptions = computed(() => dict.options("cert_sub_type"));
 
   function categoryLabel(code?: string | null) {
-    return dict.label("cert_type", code);
+    return optionLabel(dict, "cert_type", code);
   }
 
   function levelLabel(code?: string | null) {
-    return dict.label("cert_sub_type", code);
+    return optionLabel(dict, "cert_sub_type", code);
   }
 
   /**
@@ -295,11 +296,11 @@ export function useCertificateStandards() {
   function confirmStandardCode(code: string): Promise<boolean> {
     return ElMessageBox.prompt(
       h("div", { class: "leading-6" }, [
-        h("p", null, ["即将创建证书标准，code 为 ", h("b", null, code), "。"]),
+        h("p", null, ["即将创建证书标准，编号为 ", h("b", null, code), "。"]),
         h(
           "p",
           { style: "margin-top:8px" },
-          "这个 code 创建后永久占用：不能修改，软删也不会释放它。岗位要求、活动门槛、外部系统都可能引用它。"
+          "编号一经创建就不能修改，即使删除标准也不能再次使用。请核对后再确认。"
         ),
         h(
           "p",
@@ -312,9 +313,9 @@ export function useCertificateStandards() {
         confirmButtonText: "确认创建",
         cancelButtonText: "返回修改",
         type: "warning",
-        inputPlaceholder: "在此重新输入 code",
+        inputPlaceholder: "请再次输入标准编号",
         inputValidator: (val: string) =>
-          val === code ? true : "与上面的 code 不一致，请原样重输"
+          val === code ? true : "两次输入的编号不一致，请重新输入"
       }
     )
       .then(() => true)
@@ -405,7 +406,9 @@ export function useCertificateStandards() {
               if (curData.levelCode) body.levelCode = curData.levelCode;
               if (curData.parentId) body.parentId = curData.parentId;
               await createCertificateStandard(body);
-              message("已创建为草稿，启用后才能用于建证", { type: "success" });
+              message("已创建为草稿，启用后才能用于登记证书", {
+                type: "success"
+              });
             }
             done();
             refreshAll();
@@ -427,8 +430,8 @@ export function useCertificateStandards() {
     const detail =
       next === "ACTIVE"
         ? row.status === "DRAFT"
-          ? "启用后这个标准就能用于建证与审核了。注意：启用之后，它的类型 / 大类 / 等级 / 父级 / 是否本会颁发将永久不可修改。"
-          : "重新启用后，这个标准会重新出现在建证与审核的选项里。"
+          ? "启用后不能再修改类型、大类、等级、上级分组或是否由本会颁发。请确认信息无误。"
+          : "重新启用后，这个标准会重新出现在登记证书与审核的选项里。"
         : "停用后它不会再出现在新建证书的选项里；已经建好的证书不受影响，仍然有效。";
     ElMessageBox.confirm(detail, `${action}证书标准「${row.name}」`, {
       confirmButtonText: `确定${action}`,
@@ -451,7 +454,7 @@ export function useCertificateStandards() {
 
   function handleDeleteStandard(row: CertificateStandard) {
     ElMessageBox.confirm(
-      `删除后它不再出现在任何列表里；但它的 code「${row.code}」仍被永久占用，不能再被新标准使用。\n若它下面还挂着子标准、认定规则、证书申报或已建的证书，后端会拒绝删除——那种情况请改用「停用」。`,
+      `删除后将不再显示此标准，编号也不能再次使用。\n如果还有下级标准、认定规则、证书申请或已发证书，将无法删除，请改用「停用」。`,
       `删除证书标准「${row.name}」`,
       {
         confirmButtonText: "确定删除",
@@ -564,7 +567,7 @@ export function useCertificateStandards() {
     const isEdit = title === "编辑";
     const standardId = selectedStandard.value.id;
     addDialog({
-      title: isEdit ? `编辑认定规则 v${row?.version}` : "新建认定规则版本",
+      title: isEdit ? `编辑第 ${row?.version} 版认定规则` : "新建认定规则版本",
       width: "720px",
       top: "5vh",
       class: "srvf-form-dialog",
@@ -641,13 +644,13 @@ export function useCertificateStandards() {
     if (row.standardId !== selectedStandard.value?.id) return;
     const current = policyList.value.find(p => p.status === "ACTIVE");
     const lines = [
-      `证书标准：${selectedStandard.value.name}（${selectedStandard.value.code}）`,
-      `· 版本 v${row.version} 将成为这个标准唯一生效的认定规则。`,
+      `证书标准：${selectedStandard.value.name}`,
+      `· 第 ${row.version} 版将成为这个标准唯一生效的认定规则。`,
       current
-        ? `· 当前生效的 v${current.version} 会在同一个事务里被退役。`
-        : "· 这个标准目前还没有生效规则，激活后即可用于建证与审核。",
-      "· 已经按旧版本认定过的历史证书不受影响——审核当时锁定的规则就是它终身的依据。",
-      "· 激活后本版本变为只读，不能再修改；要改认可范围请另建新版本。"
+        ? `· 当前使用的第 ${current.version} 版会自动停用。`
+        : "· 这个标准目前还没有生效规则，激活后即可用于登记证书与审核。",
+      "· 已认定的证书仍按审核时的规则计算。",
+      "· 启用后这一版不能再修改。需要改动时，请另建新版本。"
     ];
     ElMessageBox.confirm(
       h(
@@ -655,7 +658,7 @@ export function useCertificateStandards() {
         { class: "leading-6" },
         lines.map(t => h("div", null, t))
       ) as unknown as string,
-      `激活认定规则 v${row.version}`,
+      `启用第 ${row.version} 版认定规则`,
       {
         confirmButtonText: "确定激活",
         cancelButtonText: "取消",
@@ -686,7 +689,7 @@ export function useCertificateStandards() {
   function handleDeletePolicy(row: RecognitionPolicy) {
     if (row.standardId !== selectedStandard.value?.id) return;
     ElMessageBox.confirm(
-      `确定要删除「${selectedStandard.value.name}」（${selectedStandard.value.code}）的草稿版本 v${row.version} 吗？只有草稿能删，删除后不影响任何已生效或已退役的版本。`,
+      `确定要删除「${selectedStandard.value.name}」的第 ${row.version} 版草稿吗？删除草稿不会影响已生效或已停用的版本。`,
       "删除认定规则",
       {
         confirmButtonText: "确定删除",

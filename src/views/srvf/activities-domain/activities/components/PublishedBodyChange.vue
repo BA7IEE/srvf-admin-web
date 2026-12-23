@@ -65,7 +65,7 @@ async function submit() {
       reply.data.requestType !== "change" ||
       reply.data.status !== "pending"
     )
-      throw new Error("未取得本活动的变更回执，请刷新核对。");
+      throw new Error("未能确认活动的修改结果，请刷新核对。");
     editing.value = false;
     visible.value = false;
     notice.value = "正文变更已提交审核。";

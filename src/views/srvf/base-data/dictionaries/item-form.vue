@@ -40,7 +40,7 @@ const newFormInline = ref(props.formInline);
 
 const rules: FormRules = {
   code: [
-    { required: true, message: "请输入条目 code", trigger: "blur" },
+    { required: true, message: "请填写选项编号", trigger: "blur" },
     {
       pattern: /^[a-z0-9][a-z0-9_-]*$/,
       message: "小写字母 / 数字 / 下划线 / 中横线，字母或数字开头",
@@ -77,12 +77,16 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
       <re-col>
-        <el-form-item label="条目 code" prop="code">
+        <el-form-item
+          label="选项编号（英文，用于系统识别）"
+          label-width="auto"
+          prop="code"
+        >
           <el-input
             v-model="newFormInline.code"
             :disabled="newFormInline.isEdit"
             clearable
-            placeholder="同类型下唯一，如 mountain_rescue"
+            placeholder="同一类型下不能重复"
           />
         </el-form-item>
       </re-col>
@@ -96,7 +100,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
       <re-col>
-        <el-form-item label="父级条目">
+        <el-form-item label="上级选项">
           <el-tree-select
             v-model="newFormInline.parentId"
             :disabled="newFormInline.isEdit"
@@ -107,7 +111,7 @@ defineExpose({ getRef });
             :render-after-expand="false"
             clearable
             filterable
-            placeholder="留空 = 顶级条目；可选当前类型下任意已有条目"
+            placeholder="留空时作为第一级选项"
           />
         </el-form-item>
       </re-col>

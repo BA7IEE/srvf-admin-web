@@ -1,0 +1,137 @@
+// 中文名称仅供筛选。发送请求时保留原有精确匹配值，也兼容手工指定的自定义权限。
+function filterChoices(items: [string, string][]) {
+  const codes = new Map(items.map(([code, name]) => [name, code]));
+  return {
+    codeFor(input: string) {
+      return codes.get(input) ?? input;
+    },
+    suggest(query: string, done: (options: { value: string }[]) => void) {
+      const keyword = query.trim().toLowerCase();
+      done(
+        items
+          .filter(
+            ([code, name]) => name.includes(keyword) || code.includes(keyword)
+          )
+          .map(([, value]) => ({ value }))
+      );
+    }
+  };
+}
+
+export const permissionModules = filterChoices([
+  ["org", "组织架构"],
+  ["member", "队员"],
+  ["member-profile", "队员详细档案"],
+  ["emergency-contact", "紧急联系人"],
+  ["membership", "组织归属"],
+  ["position-rule", "职务设置规则"],
+  ["position", "职务"],
+  ["position-assignment", "职务任命"],
+  ["supervision-assignment", "分管安排"],
+  ["member-portrait", "队员标准照"],
+  ["activity", "活动"],
+  ["activity-time-policy", "时长规则"],
+  ["contribution-policy", "贡献分规则"],
+  ["contribution-shadow-mapping", "贡献分新旧规则对应关系"],
+  ["contribution-shadow", "贡献分核对"],
+  ["activity-review", "活动发布审核"],
+  ["activity-responsibility", "活动负责人"],
+  ["activity-registration", "活动报名"],
+  ["attendance", "考勤"],
+  ["contribution", "贡献值计算"],
+  ["activity-metric", "成果统计项目"],
+  ["activity-template", "活动模板"],
+  ["certificate", "队员证书"],
+  ["certificate-standard", "证书标准"],
+  ["certificate-recognition-policy", "证书认定规则"],
+  ["recruitment-cycle", "招新轮次"],
+  ["recruitment-application", "招新报名"],
+  ["team-join-cycle", "入队轮次"],
+  ["team-join-application", "入队申请"],
+  ["team-insurance-policy", "团队保单"],
+  ["member-insurance", "队员保险"],
+  ["content", "文章"],
+  ["notification", "通知"],
+  ["announcement-import", "公告导入"],
+  ["attachment", "附件"],
+  ["attachment-config", "附件设置"],
+  ["user", "登录账号"],
+  ["rbac", "角色与权限"],
+  ["service-principal", "外部系统账号"],
+  ["delegation-grant", "委托授权"],
+  ["role-binding", "授权范围"],
+  ["authz", "权限诊断"],
+  ["audit-log", "操作日志"],
+  ["sms-send-log", "短信记录"],
+  ["sms-setting", "短信设置"],
+  ["wechat-setting", "小程序设置"],
+  ["wecom-setting", "企业微信设置"],
+  ["realname-setting", "身份核验设置"],
+  ["storage-setting", "文件存储设置"],
+  ["dict", "选项管理"],
+  ["meta", "名称查询"]
+]);
+
+export const permissionResources = filterChoices([
+  ["node", "分队或小组"],
+  ["account", "关联账号"],
+  ["identity", "身份信息"],
+  ["record", "业务记录"],
+  ["status", "启用状态"],
+  ["sensitive", "敏感信息"],
+  ["definition", "项目设置"],
+  ["history", "历史记录"],
+  ["read", "查看"],
+  ["catalog", "目录"],
+  ["calculate", "试算"],
+  ["version", "版本"],
+  ["confirm", "确认"],
+  ["correct", "更正"],
+  ["select", "选择"],
+  ["recognize", "认定"],
+  ["prepare", "准备结算"],
+  ["approval", "批准记录"],
+  ["evidence", "核对材料"],
+  ["window", "核对时段"],
+  ["disposition", "差异处理"],
+  ["emergency", "紧急活动"],
+  ["request", "审核申请"],
+  ["sheet", "考勤表"],
+  ["rule", "计算规则"],
+  ["set", "统计项目组合"],
+  ["rule-binding", "成果计算设置"],
+  ["assessment", "综合评定"],
+  ["threshold", "招新要求"],
+  ["member", "队员"],
+  ["single", "单人发号"],
+  ["manual", "人工核对"],
+  ["certificate", "证书"],
+  ["gate", "入队考核"],
+  ["other", "他人保险"],
+  ["wecom", "企业微信"],
+  ["sms", "短信"],
+  ["template", "消息模板"],
+  ["activity", "活动照片"],
+  ["content-file", "文章附件"],
+  ["content-image", "文章图片"],
+  ["mime", "文件格式"],
+  ["size-limit", "文件大小上限"],
+  ["type", "类别"],
+  ["phone", "手机号"],
+  ["password", "登录密码"],
+  ["role", "角色"],
+  ["wechat", "微信"],
+  ["role-permission", "角色权限"],
+  ["permission", "权限"],
+  ["user-role", "账号角色"],
+  ["credential", "外部系统密钥"],
+  ["config", "权限设置"],
+  ["decision", "权限判断"],
+  ["entry", "日志"],
+  ["list", "列表"],
+  ["singleton", "服务设置"],
+  ["credentials", "服务密钥"],
+  ["connection", "连接检查"],
+  ["item", "下拉选项"],
+  ["label", "名称"]
+]);

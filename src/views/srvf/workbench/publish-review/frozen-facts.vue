@@ -1,20 +1,33 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import type { FrozenFact } from "./snapshot";
 defineOptions({ name: "SrvfFrozenReviewFacts" });
-defineProps<{ facts: FrozenFact[] }>();
+const props = defineProps<{ facts: FrozenFact[] }>();
+const visible = computed(() => props.facts.filter(f => !f.technical));
+const technical = computed(() =>
+  props.facts.filter(f => f.technical || f.rawValue !== undefined)
+);
 </script>
 
 <template>
   <dl class="frozen-facts">
-    <div v-for="(fact, index) in facts" :key="index" class="frozen-fact">
+    <div v-for="(fact, index) in visible" :key="index" class="frozen-fact">
       <dt>{{ fact.label }}</dt>
       <dd>
         <SrvfFrozenReviewFacts v-if="fact.children" :facts="fact.children" />
         <span v-else>{{ fact.value }}</span>
-        <small v-if="fact.rawValue">原值：{{ fact.rawValue }}</small>
       </dd>
     </div>
   </dl>
+  <details v-if="technical.length">
+    <summary>技术详情（仅排查用）</summary>
+    <dl class="frozen-facts">
+      <div v-for="(fact, index) in technical" :key="index" class="frozen-fact">
+        <dt>{{ fact.label }}</dt>
+        <dd>{{ fact.rawValue ?? fact.value }}</dd>
+      </div>
+    </dl>
+  </details>
 </template>
 
 <style scoped lang="scss">
@@ -28,9 +41,9 @@ defineProps<{ facts: FrozenFact[] }>();
   border-bottom: 1px solid var(--el-border-color-lighter);
 }
 
-small {
-  display: block;
+summary {
   color: var(--el-text-color-secondary);
+  cursor: pointer;
 }
 
 dt {

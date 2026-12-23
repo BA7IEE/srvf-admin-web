@@ -7,9 +7,9 @@ function definitions(){return JSON.parse(readFileSync(new URL('./fixtures/policy
 const text=facts=>JSON.stringify(facts);
 test('complete time rules show every rule group and each supplied role/source',()=>{
   const value=text(rules.timePolicyFacts(definitions().time));
-  for(const expected of ['默认时长分类','志愿服务','身份分类映射','volunteer','trainee','培训','允许拆分',
-    '准备时段','不计入','值勤时段','组织活动','路途时段','人工认定','60 秒','向下取整',
-    '签到签退记录','服务时段','附件','需要人工认定','调整原因','调整证据'])assert(value.includes(expected),expected);
+  for(const expected of ['默认时长分类','志愿服务','按考勤角色计算','volunteer','trainee','培训','允许拆分',
+    '准备时段','不计入','值勤时段','组织活动','路途时段','人工认定','60 秒','不足的部分不计入',
+    '签到签退记录','出勤时段','附件','需要人工认定','调整原因','调整所需证明'])assert(value.includes(expected),expected);
 });
 test('complete contribution rules preserve decimal strings and inclusive/open-ended boundaries',()=>{
   const value=text(rules.contributionPolicyFacts(definitions().contribution));
@@ -20,8 +20,8 @@ test('complete contribution rules preserve decimal strings and inclusive/open-en
 test('manual adjustment disabled and empty mappings are explicit facts, not missing content',()=>{
   const t=definitions().time;t.roleMappings=[];t.manualAdjustment={enabled:false};
   t.evidence.requireManualRecognition=false;t.specialIntervals.travel={mode:'exclude'};
-  const value=text(rules.timePolicyFacts(t));assert(value.includes('不允许'));assert(value.includes('无单独映射'));
-  const c=definitions().contribution;c.roleRules=[];assert(text(rules.contributionPolicyFacts(c)).includes('无单独身份规则'));
+  const value=text(rules.timePolicyFacts(t));assert(value.includes('不允许'));assert(value.includes('没有单独设置，按默认分类计算'));
+  const c=definitions().contribution;c.roleRules=[];assert(text(rules.contributionPolicyFacts(c)).includes('无单独的角色规则'));
 });
 test('unknown or omitted rules cannot silently become a supported policy preview',()=>{
   for(const mutate of [t=>delete t.evidence,t=>t.hiddenMultiplier=2,t=>t.specialIntervals.travel.mode='automatic',

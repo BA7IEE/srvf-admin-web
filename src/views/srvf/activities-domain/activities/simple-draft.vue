@@ -15,7 +15,7 @@ import { ElMessageBox, type FormInstance, type FormRules } from "element-plus";
 import { SrvfDetailShell } from "@/srvf-kit";
 import { hasPerms } from "@/utils/auth";
 import { getAdminMe } from "@/api/user";
-import { bizErrorMessage } from "@/api/srvf-error";
+import { bizErrorMessage, friendlyText } from "@/api/srvf-error";
 import SessionLocationEditor from "./components/SessionLocationEditor.vue";
 import ActivityDraftFields from "./components/ActivityDraftFields.vue";
 import ActivityRegistrationQuestions from "./components/ActivityRegistrationQuestions.vue";
@@ -743,7 +743,10 @@ async function submit() {
     target = saveBody(original, fields);
   } catch (e) {
     saving.value = false;
-    error.value = e instanceof Error ? e.message : "请核对活动地点。";
+    error.value = friendlyText(
+      e instanceof Error ? e.message : null,
+      "请核对活动地点。"
+    );
     return;
   }
   let sent = false;
@@ -753,7 +756,7 @@ async function submit() {
     sent = true;
     const result = await saveSimpleDraft(id.value, target);
     if (round !== generation || accountInvalid.value) return;
-    if (result.code !== 0) throw new Error("保存回执无效，请重新读取核对。");
+    if (result.code !== 0) throw new Error("还没确认保存结果，请刷新核对。");
     const data = reviewDraft(result.data, id.value);
     draft.value = data;
     editing.value = false;

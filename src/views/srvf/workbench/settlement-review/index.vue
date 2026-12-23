@@ -14,7 +14,7 @@ import { useApprovalTodos } from "../utils/todos";
 import { forEachVisible } from "@/srvf-kit/utils/page-reads";
 import type { AxiosError } from "axios";
 import { dayjs } from "element-plus";
-import { bizErrorMessage } from "@/api/srvf-error";
+import { bizErrorMessage, businessMessage } from "@/api/srvf-error";
 import {
   canEditContribution,
   contributionChanges,
@@ -199,7 +199,7 @@ const timeLabels: Record<string, string> = {
   volunteer_service: "志愿服务",
   training: "培训",
   organization: "组织工作",
-  non_creditable: "不计入工时"
+  non_creditable: "不计入时长"
 };
 
 function refreshCounts(request: number) {
@@ -271,7 +271,11 @@ async function loadList(nextPage = page.value) {
       !Number.isSafeInteger(result.data.total) ||
       result.data.total < 0
     ) {
-      listError.value = result.message || "结算列表加载失败";
+      listError.value = businessMessage(
+        result.code,
+        result.message,
+        "结算列表加载失败"
+      );
       return;
     }
     rows.value = result.data.items;
@@ -321,7 +325,11 @@ async function loadDetail(row: ReviewRow, nextPage = detailPage.value) {
       result.code !== 0 ||
       result.data?.version.id !== row.settlementVersionId
     ) {
-      detailError.value = result.message || "结算详情加载失败";
+      detailError.value = businessMessage(
+        result.code,
+        result.message,
+        "结算详情加载失败"
+      );
       return;
     }
     detail.value = result.data;
@@ -418,10 +426,18 @@ async function loadLedger(nextPage = 1) {
     if (result.code === 0 && result.data) {
       ledger.value = result.data.items;
       ledgerTotal.value = result.data.total;
-    } else ledgerError.value = result.message || "正式账本加载失败";
+    } else
+      ledgerError.value = businessMessage(
+        result.code,
+        result.message,
+        "暂时无法加载已生效的时长明细"
+      );
   } catch (error) {
     if (request === ledgerRequest && selected.value === row)
-      ledgerError.value = bizErrorMessage(error, "正式账本加载失败");
+      ledgerError.value = bizErrorMessage(
+        error,
+        "暂时无法加载已生效的时长明细"
+      );
   } finally {
     if (request === ledgerRequest) ledgerLoading.value = false;
   }
@@ -511,7 +527,12 @@ async function decide() {
       pending.value = null;
       const hint = finalReviewPermissionHint(request, result.code);
       decisionError.value =
-        hint ?? (result.message || "审核未完成，请刷新后核对。");
+        hint ??
+        businessMessage(
+          result.code,
+          result.message,
+          "审核未完成，请刷新后核对。"
+        );
       if (hint) {
         dialog.value = null;
         void loadDetail(value);
@@ -827,7 +848,7 @@ onMounted(() => {
             <el-descriptions-item label="场次参与人次">{{
               detail.version.sessionParticipationCount
             }}</el-descriptions-item>
-            <el-descriptions-item label="封场时间">{{
+            <el-descriptions-item label="锁定考勤时间">{{
               formatDate(
                 detail.sealRevisions.find(
                   seal => seal.id === detail?.version.evidenceSealId
@@ -883,7 +904,7 @@ onMounted(() => {
                     v-for="bucket in row.timeBuckets"
                     :key="bucket.categoryCode"
                   >
-                    {{ timeLabels[bucket.categoryCode] || bucket.categoryCode }}
+                    {{ timeLabels[bucket.categoryCode] || "其他时长" }}
                     {{ durationText(bucket.recognizedSeconds) }}
                   </div>
                 </div>
@@ -1056,7 +1077,7 @@ onMounted(() => {
             >
           </div>
           <template v-if="detail.version.statusCode === 'approved'">
-            <h3 class="mt-5 mb-2 text-base font-semibold">账本入账</h3>
+            <h3 class="mt-5 mb-2 text-base font-semibold">时长入账</h3>
             <el-alert
               v-if="batchError"
               :title="batchError"
@@ -1074,11 +1095,11 @@ onMounted(() => {
                 v-if="batch.effective"
                 :disabled="ledgerLoading"
                 @click="loadLedger()"
-                >查看正式工时</el-button
+                >查看已生效时长</el-button
               >
             </template>
             <template v-if="showLedger && batch?.effective">
-              <h4 class="mt-3 mb-2 font-semibold">本活动的正式工时分录</h4>
+              <h4 class="mt-3 mb-2 font-semibold">已生效时长明细</h4>
               <el-alert
                 v-if="ledgerError"
                 :title="ledgerError"
@@ -1091,7 +1112,7 @@ onMounted(() => {
                 v-loading="ledgerLoading"
                 :data="ledger"
                 row-key="entryKey"
-                empty-text="暂无已生效工时分录"
+                empty-text="暂无已生效时长明细"
               >
                 <el-table-column label="队员" min-width="125">
                   <template #default="{ row }">
@@ -1107,7 +1128,7 @@ onMounted(() => {
                   }}</template>
                 </el-table-column>
                 <el-table-column
-                  label="工时增减（小时）"
+                  label="时长增减（小时）"
                   prop="serviceHoursDelta"
                   min-width="140"
                 />
@@ -1116,7 +1137,7 @@ onMounted(() => {
                   prop="creditedPointsDelta"
                   min-width="135"
                 />
-                <el-table-column label="本版分录" min-width="100">
+                <el-table-column label="本次入账" min-width="100">
                   <template #default="{ row }">{{
                     row.postingBatchId === batch.id ? "是" : "—"
                   }}</template>
@@ -1151,7 +1172,7 @@ onMounted(() => {
             ? "退回后，提交人可修改并重新送审。"
             : stage === "first"
               ? "通过后，这一版本交给终审人员。"
-              : "终审通过后会进入账本处理。"
+              : "终审通过后将办理时长入账。"
         }}
       </p>
       <div v-if="stage === 'first' && edits.size" class="mb-3">

@@ -40,6 +40,13 @@ onMounted(() => {
               color: 'var(--el-text-color-primary)'
             }"
           >
+            <template #technical="{ row }">
+              <details>
+                <summary>技术详情（仅排查用）</summary>
+                <p>通知类型标识：{{ row.notificationTypeCode }}</p>
+                <p>微信模板编号：{{ row.templateId || "未配置" }}</p>
+              </details>
+            </template>
             <template #enabled="{ row }">
               <el-tag v-if="!row.templateId" type="info">未配置</el-tag>
               <el-tag v-else :type="row.enabled ? 'success' : 'info'">

@@ -58,7 +58,7 @@ const canPromote = hasPerms("recruitment-application.promote.member");
 const canReadApp = hasPerms("recruitment-application.read.record");
 
 function cycleStatusText(code?: string) {
-  return (code && CYCLE_STATUS_LABEL[code]) ?? code ?? "—";
+  return (code && CYCLE_STATUS_LABEL[code]) ?? "状态待核对";
 }
 
 async function fetchCycle() {
@@ -292,7 +292,10 @@ function actionsFor(row: RecruitmentApplication): ApplicationAction[] {
       type: "primary",
       disabled: Boolean(appPromotingId.value),
       run: () =>
-        appHandlePromoteSingle(row.id, row.realName ?? row.tempNo ?? row.id)
+        appHandlePromoteSingle(
+          row.id,
+          row.realName ?? row.tempNo ?? "报名人姓名暂不可用"
+        )
     });
   if (appCanDoUpdate(row))
     actions.push({ label: "修改资料", run: () => appOpenProfileForm(row.id) });
@@ -323,6 +326,14 @@ onMounted(() => {
   appOnSearch();
   loadStats();
 });
+const matchDescriptions = new Map([
+  ["no-match", "没有找到报名记录"],
+  ["ambiguous", "找到多人，请补充信息"],
+  ["insufficient-key", "请补充姓名、手机号或临时编号"],
+  ["tempNo", "按临时编号找到"],
+  ["name+phone", "按姓名和手机号找到"],
+  ["phone", "按手机号找到"]
+]);
 </script>
 
 <template>
@@ -745,7 +756,7 @@ onMounted(() => {
                     @click="
                       appHandlePromoteSingle(
                         row.applicationId,
-                        row.realName ?? row.applicationId,
+                        row.realName ?? '报名人姓名暂不可用',
                         openPublicity
                       )
                     "
@@ -816,7 +827,7 @@ onMounted(() => {
                   size="small"
                   class="mr-1"
                 >
-                  openid本批重复
+                  微信号本批重复
                 </el-tag>
                 <el-tag
                   v-if="row.openidAlreadyBound"
@@ -824,7 +835,7 @@ onMounted(() => {
                   size="small"
                   class="mr-1"
                 >
-                  openid已占用
+                  已绑定其他队员
                 </el-tag>
                 <el-tag
                   v-if="row.missingOpenid"
@@ -832,7 +843,7 @@ onMounted(() => {
                   size="small"
                   class="mr-1"
                 >
-                  缺openid
+                  未绑定微信
                 </el-tag>
                 <el-tag
                   v-if="row.missingPhone"
@@ -898,7 +909,7 @@ onMounted(() => {
                     @click="
                       appHandlePromoteSingle(
                         row.applicationId,
-                        row.realName ?? row.applicationId,
+                        row.realName ?? '报名人姓名暂不可用',
                         () => {
                           openPrecheck();
                         }
@@ -1006,7 +1017,10 @@ onMounted(() => {
           </el-table-column>
           <el-table-column label="详情" min-width="160">
             <template #default="{ row }">
-              {{ row.unmatchedReason ?? row.matchedBy ?? row.errorCode ?? "—" }}
+              {{
+                matchDescriptions.get(row.unmatchedReason ?? row.matchedBy) ??
+                (row.errorCode ? "未能处理，请核对报名资料" : "—")
+              }}
             </template>
           </el-table-column>
         </el-table>

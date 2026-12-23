@@ -7,7 +7,7 @@ import type {
   PublishReview,
   ReferencedPolicyVersion
 } from "@/api/srvf-activity-publish-review";
-import type { FrozenFact } from "./snapshot";
+import { formatReviewTime, type FrozenFact } from "./snapshot";
 import { timePolicyFacts, contributionPolicyFacts } from "./policy-rules";
 
 type Kind = "time" | "contribution";
@@ -30,6 +30,18 @@ export type PolicyVersionView = ReferencedPolicyVersion & {
   kind: Kind;
   uses: string[];
 };
+export function policyVersionLabel(
+  versions: PolicyVersionView[],
+  version: PolicyVersionView
+) {
+  const same = versions.filter(
+    other => other.kind === version.kind && other.version === version.version
+  );
+  const label = `第 ${version.version} 版`;
+  return same.length > 1
+    ? `规则 ${same.indexOf(version) + 1} · ${label}`
+    : label;
+}
 export type PolicyCoverage = {
   reviewId: string;
   activityId: string;
@@ -48,7 +60,7 @@ const object = (v: unknown): v is Row =>
   !!v && typeof v === "object" && !Array.isArray(v);
 function fail(): never {
   throw Error(
-    "引用政策与当前冻结申请不完整或不一致，不能通过。请重新读取，仍失败时联系管理员核对。"
+    "适用规则不全或与提交的申请不一致，暂时不能通过。请刷新页面，仍有问题请联系管理员。"
   );
 }
 function row(v: unknown, keys: string[]): Row {
@@ -372,7 +384,7 @@ export function bindReferencedPolicies(
     object(after.activity) &&
     before.activity.allocationModeCode !== after.activity.allocationModeCode
   )
-    issues.push("初发申请的录取方式与冻结基线不一致。");
+    issues.push("首次发布的录取方式与原安排不一致。");
   for (const side of ["base", "target"] as const) {
     const target = side === "base" ? review.snapshot.base : review.snapshot;
     if (!object(target) || !Array.isArray(target.sessions)) fail();
@@ -409,7 +421,7 @@ export function bindReferencedPolicies(
         ? `场次「${String(found.name)}」 · 岗位「${String(p.name)}」`
         : `岗位「${String(p.name)}」`;
     };
-    const prefix = side === "base" ? "原基线" : "目标";
+    const prefix = side === "base" ? "变更前" : "申请内容";
     for (const kind of ["time", "contribution"] as const) {
       const raw =
         target[
@@ -447,8 +459,7 @@ export function bindReferencedPolicies(
         if (!v.uses.includes(use)) v.uses.push(use);
         return v;
       };
-      const name = (v: PolicyVersionView) =>
-        `政策 ${v.policyId} · 版本 ${v.version} · 版本标识 ${v.versionId}`;
+      const name = (v: PolicyVersionView) => policyVersionLabel(versions, v);
       const items = Object.entries(selection.items);
       let activityContributionKey: string | undefined;
       for (const [key, value] of items) {
@@ -457,18 +468,18 @@ export function bindReferencedPolicies(
         if (key !== scopeKey(s)) fail();
         refs.set(key, s);
         const chosen = row(item.selection, ["mode", "pointer"]);
-        let display = "沿用上层设置";
+        let display = "沿用原有设置";
         if (chosen.mode === "explicit") {
           const selectedPointer = pointer(chosen.pointer, kind);
           display = name(
-            lookup(selectedPointer, `${prefix}·${label(s)}·显式选择`)
+            lookup(selectedPointer, `${prefix}·${label(s)}·单独选择`)
           );
           if (kind === "contribution" && s.layerCode === "activity")
             activityContributionKey = pointerKey(selectedPointer);
         } else if (chosen.mode !== "inherit" || chosen.pointer !== null) fail();
         selected.push({
           label: label(s),
-          value: `${chosen.mode === "explicit" ? "明确选择" : "继承"}：${display}`
+          value: display
         });
         if (
           (kind === "time" &&
@@ -484,7 +495,7 @@ export function bindReferencedPolicies(
                 (activityContributionOnlyInitial ? "explicit" : "inherit")
             ))
         )
-          issues.push("存在活动、场次或岗位政策覆盖，本轮不支持通过。");
+          issues.push("活动、场次或岗位单独改过规则，目前无法通过审核。");
       }
       if (kind === "time" && scheduledTimeInitial) {
         const template = selection.items["template:-:-"];
@@ -506,7 +517,7 @@ export function bindReferencedPolicies(
             ))) ||
         (kind === "contribution" && items.length !== 1)
       )
-        issues.push("本轮仅支持完整的模板默认政策继承。");
+        issues.push("目前只能通过沿用模板全部默认规则的申请。");
       const resolvedKeys = new Set<string>();
       for (const value of env.resolved) {
         const x = row(
@@ -567,7 +578,7 @@ export function bindReferencedPolicies(
               until
             );
           } else if (src.layerCode !== "template")
-            issues.push("时长政策含非模板默认来源，本轮不支持通过。");
+            issues.push("时长规则与模板默认设置不同，目前无法通过审核。");
           const chosen = selection.items[scopeKey(src)];
           if (
             !object(chosen) ||
@@ -604,17 +615,17 @@ export function bindReferencedPolicies(
             )
               fail();
           } else if (x.sourceLayerCode !== "template") {
-            issues.push("贡献政策含非模板默认来源，本轮不支持通过。");
+            issues.push("贡献分规则与模板默认设置不同，目前无法通过审核。");
           }
         }
         resolved.push({
           label: label(s),
           children: [
-            { label: "实际采用", value: name(v) },
+            { label: "实际采用", value: name(v), rawValue: v.versionId },
             { label: "来源", value: source },
             {
-              label: kind === "time" ? "冻结适用时段" : "引用版本生效时段",
-              value: `${from} 至 ${until ?? "无结束限制"}`
+              label: kind === "time" ? "适用时段" : "规则生效时段",
+              value: `${formatReviewTime(from)} 至 ${until ? formatReviewTime(until) : "长期有效"}`
             }
           ]
         });
@@ -653,7 +664,7 @@ export function bindReferencedPolicies(
           )
         ).size !== 1
       )
-        issues.push("模板含岗位贡献政策覆盖，本轮不支持通过。");
+        issues.push("模板中有岗位单独设置了贡献分规则，目前无法通过审核。");
       if (
         canonical(Object.keys(env.referenceKinds).sort()) !==
         canonical([...refs.keys()].sort())
@@ -694,14 +705,22 @@ export function bindReferencedPolicies(
             )
         )
           fail();
-        refFacts.push({ label: label(s), value: "已对应冻结内容中的固定标识" });
+        refFacts.push({ label: label(s), value: "已核对" });
       }
       facts[side][kind] = [
-        { label: "政策选择修订", value: String(env.selectionRevision) },
-        { label: "选择内容校验值", value: String(env.proposalSelectionHash) },
-        { label: "选择与继承", children: selected },
+        {
+          label: "规则选择次数",
+          technical: true,
+          value: String(env.selectionRevision)
+        },
+        {
+          label: "所选内容摘要",
+          technical: true,
+          value: String(env.proposalSelectionHash)
+        },
+        { label: "采用的规则", children: selected },
         { label: "实际采用的版本及来源", children: resolved },
-        { label: "场次岗位引用对应", children: refFacts }
+        { label: "场次和岗位核对结果", children: refFacts }
       ];
     }
   }
@@ -710,7 +729,9 @@ export function bindReferencedPolicies(
     (review.requestType !== "initial" && !structural && !textChange) ||
     review.snapshot.schemaVersion !== 9
   )
-    issues.push("政策审批仅支持已核对的 V9 初发、正文或场次岗位变更。");
+    issues.push(
+      "暂时只支持审核规则已核对的首次发布、正文修改或场次与岗位调整。"
+    );
   if (
     object(review.snapshot.base) &&
     ["timePolicyPointers", "contributionPolicyPointers"].some(k => {
@@ -721,7 +742,7 @@ export function bindReferencedPolicies(
         : canonical(before) !== canonical(after);
     })
   )
-    issues.push("冻结基线与目标政策不同，本轮不支持通过。");
+    issues.push("申请中的规则与原安排不同，目前无法通过审核。");
   const coverage = freeze({
     reviewId: review.id,
     activityId: review.activityId,

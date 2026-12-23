@@ -35,14 +35,14 @@ export function useMembershipConflicts() {
       label: "队员",
       prop: "memberLabel",
       minWidth: 160,
-      formatter: ({ memberLabel, memberId }) => memberLabel ?? memberId ?? "—"
+      formatter: ({ memberLabel }) => memberLabel ?? "队员信息暂不可用"
     },
     {
       label: "组织",
       prop: "organizationLabel",
       minWidth: 160,
-      formatter: ({ organizationLabel, organizationId }) =>
-        organizationLabel ?? organizationId ?? "—"
+      formatter: ({ organizationLabel }) =>
+        organizationLabel ?? "组织名称暂不可用"
     },
     {
       label: "涉及归属",
@@ -54,7 +54,7 @@ export function useMembershipConflicts() {
   ];
 
   function typeLabel(code: string) {
-    return MEMBERSHIP_CONFLICT_TYPE_LABEL[code] ?? code;
+    return MEMBERSHIP_CONFLICT_TYPE_LABEL[code] ?? "名称暂不可用";
   }
 
   async function onSearch() {

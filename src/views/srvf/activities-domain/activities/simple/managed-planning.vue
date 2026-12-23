@@ -773,7 +773,9 @@ async function refresh() {
             <el-option
               v-for="opt in options"
               :key="opt.id"
-              :label="'必须填报 · ' + opt.name + '（v' + opt.version + '）'"
+              :label="
+                '必须填报 · ' + opt.name + '（第 ' + opt.version + ' 版）'
+              "
               :value="opt.id"
             />
           </el-select>

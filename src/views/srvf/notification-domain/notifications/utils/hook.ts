@@ -107,7 +107,7 @@ export function useNotifications() {
       prop: "visibilityCode",
       minWidth: 120,
       formatter: ({ visibilityCode }) =>
-        VISIBILITY_LABEL[visibilityCode] ?? visibilityCode
+        VISIBILITY_LABEL[visibilityCode] ?? "待核对"
     },
     {
       label: "渠道",
@@ -145,7 +145,7 @@ export function useNotifications() {
 
   function statusMeta(code: string) {
     return {
-      text: NOTIFICATION_STATUS_LABEL[code] ?? code,
+      text: NOTIFICATION_STATUS_LABEL[code] ?? "状态待核对",
       type: NOTIFICATION_STATUS_TAG[code] ?? ("info" as const)
     };
   }
@@ -415,7 +415,7 @@ export function useNotifications() {
       archive: {
         label: "归档",
         fn: archiveNotification,
-        tip: "归档后为终态，不可逆。"
+        tip: "归档后不能恢复，请确认这条通知已处理完。"
       }
     }[action];
     ElMessageBox.confirm(

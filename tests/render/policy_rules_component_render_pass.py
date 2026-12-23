@@ -34,14 +34,22 @@ def main():
             page.evaluate('props=>window.__renderPolicy(props)',{'kind':kind,'definition':definition})
         show('time',DATA['time'])
         panel=page.get_by_test_id('time-policy-rules')
-        for text in ['默认时长分类','身份分类映射','准备时段','值勤时段','路途时段','按 60 秒向下取整',
-                     '签到签退记录、服务时段、附件','需要人工认定','调整原因','调整证据']:
-            expect(panel.get_by_text(text,exact=True)).to_be_visible()
+        for text in ['默认时长分类','按考勤角色计算','准备时段','值勤时段','路途时段','每满 60 秒计一次，不足的部分不计入',
+                     '签到签退记录、出勤时段、附件','需要人工认定','调整原因','调整所需证明']:
+            expect(panel.get_by_text(text,exact=True).filter(visible=True)).to_be_visible()
         show('contribution',DATA['contribution']);panel=page.get_by_test_id('contribution-policy-rules')
-        for text in ['默认结果','考勤身份 volunteer','考勤身份 support','不超过 3600 秒（含上限）',
-                     '超过 3600 秒，且不超过 7200 秒（含上限）','超过 7200 秒，无上限','1.25','3.00','5.00','8.00',
-                     'service_final_band','training_band','organization_band']:
-            expect(panel.get_by_text(text,exact=True)).to_be_visible()
+        for text in ['默认结果','志愿者','保障人员','不超过 3600 秒（含上限）',
+                     '超过 3600 秒，且不超过 7200 秒（含上限）','超过 7200 秒，无上限','1.25','3.00','5.00','8.00']:
+            expect(panel.get_by_text(text,exact=True).filter(visible=True)).to_be_visible()
+        for code in ['service_final_band','training_band','organization_band','volunteer','support']:
+            raw=panel.get_by_text(code,exact=True).first
+            expect(raw).to_have_count(1)
+            expect(raw).to_be_hidden()
+            toggle=raw.locator('xpath=ancestor::details[1]/summary')
+            toggle.click()
+            expect(raw).to_be_visible()
+            toggle.click()
+            expect(raw).to_be_hidden()
         page.set_viewport_size({'width':390,'height':844})
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
         bad=copy.deepcopy(DATA['time']);bad['unknownRule']={'multiplier':99}

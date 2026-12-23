@@ -440,15 +440,13 @@ defineExpose({ getRef });
             <span v-if="newFormInline.genderRequirementCode">
               已保留原有设置。
             </span>
-            需要修改时，请联系管理员核对字典。
+            需要修改时，请联系管理员核对可选项。
           </div>
           <div
             v-else-if="newFormInline.isEdit && unknownGenderCode"
             class="form-field-hint"
           >
-            当前代码「{{
-              unknownGenderCode
-            }}」不在可用选项中；未修改则保留原值。
+            原来的选项已不可用。若不修改，将保留原设置。
           </div>
         </el-form-item>
       </re-col>

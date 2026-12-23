@@ -87,7 +87,7 @@ export function openCompleteDialog(
       h(
         "p",
         { class: "mt-2 font-medium" },
-        "有考勤场次的活动，请先在手机端整理考勤、封场并提交结算，等结算入账后再完结。"
+        "有考勤记录的场次，请先在手机端核对并锁定考勤，提交结算。时长入账后再完结活动。"
       ),
       h(
         "p",

@@ -139,15 +139,13 @@ defineExpose({ getRef });
       </div>
     </el-form-item>
 
-    <el-form-item label="入队校验保险">
+    <el-form-item label="入队时检查保险">
       <el-switch v-model="model.requiresInsurance" />
       <div class="form-hint">
-        开启后，最终入队时会校验这个人在<b>入队当天</b>有有效保险（本人自购且已核
-        验，或已被队内统一保单覆盖）。
+        开启后，申请人须在<b>入队当天</b>有有效保险。可以是已核验的个人保险，也可以是队内统一购买的保险。
       </div>
       <div class="form-hint form-hint-warn">
-        注意：这一项要后台的保险总开关也开着才真正拦人；总开关没开时，它只是把设
-        置记下来，不会实际校验。
+        只有同时打开保险总开关，这项要求才会生效。否则只保存设置，入队时不检查保险。
       </div>
     </el-form-item>
   </el-form>

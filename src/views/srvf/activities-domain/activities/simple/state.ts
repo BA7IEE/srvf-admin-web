@@ -80,7 +80,7 @@ export function statusLabel(code: string) {
     cancelled: "已取消",
     terminated: "已终止"
   };
-  return labels[code] ?? code;
+  return labels[code] ?? "状态待核对";
 }
 
 export function reviewLabel(review: AdminSimpleDraftResponseDto["review"]) {

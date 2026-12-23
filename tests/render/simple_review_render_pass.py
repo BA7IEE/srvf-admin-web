@@ -183,7 +183,7 @@ def main():
         card.get_by_role('button',name='继续核对上次提审',exact=True).click()
         expect(card.get_by_role('checkbox')).to_be_enabled()
         f.post_mode='denied'; confirm()
-        expect(card.get_by_text('上次提审结果仍待确认',exact=False)).to_be_visible()
+        expect(card.get_by_text('上次提交的结果仍待确认',exact=False)).to_be_visible()
         assert pending_records()[0]['body']==original
         f.post_mode='ok'; confirm()
         expect(card.get_by_text('当前审核：审核中',exact=True)).to_be_visible()
@@ -197,13 +197,13 @@ def main():
         f.draft['title']='失败后重新保存的内容'; f.bump()
         page.reload(); card.get_by_role('button',name='继续核对上次提审',exact=True).click()
         expect(card.get_by_text('失败后重新保存的内容',exact=True)).to_be_visible()
-        confirm(); expect(card.get_by_text('上次提审结果仍待确认',exact=False)).to_be_visible()
+        confirm(); expect(card.get_by_text('上次提交的结果仍待确认',exact=False)).to_be_visible()
         assert f.posts==[original,original] and not f.reviews
         assert pending_records()[0]['body']==original
         print('PASS uncertain recovery never rebinds to changed facts; 20255 retains original body because other sends are not proven finished')
 
         reset(); f.post_mode='read-fails'; start(); confirm()
-        expect(card.get_by_text('已收到第 1 次审核请求回执',exact=False)).to_be_visible()
+        expect(card.get_by_text('已确认第 1 次提交结果',exact=False)).to_be_visible()
         expect(card.get_by_role('button',name='刷新审核状态',exact=True)).to_be_visible()
         assert pending_records()[0].get('receipt') and len(f.posts)==1
         f.get_fail=False; page.reload()
@@ -226,9 +226,9 @@ def main():
         expect(card.get_by_text('当前审核：审核中',exact=False)).to_be_visible()
         assert len(f.posts)==1 and pending_records()[0]['body']==f.posts[0]
         reset(); f.post_mode='key-conflict'; start(); confirm()
-        expect(card.get_by_text('本次提审记录发生冲突，已停止重新提交。请刷新状态并联系管理员核对。',exact=True)).to_be_visible()
+        expect(card.get_by_text('这次申请与上次提交的内容不一致，已停止重试。请刷新状态并联系管理员核对。',exact=True)).to_be_visible()
         page.reload()
-        expect(card.get_by_text('本次提审记录发生冲突，已停止重新提交。请刷新状态并联系管理员核对。',exact=True)).to_be_visible()
+        expect(card.get_by_text('这次申请与上次提交的内容不一致，已停止重试。请刷新状态并联系管理员核对。',exact=True)).to_be_visible()
         expect(card.get_by_role('button',name='确认提交发布审核',exact=True)).to_have_count(0)
         card.get_by_role('button',name='刷新审核状态',exact=True).click()
         assert len(f.posts)==1
@@ -237,7 +237,7 @@ def main():
         reset(); start()
         page.evaluate("""()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k.startsWith('srvf:simple-review:'))throw new DOMException('fixture denied','QuotaExceededError');return original.call(this,k,v)}}""")
         confirm()
-        expect(card.get_by_text('浏览器未能保存提审恢复记录，未发送提审请求。请检查存储设置后重新核对。',exact=True)).to_be_visible()
+        expect(card.get_by_text('浏览器无法保存这次操作，审核申请尚未提交。请检查可用空间后再试。',exact=True)).to_be_visible()
         assert not f.posts and not pending_records()
         reset(); start()
         f.before_reply=lambda: page.evaluate("window.dispatchEvent(new StorageEvent('storage',{key:'user-info',newValue:'changed'}))")

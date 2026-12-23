@@ -7,7 +7,10 @@ import {
 import { locationError } from "../utils/activity-defaults";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { getAdminMe } from "@/api/user";
-import { bizErrorMessage as commonErrorMessage } from "@/api/srvf-error";
+import {
+  bizErrorMessage as commonErrorMessage,
+  friendlyText
+} from "@/api/srvf-error";
 import {
   getSimpleDraft,
   submitSimpleActivityReview,
@@ -166,7 +169,7 @@ async function syncCurrent() {
     if (alive && !inactive.value)
       error.value =
         e instanceof DOMException
-          ? "已读取服务器状态，但本机回执保存或恢复记录清理未完成。请检查浏览器存储后重试刷新。"
+          ? "审核状态已更新，但浏览器没能保存最新结果。请保留这个页面，检查可用空间后再刷新。"
           : bizErrorMessage(e, "暂时无法刷新审核状态，请保留页面并重试。");
     return false;
   }
@@ -179,7 +182,7 @@ async function refreshStatus() {
   await syncCurrent();
   if (pending.value?.keyConflict)
     error.value =
-      "本次提审记录发生冲突，已停止重新提交。请刷新状态并联系管理员核对。";
+      "这次申请与上次提交的内容不一致，已停止重试。请刷新状态并联系管理员核对。";
   busy.value = false;
 }
 async function prepare() {
@@ -263,7 +266,7 @@ async function submitReview() {
     }
     ensureActive();
     if (!isVersionedReviewBody(pending.value.body))
-      throw new Error("旧版未决提审仅能读取核对，不能自动升级或重发。");
+      throw new Error("只能核对上次的审核申请，不能替换版本或再次提交。");
     sent = true;
     const result = await submitSimpleActivityReview(
       props.draft.activityId,
@@ -277,7 +280,7 @@ async function submitReview() {
       data.requestType !== "initial" ||
       data.directPublish
     )
-      throw new Error("提审回执与本次活动不一致，请继续核对。");
+      throw new Error("收到的结果与本次申请不一致，请核对后再操作。");
     receipt.value = {
       id: data.id,
       status: data.status,
@@ -290,13 +293,13 @@ async function submitReview() {
       store().write(pending.value);
     } catch {
       error.value =
-        "已收到提审回执，但本机未能更新恢复记录，请保持本标签页并刷新状态。";
+        "已提交审核，但浏览器没能保存结果。请保留这个页面并刷新审核状态。";
     }
     confirmed.value = false;
     notice.value =
       data.status === "pending"
         ? "已提交发布审核，请等待审核结果；本次提交不代表活动已发布。"
-        : "已确认此前的提审请求。请以下方重新读取的活动和审核状态为准。";
+        : "已确认上次提交的审核申请。请以下方重新读取的活动和审核状态为准。";
     await syncCurrent();
   } catch (e) {
     if (!alive || inactive.value) return;
@@ -305,14 +308,14 @@ async function submitReview() {
     if (!sent) {
       error.value =
         e instanceof DOMException
-          ? "浏览器未能保存提审恢复记录，未发送提审请求。请检查存储设置后重新核对。"
+          ? "浏览器无法保存这次操作，审核申请尚未提交。请检查可用空间后再试。"
           : bizErrorMessage(
               e,
-              "提审前核对未完成，未发送提审请求。请检查网络后重试。"
+              "暂时无法核对活动信息，审核申请尚未提交。请检查网络后再试。"
             );
     } else if (kind === "uncertain") {
       error.value =
-        "未收到明确提审结果。请勿另建请求；继续核对会复用这一次提交。";
+        "暂时无法确认是否提交成功。请继续核对这次提交，不要重复申请。";
       await syncCurrent();
     } else if (kind === "key-conflict") {
       if (pending.value) {
@@ -324,7 +327,7 @@ async function submitReview() {
         }
       }
       error.value =
-        "本次提审记录发生冲突，已停止重新提交。请刷新状态并联系管理员核对。";
+        "这次申请与上次提交的内容不一致，已停止重试。请刷新状态并联系管理员核对。";
       await syncCurrent();
     } else {
       // sessionStorage may have been cloned while this page's first POST was in flight.
@@ -332,11 +335,11 @@ async function submitReview() {
       professional.value = kind === "professional";
       const reason =
         kind === "stale"
-          ? "本次尝试遇到草稿版本变化"
+          ? "草稿内容有变化"
           : kind === "professional"
-            ? "本次尝试被专业配置限制拒绝"
+            ? "还有活动设置需要负责人核对"
             : bizErrorMessage(e, "此次核对未完成");
-      error.value = `${reason}。上次提审结果仍待确认，其他发送可能尚未结束。已保留原提交，不会新建替代请求；请继续核对或联系管理员。`;
+      error.value = `${reason}。上次提交的结果仍待确认，之前的提交可能还在处理。已保留原来的申请，请继续核对或联系管理员。`;
       await syncCurrent();
     }
   } finally {
@@ -357,11 +360,13 @@ onMounted(() => {
     receipt.value = pending.value?.receipt ?? null;
     if (pending.value?.keyConflict)
       error.value =
-        "本次提审记录发生冲突，已停止重新提交。请刷新状态并联系管理员核对。";
+        "这次申请与上次提交的内容不一致，已停止重试。请刷新状态并联系管理员核对。";
   } catch (e) {
     storageBlocked.value = true;
-    error.value =
-      e instanceof Error ? e.message : "无法读取本标签页提审恢复记录。";
+    error.value = friendlyText(
+      e instanceof Error ? e.message : null,
+      "无法读取上次提交的审核记录，请刷新核对。"
+    );
   }
   window.addEventListener("storage", accountChanged);
 });
@@ -396,7 +401,7 @@ onBeforeUnmount(() => {
         class="my-3"
         type="warning"
         :closable="false"
-        title="旧版提审结果尚未确认，仅支持读取核对"
+        title="上次的申请需要核对，暂时不能再次提交"
         description="上次提交的结果还无法确认。请保留这个页面，联系管理员核对，先不要再次提交。"
       />
       <el-alert
@@ -405,15 +410,15 @@ onBeforeUnmount(() => {
         type="warning"
         :closable="false"
         title="本标签页还有一笔提审需要核对"
-        description="请保留本标签页。继续核对沿用上次确认的版本，未完成时可能尝试提交。即使本次被拒绝，也不能确认其他发送已结束；核实前不能修改草稿或另建提审，可联系管理员协助。关闭页面、超时不等于取消，清除浏览器数据可能丢失恢复记录。"
+        description="请保留此页面。继续核对时，如上次提交未完成，可能会按原版本再次提交。即使这次被拒绝，之前的提交也可能还在处理。核实前不能修改草稿或另行提交，可联系管理员协助。关闭页面或等待超时不会取消申请，清除浏览器数据可能丢失记录。"
       />
       <el-alert
         v-if="professional"
         class="my-3"
         type="warning"
         :closable="false"
-        title="需要专业流程核对"
-        description="读取成功或草稿可编辑不表示专业配置已通过核验。请联系活动负责人核对专业配置；刷新版本不会自动解决此限制。"
+        title="请负责人核对完整的活动设置"
+        description="这个页面没有显示全部活动设置。即使可以编辑草稿，也请先联系活动负责人核对，刷新页面无法解决。"
       />
       <el-alert
         v-if="notice"
@@ -432,7 +437,7 @@ onBeforeUnmount(() => {
         role="alert"
       />
       <p v-if="receipt" class="my-2">
-        已收到第 {{ receipt.requestVersion }} 次审核请求回执（{{
+        已确认第 {{ receipt.requestVersion }} 次提交结果（{{
           reviewLabel({
             id: receipt.id,
             status: receipt.status,
@@ -561,16 +566,21 @@ onBeforeUnmount(() => {
                 <p v-if="place.inline?.instruction">
                   {{ place.inline.instruction }}
                 </p>
-                <p v-if="place.inline?.coordinate">
-                  坐标：{{ place.inline.coordinate.longitude }}，{{
-                    place.inline.coordinate.latitude
-                  }}（{{ place.inline.coordinate.coordinateSystemCode }}）
-                </p>
-                <p v-if="place.inline?.providerCode">
-                  地图来源：{{ place.inline.providerCode }}
-                </p>
+                <details
+                  v-if="place.inline?.coordinate || place.inline?.providerCode"
+                >
+                  <summary class="cursor-pointer">技术详情（仅排查用）</summary>
+                  <p v-if="place.inline?.coordinate">
+                    坐标：{{ place.inline.coordinate.longitude }}，{{
+                      place.inline.coordinate.latitude
+                    }}（{{ place.inline.coordinate.coordinateSystemCode }}）
+                  </p>
+                  <p v-if="place.inline?.providerCode">
+                    地图来源：{{ place.inline.providerCode }}
+                  </p>
+                </details>
                 <p>
-                  签到候选：{{ place.inline?.checkInEligible ? "是" : "否"
+                  可用于签到：{{ place.inline?.checkInEligible ? "是" : "否"
                   }}<span v-if="place.inline?.radiusMeters !== undefined">
                     · 半径 {{ place.inline.radiusMeters }} 米</span
                   >（不代表已启用定位签到）
@@ -631,8 +641,8 @@ onBeforeUnmount(() => {
         >
           {{
             pending
-              ? "继续核对上次已确认版本的提审结果；不以当前新版本替换原提交"
-              : "我已核对本页已保存安排，确认按此版本提交审核；提交不代表已发布"
+              ? "我会继续核对上次提交的结果，保留当时确认的版本"
+              : "我已核对本页安排，确认用这个版本申请发布。审核通过后才会发布。"
           }}
         </el-checkbox>
         <div class="mt-4 flex flex-wrap gap-2">

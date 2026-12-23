@@ -61,7 +61,7 @@ const {
   <div v-if="canRead" class="main">
     <SrvfPageIntro
       class="mb-2"
-      title="证书标准库：先收录「队里认哪些证书」，再给每个标准配一条「按什么规则认定」。两步都齐了，才能用它建证与审核招新申报。"
+      title="先添加队里认可的证书标准，再启用对应的认定规则。两项都完成后，就可以登记证书和审核招新申报。"
       description="左边选一个标准，右边维护它的认定规则版本。标准显示「已收录待认定」是正常中间态，不是出错。"
     />
 
@@ -95,8 +95,8 @@ const {
             <el-input
               v-model="filters.q"
               clearable
-              placeholder="搜索名称 / code"
-              aria-label="搜索名称或编码"
+              placeholder="搜索标准名称或编号"
+              aria-label="搜索标准名称或编号"
               :prefix-icon="useRenderIcon(Search)"
               @keyup.enter="fetchStandards"
               @clear="fetchStandards"
@@ -200,7 +200,7 @@ const {
                   </el-tag>
                 </div>
                 <div class="standard-item__meta">
-                  {{ item.code }} · {{ categoryLabel(item.categoryCode)
+                  {{ categoryLabel(item.categoryCode)
                   }}<template v-if="item.levelCode">
                     / {{ levelLabel(item.levelCode) }}</template
                   >
@@ -320,7 +320,7 @@ const {
                 title="这个标准「已收录待认定」"
               >
                 <div class="leading-6">
-                  标准本身已经启用，但还没有一条生效的认定规则，所以暂时还不能用它建证或通过招新申报。
+                  请先启用这项标准的认定规则，再登记证书或通过招新申报。
                   <el-button
                     v-if="canCreatePolicy"
                     link
@@ -349,7 +349,7 @@ const {
                 }"
               >
                 <template #policyVersion="{ row }">
-                  v{{ row.version }}
+                  第 {{ row.version }} 版
                 </template>
                 <template #policyStatus="{ row }">
                   <SrvfStatusTag
@@ -394,7 +394,7 @@ const {
                     v-if="row.status !== 'DRAFT'"
                     class="text-(--el-text-color-secondary)"
                   >
-                    {{ row.status === "ACTIVE" ? "生效中，只读" : "已退役" }}
+                    {{ row.status === "ACTIVE" ? "生效中，只读" : "已停用" }}
                   </span>
                 </template>
               </pure-table>

@@ -144,7 +144,9 @@ export function useCertificates(externalMemberId: string) {
 
   function certStatusLabel(code: string) {
     return (
-      dict.byType.cert_status?.[code] ?? CERT_STATUS_FALLBACK[code] ?? code
+      dict.byType.cert_status?.[code] ??
+      CERT_STATUS_FALLBACK[code] ??
+      "状态待核对"
     );
   }
 
@@ -503,10 +505,10 @@ export function useCertificates(externalMemberId: string) {
       }
     }
     if (!isEdit && standardOptions.length === 0) {
-      message(
-        "还没有可用于建证的证书标准：标准需先配好生效的认定规则才能建证书，请先到证书标准库配置",
-        { type: "warning", duration: 6000 }
-      );
+      message("暂无可用的证书标准。请先到证书标准库启用对应的认定规则。", {
+        type: "warning",
+        duration: 6000
+      });
       return;
     }
     addDialog({

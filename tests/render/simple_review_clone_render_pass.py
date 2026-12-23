@@ -87,7 +87,7 @@ def main():
         assert f.requests[1]==original
         f.reject_first()
         expect(ca.locator('.el-button.is-loading')).to_have_count(0)
-        expect(ca.get_by_text('需要专业流程核对',exact=True)).to_be_visible()
+        expect(ca.get_by_text('请负责人核对完整的活动设置',exact=True)).to_be_visible()
         assert records(a)==[{'body':original}], 'UNSAFE: A cleared the logical operation while cloned B still has the same POST in flight'
         a.reload()
         expect(ca.get_by_role('button',name='核对并提交审核',exact=True)).to_have_count(0)

@@ -140,7 +140,7 @@ function onSubmit() {
         </el-form-item>
       </el-form>
       <div class="pwd-hint">
-        改密后会撤销全部「记住登录」凭证，当前会话不受影响。
+        修改密码后，你可以继续使用当前页面。所有设备下次登录时都需要重新输入密码。
       </div>
     </el-card>
   </div>

@@ -92,13 +92,13 @@ onMounted(() => {
   <SrvfListPage
     v-else
     :can-read="canRead"
-    title="角色绑定"
+    title="角色授权"
     intro="日常任命和授予全队角色，请从队员档案或系统账号打开「权限与职务」。在这里管理指定组织、活动或任职的授权范围。"
     :columns="columns"
     :loading="loading"
     :data-list="dataList"
     :pagination="pagination"
-    empty-action="查看角色绑定"
+    empty-action="查看角色授权"
     empty-code="role-binding.read.record"
     @refresh="onSearch"
     @page-size-change="handleSizeChange"
@@ -145,7 +145,7 @@ onMounted(() => {
         class="mb-2"
       >
         <template #title>
-          <span>正在查看「{{ principalLabel }}」的授权绑定</span>
+          <span>正在查看「{{ principalLabel }}」的授权记录</span>
           <el-button link type="primary" @click="clearPrincipalFilter">
             清除筛选，查看全部
           </el-button>
@@ -156,8 +156,8 @@ onMounted(() => {
       <el-input
         v-model="keyword"
         class="w-40! mr-2!"
-        placeholder="搜主体（回车）"
-        aria-label="搜主体（回车）"
+        placeholder="搜授权对象（回车）"
+        aria-label="搜授权对象（回车）"
         clearable
         @keyup.enter="onFilterChange"
         @clear="onFilterChange"
@@ -166,8 +166,8 @@ onMounted(() => {
         v-model="principalTypeFilter"
         :disabled="principalLocked"
         class="w-32! mr-2!"
-        placeholder="主体类型"
-        aria-label="主体类型"
+        placeholder="对象类型"
+        aria-label="对象类型"
         @change="onFilterChange"
       >
         <el-option
@@ -225,11 +225,19 @@ onMounted(() => {
         :icon="useRenderIcon(AddFill)"
         @click="openCreateDialog()"
       >
-        新建范围绑定
+        新增授权
       </el-button>
     </template>
     <template #scopeType="{ row }">
       <span>{{ bindingScopeLabel(row) }}</span>
+      <details>
+        <summary>技术详情（仅排查用）</summary>
+        <p>授权记录编号：{{ row.id }}</p>
+        <p v-if="row.principalId">授权对象编号：{{ row.principalId }}</p>
+        <p v-if="row.scopeOrgId">组织标识：{{ row.scopeOrgId }}</p>
+        <p v-if="row.scopeActivityId">活动编号：{{ row.scopeActivityId }}</p>
+        <p v-if="row.scopeResourceId">记录编号：{{ row.scopeResourceId }}</p>
+      </details>
       <div v-if="organizationActionNotice(row)">
         {{ organizationActionNotice(row) }}
       </div>
@@ -267,7 +275,7 @@ onMounted(() => {
       -->
       <el-tooltip
         v-if="canUpdate && row.status === 'SUSPENDED' && !canResume(row)"
-        content="该绑定的范围组织已停用或已删除，恢复也不会产生权限；请先恢复该组织，或另建一条指向有效组织的绑定"
+        content="所属组织已停用或删除。请先恢复组织，或重新选择有效的组织授权。"
         placement="top"
       >
         <span>

@@ -523,7 +523,7 @@ onUnmounted(() => removeMatchMedia);
           />
         </li>
         <li>
-          <span class="dark:text-white">Logo</span>
+          <span class="dark:text-white">系统标志</span>
           <el-switch
             v-model="logoVal"
             inline-prompt

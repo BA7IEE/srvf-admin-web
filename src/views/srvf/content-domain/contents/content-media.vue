@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { bizErrorMessage } from "@/api/srvf-error";
+import { bizErrorMessage, friendlyText } from "@/api/srvf-error";
 import { computed, onMounted, ref } from "vue";
 import { ElMessageBox, type UploadRequestOptions } from "element-plus";
 import { message } from "@/utils/message";
@@ -50,7 +50,7 @@ async function customUpload(opt: UploadRequestOptions) {
     message("上传成功", { type: "success" });
     load();
   } catch (error: any) {
-    message(error?.message ?? "上传失败", { type: "error" });
+    message(friendlyText(error?.message, "上传失败"), { type: "error" });
   } finally {
     uploading.value = false;
   }
@@ -124,7 +124,7 @@ function onDelete(a: ContentAttachment) {
       <el-table :data="detail.attachments" border size="small" row-key="id">
         <el-table-column label="名称" prop="originalName" min-width="180" />
         <el-table-column label="类型" prop="kind" min-width="80" />
-        <el-table-column label="大小(KB)" min-width="90">
+        <el-table-column label="大小（千字节）" min-width="90">
           <template #default="{ row }">
             {{ Math.round(row.size / 1024) }}
           </template>

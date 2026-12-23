@@ -25,12 +25,11 @@ export function formatVisibleMember(
 /** 报名队员主列优先显示实名，编号独立列不使用此格式化。 */
 export function registrationMemberName({
   memberRealName,
-  memberNo,
-  memberId
+  memberNo
 }: {
   memberRealName?: string | null;
   memberNo?: string | null;
   memberId: string;
 }): string {
-  return memberRealName?.trim() || memberNo?.trim() || memberId;
+  return memberRealName?.trim() || memberNo?.trim() || "队员信息暂不可用";
 }

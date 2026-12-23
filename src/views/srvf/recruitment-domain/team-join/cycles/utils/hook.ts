@@ -64,7 +64,7 @@ export function useTeamJoinCycles() {
 
   function statusMeta(code: string) {
     return {
-      text: TJ_CYCLE_STATUS_LABEL[code] ?? code,
+      text: TJ_CYCLE_STATUS_LABEL[code] ?? "状态待核对",
       type: code === "open" ? ("success" as const) : ("info" as const)
     };
   }

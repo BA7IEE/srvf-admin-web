@@ -1,3 +1,4 @@
+import { optionLabel } from "@/srvf-kit/utils/option-label";
 import { bizErrorMessage } from "@/api/srvf-error";
 import dayjs from "dayjs";
 import { ref, reactive, computed } from "vue";
@@ -49,7 +50,7 @@ export function useMemberRegistrations(memberId: string) {
     { value: "", label: "全部状态" },
     ...Object.keys(REG_STATUS_TAG).map(code => ({
       value: code,
-      label: dict.label("registration_status", code)
+      label: optionLabel(dict, "registration_status", code)
     }))
   ]);
 
@@ -58,7 +59,7 @@ export function useMemberRegistrations(memberId: string) {
       label: "活动",
       prop: "activityTitle",
       minWidth: 200,
-      formatter: ({ activityTitle, activityId }) => activityTitle ?? activityId
+      formatter: ({ activityTitle }) => activityTitle ?? "活动名称暂不可用"
     },
     { label: "状态", prop: "statusCode", minWidth: 110, slot: "statusCode" },
     {
@@ -79,7 +80,7 @@ export function useMemberRegistrations(memberId: string) {
 
   function statusMeta(code: string) {
     return {
-      text: dict.label("registration_status", code),
+      text: optionLabel(dict, "registration_status", code),
       type: REG_STATUS_TAG[code] ?? ("info" as const)
     };
   }

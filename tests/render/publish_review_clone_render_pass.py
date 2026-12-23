@@ -40,7 +40,7 @@ def main():
         b=event.value;b.set_default_timeout(10000)
         expect(b.get_by_test_id('decision-pending')).to_be_visible()
         assert records(b)[0]['body']==body
-        b.get_by_role('button',name='原样核对上次处理',exact=True).click()
+        b.get_by_role('button',name='核对上次审核结果',exact=True).click()
         wait_held(b,f,2);assert f.posts[1][1]==body
         first=f.held.pop(0)
         first[0].fulfill(status=409,content_type='application/json',body=json.dumps({'code':20144,'message':'合成第一次拒绝','data':None}))
@@ -56,7 +56,7 @@ def main():
         a.get_by_role('button',name='刷新申请记录',exact=True).click()
         expect(a.get_by_text('审核已通过',exact=True)).to_be_visible()
         assert records(a)[0]['body']==body, 'GET approved is not our operation receipt'
-        a.get_by_role('button',name='原样核对上次处理',exact=True).click()
+        a.get_by_role('button',name='核对上次审核结果',exact=True).click()
         expect(a.locator('.el-button.is-loading')).to_have_count(0)
         assert not records(a) and len(f.commands)==1 and len(f.posts)==3
         assert all(post[1]==body for post in f.posts)

@@ -331,7 +331,7 @@ export function useUserAccounts() {
   /** 软删用户（同时禁用） */
   function handleDelete(row: UserAccountItem) {
     ElMessageBox.confirm(
-      `确定删除用户「${row.username}」吗？将软删并禁用该账号。`,
+      `确定删除用户「${row.username}」吗？删除后该账号将无法再登录。`,
       "删除用户",
       {
         confirmButtonText: "确定删除",

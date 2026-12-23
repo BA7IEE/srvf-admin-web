@@ -496,7 +496,7 @@ onMounted(selectQueue);
       <template #header>
         <div class="summary-header">
           <div>
-            <div class="summary-title">工作台摘要</div>
+            <div class="summary-title">工作台概览</div>
             <div class="summary-subtitle">
               只显示您有权查看的数据，数字卡片可点击直达处理
             </div>
@@ -507,7 +507,7 @@ onMounted(selectQueue);
               :loading="summaryLoading"
               @click="loadDashboardSummary"
             >
-              刷新摘要
+              刷新概览
             </el-button>
             <el-button
               v-if="canViewParticipationOverview"
@@ -592,7 +592,7 @@ onMounted(selectQueue);
       </div>
       <el-empty
         v-else-if="!summaryLoading && !summaryError"
-        description="当前账号暂无可展示的工作台摘要块"
+        description="当前账号暂无可展示的工作台概览"
       />
       <div v-if="recentItems.length" class="recent-row">
         <span class="recent-label">最近访问</span>

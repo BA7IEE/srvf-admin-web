@@ -1,3 +1,4 @@
+import { optionLabel } from "@/srvf-kit/utils/option-label";
 import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { computed, h, ref, reactive, toRaw, watch } from "vue";
@@ -129,7 +130,7 @@ export function useMembers() {
       prop: "gradeCode",
       minWidth: 110,
       align: "left",
-      formatter: ({ gradeCode }) => dict.label("member_grade", gradeCode)
+      formatter: ({ gradeCode }) => optionLabel(dict, "member_grade", gradeCode)
     },
     {
       label: "状态",

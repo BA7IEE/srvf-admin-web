@@ -11,9 +11,45 @@ import {
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 import CertificateClaimsPanel from "./certificate-claims-panel.vue";
 
-/** 证件类型 code → 中文（document_type 字典;不可用时退回原 code） */
+/** 证件类型 code → 中文（document_type 字典;不可用时提供中文提示） */
 const dict = useSrvfDictStoreHook();
 dict.ensureType("document_type");
+const gender = new Map([
+  ["male", "男"],
+  ["female", "女"],
+  ["unknown", "未知"],
+  ["unspecified", "未说明"]
+]);
+const age = new Map([
+  ["under-18", "未满 18 岁"],
+  ["18-25", "18 至 25 岁"],
+  ["26-35", "26 至 35 岁"],
+  ["36-45", "36 至 45 岁"],
+  ["46-60", "46 至 60 岁"],
+  ["over-60", "超过 60 岁"]
+]);
+const verification = new Map([
+  ["matched", "核验一致"],
+  ["mismatch", "姓名或证件号码不一致"],
+  ["manual", "人工核验"],
+  ["skipped", "已跳过"],
+  ["forgery_warning", "证件防伪检查有疑问"],
+  ["ocr_unclear", "证件照片不清晰"],
+  ["ocr_error", "暂时无法识别证件"],
+  ["category_mismatch", "证件类别不符"]
+]);
+const elimination = new Map([
+  ["manual", "人工复核"],
+  ["evaluation", "综合评定"],
+  ["threshold-timeout", "参加条件核对"]
+]);
+function label(options: Map<string, string>, value?: string | null) {
+  return value ? (options.get(value) ?? "待核对") : "—";
+}
+function documentName(value: string | null) {
+  const name = dict.label("document_type", value);
+  return name === value ? "证件类型暂不可用" : name;
+}
 
 type ThresholdCode = (typeof MANUAL_THRESHOLD_CODES)[number];
 
@@ -88,7 +124,7 @@ function onToggle(code: string, val: boolean) {
         {{ app.realName ?? "—" }}
       </el-descriptions-item>
       <el-descriptions-item label="证件类型">
-        {{ dict.label("document_type", app.documentTypeCode) }}
+        {{ documentName(app.documentTypeCode) }}
       </el-descriptions-item>
       <el-descriptions-item label="证件号">
         {{ app.idCardNumber ?? "—" }}
@@ -97,10 +133,10 @@ function onToggle(code: string, val: boolean) {
         {{ app.phone ?? "—" }}
       </el-descriptions-item>
       <el-descriptions-item label="性别">
-        {{ app.genderCode ?? "—" }}
+        {{ label(gender, app.genderCode) }}
       </el-descriptions-item>
       <el-descriptions-item label="年龄段">
-        {{ app.ageGroup ?? "—" }}
+        {{ label(age, app.ageGroup) }}
       </el-descriptions-item>
       <el-descriptions-item label="城市/区">
         {{ app.cityDistrict ?? "—" }}
@@ -109,10 +145,10 @@ function onToggle(code: string, val: boolean) {
         {{ app.isNonMainlandDocument ? "是" : "否" }}
       </el-descriptions-item>
       <el-descriptions-item label="核验结果">
-        {{ app.verifyOutcome ?? "—" }}
+        {{ label(verification, app.verifyOutcome) }}
       </el-descriptions-item>
       <el-descriptions-item label="淘汰阶段">
-        {{ app.eliminationStage ?? "—" }}
+        {{ label(elimination, app.eliminationStage) }}
       </el-descriptions-item>
       <el-descriptions-item
         v-if="app.reviewNote"
@@ -132,7 +168,7 @@ function onToggle(code: string, val: boolean) {
     <!-- 门槛跟踪（巡山×2/培训可手标；急救资质与 BSAFE 由证书审核派生，只读） -->
     <div class="app-detail__thresholds-title">
       入队门槛<span v-if="!markEnabled" class="app-detail__hint"
-        >（仅核验通过/待综合评定态可标）</span
+        >（核验通过或等待综合评定时可以修改）</span
       >
     </div>
     <div class="app-detail__thresholds">

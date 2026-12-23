@@ -1,3 +1,4 @@
+import { bizErrorMessage } from "@/api/srvf-error";
 import { http } from "@/utils/http";
 
 type Envelope<T> = { code: number; message: string; data: T };
@@ -350,7 +351,7 @@ export const PROMOTE_SKIP_REASON_LABEL: Record<string, string> = {
   "duplicate-openid-in-batch": "同一微信号在本批里重复出现",
   "duplicate-phone-in-batch": "同一手机号在本批里重复出现",
   "age-out-of-range": "发号日未达到 18 至 60 周岁条件",
-  "missing-derived-field": "缺生日或性别等派生信息，需先补录",
+  "missing-derived-field": "请先补齐出生日期、性别等信息",
   "incomplete-data": "报名资料不完整，需先补录"
 };
 
@@ -592,9 +593,9 @@ export const RISK_LEVEL_TAG: Record<
  * 每条都说清「是什么情况」，光看 code 名不知道该怎么处理。
  */
 export const MANUAL_REVIEW_REASON_LABEL: Record<string, string> = {
-  ocr_mismatch_confirmed: "OCR 与填写不符（已确认）",
+  ocr_mismatch_confirmed: "证件识别结果与填写内容不符（已确认）",
   forgery_suspected: "疑似伪造证件",
-  system_ocr_error: "OCR 系统异常",
+  system_ocr_error: "未能识别证件",
   special_document: "特殊证件类型"
 };
 
@@ -697,23 +698,19 @@ export function recruitmentBizErrorMessage(
     error as { response?: { data?: { code?: unknown; message?: string } } }
   )?.response?.data;
   const code = Number(data?.code);
-  if (code === 28041)
-    return "这条报名的状态已经变了（28041）：可能刚被发号，或留存清理已清过敏感信息，此时不能再改。请关掉重新打开这条报名看最新状态";
+  if (code === 28041) return "这份报名的状态已变化，请重新打开并核对后再修改";
   if (code === 28003)
-    return "同一轮里已经有人用这个证件号报名了（28003）：请核对证件号是否输错，或先处理那条重复报名";
+    return "同一轮里已经有人用这个证件号报名了，请核对证件号是否输错，或先处理那条重复报名";
   if (code === 28010)
-    return "改完证件号后年龄不在报名范围内（28010）：报名要求 18~60 周岁，请核对证件号是否输错";
-  if (code === 28042)
-    return "编号或登录账号撞车了（28042）：这次建档已整体回滚、没有留下半个号，请刷新后重试";
-  if (code === 28045)
-    return "这条记录已经通过证件核验，身份字段不可修改（28045）：姓名、证件号、生日、性别只能在人工复核态或非大陆证件记录上改。确需更正请走人工复核";
+    return "改完证件号后年龄不在报名范围内，报名要求 18~60 周岁，请核对证件号是否输错";
+  if (code === 28042) return "队员编号或账号有重复，本次未发号，请先核对";
+  if (code === 28045) return "证件已核验，不能再修改身份资料";
   if (code === 28046)
-    return "这个人没有可用的登录方式（28046）：微信和手机号都已被别的账号占用，建了号也登不进来。请先让申请人自助换绑微信或手机，再来建档";
-  if (code === 28047)
-    return "资料还不齐，建不了档（28047）：非大陆证件的记录需要先补齐姓名、出生日期和性别，请先用「修改资料」补录";
+    return "微信或手机号未绑定或已被占用，请先让申请人核对绑定情况";
+  if (code === 28047) return "请补齐姓名、出生日期和性别，再建立档案";
   if (code === 19010)
-    return "紧急联系人的关系填得不对（19010）：请从关系下拉里选一个，不要手输";
-  return data?.message ?? fallback;
+    return "紧急联系人的关系填得不对，请从关系下拉里选一个，不要手输";
+  return bizErrorMessage(error, fallback);
 }
 
 /* ======================= 招新证书申报（P7-4 审核面） ======================= */
@@ -912,37 +909,37 @@ export function certificateClaimBizErrorMessage(
   const code = Number(data?.code);
   switch (code) {
     case 28056:
-      return "找不到这条证书申报（28056）：可能刚被撤回或清理了。请刷新本条报名再看";
+      return "找不到这条证书申报，可能刚被撤回或清理了。请刷新本条报名再看";
     case 28057:
-      return "这条申报的当前状态不允许这个操作（28057）：它可能刚被别人审过、被申请人撤回、或已经随发号进了证书档案。请刷新后按最新状态处理";
+      return "这条申报的当前状态不允许这个操作，它可能刚被别人审过、被申请人撤回、或已经随发号进了证书档案。请刷新后按最新状态处理";
     case 28058:
-      return "这条申报刚被更新过（28058）：可能申请人重传了材料，或别人同时在审。已为你刷新，请核对最新内容后重新提交";
+      return "这条申报刚被更新过，可能申请人重传了材料，或别人同时在审。已为你刷新，请核对最新内容后重新提交";
     case 28061:
-      return "通过前必须先选定一个具体的证书标准（28061）：申请人填的名称和建议标准都只是线索，认定结论要审核员来定";
+      return "通过前必须先选定一个具体的证书标准，申请人填的名称和建议标准都只是线索，认定结论要审核员来定";
     case 28062:
-      return "这个标准还没有生效的认定规则（28062）：标准已收录但还没配「按什么规则认定」，所以现在通不过。请先到 设置中心 → 证书标准库 给它建一条认定规则并激活";
+      return "这个标准还没有生效的认定规则，标准已收录但还没配「按什么规则认定」，所以现在通不过。请先到 设置中心 → 证书标准库 给它建一条认定规则并激活";
     case 28063:
-      return "这个门槛由证书申报的审核结论自动得出（28063），不能手工标记";
+      return "这个门槛由证书申报的审核结论自动得出，不能手工标记";
     case 18002:
-      return "找不到这个证书标准（18002）：它可能刚被删除。请刷新标准下拉后重选";
+      return "找不到这个证书标准，它可能刚被删除。请刷新标准下拉后重选";
     case 18012:
-      return "选中的是目录节点（18012）：目录只用来分组，不能被认定。请选一个具体证书标准";
+      return "选中的是目录节点，目录只用来分组，不能被认定。请选一个具体证书标准";
     case 18013:
-      return "发证机构配置不符合认定规则（18013）：请按该标准的机构策略填写";
+      return "发证机构配置不符合认定规则，请按该标准的机构策略填写";
     case 18014:
-      return "这家发证机构不在该标准的认可名单里（18014）：请从名单里选，或先到标准库新建一个认定规则版本把它加进去";
+      return "这家发证机构不在该标准的认可名单里，请从名单里选，或先到标准库新建一个认定规则版本把它加进去";
     case 18015:
-      return "有效期不符合认定规则（18015）：该标准的有效期由规则决定，请检查到期日是否该填";
+      return "有效期不符合认定规则，该标准的有效期由规则决定，请检查到期日是否该填";
     case 18016:
-      return "这个标准要求必须填写证书编号（18016）";
+      return "这个标准要求必须填写证书编号";
     case 18017:
-      return "到期日不能早于发证日期（18017）";
+      return "到期日不能早于发证日期";
     case 18018:
-      return "发证日期不能晚于今天（18018）";
+      return "发证日期不能晚于今天";
     case 18020:
-      return "这个标准的认定规则不接受证书编号（18020）：请把编号留空";
+      return "这个标准的认定规则不接受证书编号，请把编号留空";
     case 18031:
-      return "这个证书标准还没启用（18031）：请先到 设置中心 → 证书标准库 把它启用";
+      return "这个证书标准还没启用，请先到 设置中心 → 证书标准库 把它启用";
     default:
       return recruitmentBizErrorMessage(error, fallback);
   }

@@ -56,7 +56,6 @@ export function useRoles() {
       align: "left",
       slot: "purpose"
     },
-    { label: "角色代码", prop: "code", minWidth: 160, align: "left" },
     {
       label: "创建时间",
       prop: "createdAt",
@@ -78,14 +77,14 @@ export function useRoles() {
       // 登出或切换会话后，不把旧请求的结果写进新会话。
       if (user.permissions !== previousPermissions) return;
       if (result.code !== 0 || !Array.isArray(result.data?.permissions)) {
-        message("读取当前会话权限失败", { type: "error" });
+        message("读取当前账号的权限失败", { type: "error" });
         return;
       }
       user.SET_PERMS(result.data.permissions);
       await initRouter();
       message("已重新读取当前账号的权限", { type: "success" });
     } catch (error) {
-      message(bizErrorMessage(error, "刷新当前会话权限失败"), {
+      message(bizErrorMessage(error, "刷新当前账号的权限失败"), {
         type: "error"
       });
     } finally {
@@ -148,7 +147,7 @@ export function useRoles() {
   /** 软删角色（role_permissions / user_roles 不联动清理，见 srvf-role.ts deleteRole 注释） */
   function handleDelete(row: RoleItem) {
     ElMessageBox.confirm(
-      `确定删除角色「${row.displayName}」（${row.code}）吗？删除后所有持有此角色的用户将立即失去其授予的权限。`,
+      `确定删除角色「${row.displayName}」吗？删除后获授这个角色的账号会立即失去相应权限。`,
       "删除角色",
       {
         confirmButtonText: "确定删除",
@@ -172,8 +171,8 @@ export function useRoles() {
     if (!canRead.value) return;
     const drawer = ref<InstanceType<typeof PermissionsDrawer>>();
     addDrawer({
-      title: `角色权限点 — ${row.displayName} (${row.code})`,
-      size: "640px",
+      title: `角色权限 · ${row.displayName}`,
+      size: "min(92vw, 860px)",
       sureBtnLoading: true,
       beforeClose: done => {
         if (!drawer.value?.saving) done();

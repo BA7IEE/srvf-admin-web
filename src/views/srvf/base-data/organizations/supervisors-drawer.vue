@@ -28,7 +28,7 @@ const loading = ref(false);
 const supervisorLabelById = ref<Record<string, string>>({});
 
 function scopeModeLabel(code: string) {
-  return SCOPE_MODE_LABEL[code] ?? code;
+  return SCOPE_MODE_LABEL[code] ?? "名称暂不可用";
 }
 function fmt(v: string | null) {
   return v ? dayjs(v).format("YYYY-MM-DD") : "—";

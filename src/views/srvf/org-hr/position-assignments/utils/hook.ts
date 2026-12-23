@@ -116,7 +116,7 @@ export function usePositionAssignmentList() {
       prop: "position",
       align: "left",
       minWidth: 110,
-      formatter: ({ position, positionId }) => position?.name ?? positionId
+      formatter: ({ position }) => position?.name ?? "职务名称暂不可用"
     },
     { label: "状态", prop: "status", minWidth: 90, slot: "status" },
     { label: "兼任", prop: "isConcurrent", minWidth: 70, slot: "isConcurrent" },
@@ -143,7 +143,7 @@ export function usePositionAssignmentList() {
     return formatVisibleMember(row.member);
   }
   function rowPosition(row: PositionAssignmentItem) {
-    return row.position?.name ?? row.positionId;
+    return row.position?.name ?? "职务名称暂不可用";
   }
 
   function handleRevoke(row: PositionAssignmentItem) {

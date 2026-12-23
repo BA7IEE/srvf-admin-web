@@ -8,18 +8,18 @@ type Envelope<T> = { code: number; message: string; data: T };
  * action-state/batch 独有：判权放行但资源当前状态不允许该动作）。
  */
 export const AUTHZ_REASON_LABEL: Record<string, string> = {
-  super_admin_pass: "超级管理员放行",
-  matched: "命中授权",
-  no_permission: "无该权限码",
-  out_of_scope: "超出授权 scope 范围",
+  super_admin_pass: "超级管理员可执行此操作",
+  matched: "已获得所需权限",
+  no_permission: "还没有这项权限",
+  out_of_scope: "超出授权范围",
   out_of_supervised_scope: "超出分管范围",
   expired_grant: "授权已过期",
   inactive_org: "所属组织已停用",
-  self_approval_forbidden: "禁止自审（提交人=审核人）",
-  same_reviewer_forbidden: "禁止同一审核人二次审核",
+  self_approval_forbidden: "不能审核自己提交的申请",
+  same_reviewer_forbidden: "两次审核需要由不同的人办理",
   sensitive_denied: "敏感信息访问被拒绝",
-  resource_not_found: "资源不存在或已软删",
-  state_forbidden: "权限允许，但资源当前状态不支持该操作"
+  resource_not_found: "记录不存在或已删除",
+  state_forbidden: "已有权限，但这条记录目前不能这样操作"
 };
 
 export type ExplainResourceType = ExplainResourceRefDto["type"];

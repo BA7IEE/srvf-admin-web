@@ -37,7 +37,7 @@ export function useMemberSupervisionScope(externalMemberId: string) {
   ];
 
   function scopeModeLabel(code: string) {
-    return SCOPE_MODE_LABEL[code] ?? code;
+    return SCOPE_MODE_LABEL[code] ?? "名称暂不可用";
   }
   function orgLabel(id: string) {
     return orgLabelById.value[id] ?? id;

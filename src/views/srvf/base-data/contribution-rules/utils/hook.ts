@@ -1,3 +1,4 @@
+import { optionLabel } from "@/srvf-kit/utils/option-label";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { h, ref } from "vue";
 import { ElMessageBox } from "element-plus";
@@ -53,7 +54,7 @@ export function useContributionRules() {
       prop: "activityTypeCode",
       minWidth: 140,
       formatter: ({ activityTypeCode }) =>
-        dict.label("activity_type", activityTypeCode)
+        optionLabel(dict, "activity_type", activityTypeCode)
     },
     {
       label: "考勤角色",
@@ -61,7 +62,7 @@ export function useContributionRules() {
       prop: "attendanceRoleCode",
       minWidth: 130,
       formatter: ({ attendanceRoleCode }) =>
-        dict.label("attendance_role", attendanceRoleCode)
+        optionLabel(dict, "attendance_role", attendanceRoleCode)
     },
     {
       label: "时长门槛（小时）",
@@ -185,7 +186,7 @@ export function useContributionRules() {
 
   function handleDelete(row: ContributionRuleItem) {
     ElMessageBox.confirm(
-      `确定要删除该贡献值规则吗？（活动类型 ${dict.label("activity_type", row.activityTypeCode)} / 考勤角色 ${dict.label("attendance_role", row.attendanceRoleCode)}）`,
+      `确定要删除该贡献值规则吗？（活动类型 ${optionLabel(dict, "activity_type", row.activityTypeCode)} / 考勤角色 ${optionLabel(dict, "attendance_role", row.attendanceRoleCode)}）`,
       "系统提示",
       {
         confirmButtonText: "确定",

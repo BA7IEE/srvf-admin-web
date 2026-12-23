@@ -82,14 +82,16 @@ def main():
         row.get_by_role("button", name="成员", exact=True).click()
         drawer = page.locator(".el-drawer:visible")
         expect(drawer.get_by_text(MEMBER_LABEL, exact=True)).to_be_visible()
-        expect(drawer.get_by_text("fixture-member-2", exact=True)).to_be_visible()
+        expect(drawer.get_by_text("队员信息暂不可用", exact=True)).to_be_visible()
+        expect(drawer.get_by_text("fixture-member-2", exact=True)).to_have_count(0)
         assert "undefined" not in drawer.inner_text()
         matching = [q for method, path, q in fixture.requests
                     if method == "GET" and path == f"/api/admin/v1/organizations/{ORG}/memberships"]
         assert matching and matching[-1].get("expand") == ["member"] and matching[-1].get("status") == ["ACTIVE"]
         page.goto(BASE + "/#/srvf/org-hr/memberships")
         expect(page.get_by_text(MEMBER_LABEL, exact=True)).to_be_visible()
-        expect(page.get_by_text("fixture-member-2", exact=True)).to_be_visible()
+        expect(page.get_by_text("队员信息暂不可用", exact=True)).to_be_visible()
+        expect(page.get_by_text("fixture-member-2", exact=True)).to_have_count(0)
         assert "undefined" not in page.locator(".el-table:visible").first.inner_text()
         assert not fixture.blocked, fixture.blocked
         assert not fixture.unexpected, fixture.unexpected

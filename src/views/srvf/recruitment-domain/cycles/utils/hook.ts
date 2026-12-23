@@ -79,7 +79,7 @@ export function useRecruitmentCycles() {
 
   function statusMeta(code: string) {
     return {
-      text: CYCLE_STATUS_LABEL[code] ?? code,
+      text: CYCLE_STATUS_LABEL[code] ?? "状态待核对",
       type: code === "open" ? ("success" as const) : ("info" as const)
     };
   }

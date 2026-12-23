@@ -37,15 +37,15 @@ defineExpose({ getRef });
       <div>
         <span>{{ model.typeLabel }}</span>
         <details class="text-sm text-(--el-text-color-regular)">
-          <summary class="cursor-pointer">查看类型代码</summary>
+          <summary class="cursor-pointer">技术详情（仅排查用）</summary>
           <code class="break-all">{{ model.notificationTypeCode }}</code>
         </details>
       </div>
     </el-form-item>
-    <el-form-item label="微信模板 ID">
+    <el-form-item label="微信模板编号">
       <el-input
         v-model="model.templateId"
-        placeholder="从微信小程序后台复制"
+        placeholder="请从微信小程序后台复制模板编号"
         clearable
       />
       <p class="text-sm text-(--el-text-color-regular)">

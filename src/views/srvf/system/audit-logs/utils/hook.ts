@@ -28,18 +28,11 @@ export function useAuditLogs() {
       slot: "event"
     },
     {
-      label: "资源类型",
+      label: "记录类型",
       prop: "resourceType",
       minWidth: 140,
       align: "left",
       formatter: ({ resourceType }) => auditResourceLabel(resourceType)
-    },
-    {
-      label: "资源 ID",
-      prop: "resourceId",
-      minWidth: 160,
-      align: "left",
-      formatter: ({ resourceId }) => resourceId ?? "—"
     },
     {
       label: "操作者角色",

@@ -104,7 +104,7 @@ watch(
 
 const rules: FormRules = {
   code: [
-    { required: true, message: "请输入标准 code", trigger: "blur" },
+    { required: true, message: "请输入标准编号", trigger: "blur" },
     {
       pattern: /^[a-z0-9][a-z0-9_-]*$/,
       message: "只能用小写字母、数字、下划线、中横线",
@@ -142,8 +142,8 @@ defineExpose({ getRef });
       type="warning"
       show-icon
       :closable="false"
-      title="标准 code 创建后永久占用"
-      description="code 是长期稳定标识，岗位要求、活动门槛、外部系统都可能引用它。创建后不可修改，而且软删也不会释放——请逐字念一遍再提交。"
+      title="标准编号创建后不能修改"
+      description="岗位要求和活动报名可能会用到这个编号。即使删除标准也不能再次使用该编号，请核对后再提交。"
     />
     <el-alert
       v-else-if="identityLocked"
@@ -157,12 +157,12 @@ defineExpose({ getRef });
 
     <el-row :gutter="30">
       <re-col>
-        <el-form-item label="标准 code" prop="code">
+        <el-form-item label="标准编号（英文，用于系统识别）" prop="code">
           <el-input
             v-model="newFormInline.code"
             :disabled="newFormInline.isEdit"
             clearable
-            placeholder="如 red_cross_first_aid（小写字母 / 数字 / 下划线 / 中横线）"
+            placeholder="请使用小写字母、数字、下划线或短横线"
           />
         </el-form-item>
       </re-col>
@@ -182,10 +182,10 @@ defineExpose({ getRef });
             :disabled="identityLocked"
           >
             <el-radio value="CREDENTIAL">具体证书（可持有）</el-radio>
-            <el-radio value="FAMILY">目录节点（仅分组）</el-radio>
+            <el-radio value="FAMILY">证书分组</el-radio>
           </el-radio-group>
           <div class="form-hint">
-            目录节点只用来给证书分组，本身不能被认定、也不能建证。
+            分组用于整理证书。审核或登记时，请选择分组下的具体证书。
           </div>
         </el-form-item>
       </re-col>
@@ -205,8 +205,7 @@ defineExpose({ getRef });
             />
           </el-select>
           <div v-if="!categoryOptions.length" class="form-hint">
-            没有可选大类：请先到 设置中心 → 字典管理
-            的「证书大类」（cert_type）里维护条目。
+            没有可选大类：请先到 设置中心 → 选项管理 的「证书大类」里添加选项。
           </div>
         </el-form-item>
       </re-col>
@@ -229,18 +228,18 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
       <re-col>
-        <el-form-item label="挂在哪个目录">
+        <el-form-item label="所属目录">
           <el-select
             v-model="newFormInline.parentId"
             :disabled="identityLocked"
             class="w-full!"
             clearable
-            placeholder="可不挂（留空即放在根上）"
+            placeholder="可不选，留空表示放在最外层"
           >
             <el-option
               v-for="f in parentCandidates"
               :key="f.id"
-              :label="`${f.name}（${f.code}）`"
+              :label="f.name"
               :value="f.id"
             />
           </el-select>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { optionLabel } from "@/srvf-kit/utils/option-label";
 import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import type { FormRules } from "element-plus";
@@ -71,7 +72,7 @@ const expiryHint = computed(() => {
   if (policy.value?.validityMode === "PERMANENT")
     return "该标准为终身有效，无到期日";
   if (policy.value?.validityMode === "FIXED_MONTHS")
-    return `该标准固定 ${policy.value.validityMonths ?? "—"} 个月有效，到期日由后端按发证日期自动算`;
+    return `该标准固定 ${policy.value.validityMonths ?? "—"} 个月有效，系统会根据发证日期自动计算到期日`;
   return "";
 });
 
@@ -237,12 +238,12 @@ defineExpose({ save });
         {{ claim.rawCertificateName || "（未填）" }}
       </el-descriptions-item>
       <el-descriptions-item label="类别提示">
-        {{ dict.label("cert_type", claim.categoryHintCode) }}
+        {{ optionLabel(dict, "cert_type", claim.categoryHintCode) }}
         <span class="hint">（申请人自选，不是审核结论）</span>
       </el-descriptions-item>
       <el-descriptions-item label="建议标准">
         <template v-if="suggested">
-          {{ suggested.name }}（{{ suggested.code }}）
+          {{ suggested.name }}
           <span class="hint">（仅供参考，可更正）</span>
         </template>
         <span v-else class="hint">申请人没选建议标准</span>
@@ -282,7 +283,7 @@ defineExpose({ save });
           <el-option
             v-for="s in standardOptions"
             :key="s.id"
-            :label="`${s.name}（${s.code}）`"
+            :label="s.name"
             :value="s.id"
           />
         </el-select>

@@ -1,3 +1,4 @@
+import { bizErrorMessage } from "@/api/srvf-error";
 import { http } from "@/utils/http";
 
 type Envelope<T> = { code: number; message: string; data: T };
@@ -281,11 +282,11 @@ export function teamJoinBizErrorMessage(
   )?.response?.data;
   const code = Number(data?.code);
   if (code === 26031)
-    return "这个人在入队当天没有有效保险（26031）：需要本人自购并已核验通过、或已被队内统一保单覆盖，且保障期要覆盖入队当天。请先到队员档案的保险页签确认，再回来办入队";
+    return "这个人在入队当天没有有效保险，需要本人自购并已核验通过、或已被队内统一保单覆盖，且保障期要覆盖入队当天。请先到队员档案的保险页签确认，再回来办入队";
   if (code === 28242)
     return "所选部门已不符合本轮开放范围、申请候选或数量要求。请检查当前开放部门，必要时撤回评定并改选。";
   if (code === 28244)
     return "所选专业队的对应考核未通过或已过期。请撤回评定，补齐考核后重新评定。";
   if (code === 28245) return "入队申请已经更新，请刷新列表并重新核对后再办理。";
-  return data?.message ?? fallback;
+  return bizErrorMessage(error, fallback);
 }

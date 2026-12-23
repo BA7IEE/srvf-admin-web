@@ -1,5 +1,14 @@
-import { gradeLabel } from "../../activities-domain/activities/components/participation-settings";
+import {
+  gradeLabel,
+  gradeOptions
+} from "../../activities-domain/activities/components/participation-settings";
 import type { FrozenFact } from "./snapshot";
+
+function readableGrades(values: readonly string[]) {
+  return values.every(value => gradeOptions.some(opt => opt.value === value))
+    ? gradeLabel(values)
+    : "队员等级待核对";
+}
 
 const conditions = {
   grade: { label: "队员等级限制", operator: "in", fields: ["codes"] },
@@ -62,6 +71,7 @@ function ruleFact(rule: Record<string, unknown>): FrozenFact | null {
     return null;
 
   let condition: string;
+  let rawValue: string | undefined;
   if (code === "age") {
     const { minYears, maxYears } = rule;
     if (
@@ -88,25 +98,24 @@ function ruleFact(rule: Record<string, unknown>): FrozenFact | null {
       new Set(values).size !== values.length
     )
       return null;
-    const match =
-      operator === "in_subtree" ? "属于下列任一组织或其下级" : "符合下列任一项";
-    const display =
-      code === "gender"
-        ? values.map(value =>
-            value === "male" ? "男" : value === "female" ? "女" : value
-          )
-        : values;
-    condition =
-      code === "grade"
-        ? gradeLabel(values)
-        : `${match}（${display.join("、")}）`;
+    rawValue = values.join("、");
+    if (code === "gender")
+      condition = values
+        .map(value =>
+          value === "male" ? "男" : value === "female" ? "女" : "性别选项待核对"
+        )
+        .join("、");
+    else if (code === "grade") condition = readableGrades(values);
+    else if (operator === "in_subtree")
+      condition = `属于所选的 ${values.length} 个组织之一或其下级组织`;
+    else condition = `符合所选的 ${values.length} 项标准中的任意一项`;
   }
 
   const children: FrozenFact[] = [
-    { label: "条件", value: condition },
+    { label: "条件", value: condition, rawValue },
     {
       label: "处理方式",
-      value: enforcementCode === "block" ? "不符合时拦截" : "提示"
+      value: enforcementCode === "block" ? "不符合时不能报名" : "提示"
     }
   ];
   if (warnScore !== null)
@@ -142,7 +151,7 @@ export function qualificationRuleFacts(
     const scope = JSON.stringify([sessionId, positionId]);
     if (seen.has(scope)) return null;
     seen.add(scope);
-    let title = "活动级条件";
+    let title = "参加活动的条件";
     if (sessionId !== null) {
       if (!text(sessionId)) return null;
       const session = sessions.find(
@@ -185,7 +194,11 @@ export function qualificationRuleFacts(
       previousOrder = rule.sortOrder;
       children.push(fact);
     }
-    children.push({ label: "冻结定义校验值", value: set.definitionHash });
+    children.push({
+      label: "条件内容摘要",
+      technical: true,
+      value: set.definitionHash
+    });
     result.push({ label: title, children });
   }
 
@@ -229,7 +242,7 @@ export function reviewGrades(snapshot: Record<string, unknown>) {
       ) {
         return "各项要求见下方「资格条件」";
       }
-      limit = gradeLabel(rule.codes);
+      limit = readableGrades(rule.codes);
     }
   }
   return limit ?? "不限";

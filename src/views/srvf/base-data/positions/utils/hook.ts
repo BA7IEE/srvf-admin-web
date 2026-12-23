@@ -65,7 +65,7 @@ export function usePositions() {
   ];
 
   const columns: TableColumnList = [
-    { label: "职务 code", align: "left", prop: "code", minWidth: 140 },
+    { label: "排查信息", align: "left", slot: "technical", minWidth: 190 },
     { label: "名称", align: "left", prop: "name", minWidth: 120 },
     {
       label: "类别",
@@ -73,7 +73,7 @@ export function usePositions() {
       prop: "categoryCode",
       minWidth: 90,
       formatter: ({ categoryCode }) =>
-        POSITION_CATEGORY_LABEL[categoryCode] ?? categoryCode
+        POSITION_CATEGORY_LABEL[categoryCode] ?? "待核对"
     },
     { label: "职级排序", align: "right", prop: "rank", minWidth: 90 },
     {
@@ -211,7 +211,7 @@ export function usePositions() {
   /** 软删（被职务规则引用时后端拒绝 → 弹其 message） */
   function handleDelete(row: PositionItem) {
     ElMessageBox.confirm(
-      `确定删除职务「${row.name}（${row.code}）」吗？被职务规则引用时将被后端拒绝。`,
+      `确定删除职务「${row.name}」吗？如果任职规则还在使用这个职务，将无法删除。`,
       "删除职务",
       {
         confirmButtonText: "确定删除",

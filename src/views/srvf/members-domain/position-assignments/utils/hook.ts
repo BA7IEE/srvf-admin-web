@@ -59,7 +59,7 @@ export function useMemberPositionAssignments(externalMemberId: string) {
   }
   function statusMeta(code: string) {
     return {
-      text: ASSIGNMENT_STATUS_LABEL[code] ?? code,
+      text: ASSIGNMENT_STATUS_LABEL[code] ?? "状态待核对",
       type: ASSIGNMENT_STATUS_TAG[code] ?? ("info" as const)
     };
   }

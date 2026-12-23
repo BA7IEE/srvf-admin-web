@@ -34,7 +34,7 @@ import type {
 } from "@/api/srvf-activity";
 import { hasPerms } from "@/utils/auth";
 import { getAdminMe } from "@/api/user";
-import { bizErrorMessage } from "@/api/srvf-error";
+import { bizErrorMessage, friendlyText } from "@/api/srvf-error";
 import {
   createSimpleActivity,
   getSimpleOrganizations,
@@ -283,7 +283,10 @@ function restore() {
     }
   } catch (e) {
     blocked.value = true;
-    error.value = e instanceof Error ? e.message : "无法恢复创建记录";
+    error.value = friendlyText(
+      e instanceof Error ? e.message : undefined,
+      "无法恢复创建记录"
+    );
   }
 }
 
@@ -681,13 +684,13 @@ defineExpose({ busy });
                 <el-option
                   v-if="pending"
                   :value="fields.templateVersionId"
-                  label="原已选模板版本（继续确认原请求）"
+                  label="沿用上次选择的模板版本"
                 />
                 <el-option
                   v-for="t in templates"
                   :key="t.id"
                   :value="t.id"
-                  :label="templateLabel(t)"
+                  :label="templateLabel(t, templates, (page - 1) * 20)"
                 />
               </el-select>
               <el-pagination

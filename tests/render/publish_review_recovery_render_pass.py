@@ -33,13 +33,13 @@ def main():
         expect(page.locator('.el-button.is-loading')).to_have_count(0)
         expect(page.get_by_role('heading',name='冻结的合成培训',exact=True)).to_have_count(0)
         expect(page.get_by_test_id('decision-pending')).to_have_count(0)
-        expect(page.get_by_text('已取得本次处理的成功回执',exact=True)).to_have_count(0)
+        expect(page.get_by_text('已确认审核成功',exact=True)).to_have_count(0)
         assert records(page)[0]['body']==body, 'original account journal remains untouched'
         print('PASS account changed before response: hide old content and retain original account journal')
         if os.environ.get('RP_IDENTITY_RED_ONLY'):return
         f.user=old_user;page.goto(BASE+'/?original-account-restored#'+DETAIL)
         expect(page.get_by_test_id('decision-pending')).to_be_visible()
-        page.get_by_role('button',name='原样核对上次处理',exact=True).click()
+        page.get_by_role('button',name='核对上次审核结果',exact=True).click()
         expect(page.locator('.el-button.is-loading')).to_have_count(0)
         assert not records(page) and len(f.commands)==1
 
@@ -53,7 +53,7 @@ def main():
         expect(page.locator('.el-button.is-loading')).to_have_count(0)
         body=copy.deepcopy(f.posts[0][1]);assert records(page)[0]['body']==body
         page.reload();expect(page.get_by_test_id('decision-pending')).to_be_visible()
-        f.mode='ok';page.get_by_role('button',name='原样核对上次处理',exact=True).click()
+        f.mode='ok';page.get_by_role('button',name='核对上次审核结果',exact=True).click()
         expect(page.locator('.el-button.is-loading')).to_have_count(0)
         assert not records(page) and len(f.commands)==1
         print('PASS unrelated 200 response cannot unlock; exact replay can recover')
@@ -61,8 +61,8 @@ def main():
         reset();page.evaluate('''()=>{const orig=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k.startsWith('srvf:publish-decision:receipt:'))throw new DOMException('synthetic quota','QuotaExceededError');return orig.call(this,k,v)}}''')
         start(page);expect(page.locator('.el-button.is-loading')).to_have_count(0)
         assert records(page)[0].get('receipt') and len(f.posts)==1
-        page.reload();expect(page.get_by_role('button',name='保存处理回执',exact=True)).to_be_visible()
-        page.get_by_role('button',name='保存处理回执',exact=True).click()
+        page.reload();expect(page.get_by_role('button',name='保存处理结果',exact=True)).to_be_visible()
+        page.get_by_role('button',name='保存处理结果',exact=True).click()
         expect(page.locator('.el-button.is-loading')).to_have_count(0)
         assert not records(page) and len(f.posts)==1
         print('PASS archive failure recovers by local receipt save without repeating POST')
@@ -74,7 +74,7 @@ def main():
         f.mode='ok';login(page)
         expect(page.get_by_test_id('decision-pending')).to_be_visible()
         assert records(page)[0]['body']==body
-        page.get_by_role('button',name='原样核对上次处理',exact=True).click()
+        page.get_by_role('button',name='核对上次审核结果',exact=True).click()
         expect(page.locator('.el-button.is-loading')).to_have_count(0)
         assert not records(page) and f.posts[-1][1]==body
         print('PASS 401 + existing logout/relogin preserves exact original intent')

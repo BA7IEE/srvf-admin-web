@@ -1,6 +1,6 @@
 import dayjs from "dayjs";
 import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
-import { ref, watch } from "vue";
+import { h, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { ElMessageBox } from "element-plus";
 import { useBindingScopeLabels } from "./scope-labels";
@@ -31,13 +31,12 @@ import {
   type RoleBindingListQuery
 } from "@/api/srvf-role-binding";
 function bindingPrincipalLabel(row: RoleBindingItem) {
-  const typeLabel =
-    PRINCIPAL_TYPE_LABEL[row.principalType] ?? row.principalType;
+  const typeLabel = PRINCIPAL_TYPE_LABEL[row.principalType] ?? "其他对象";
   const principal = row.principal;
   if (!principal || principal.type !== row.principalType) {
     return row.principalType === "SYSTEM"
       ? typeLabel
-      : [typeLabel, "主体信息不可用"].join(" · ");
+      : [typeLabel, "授权对象信息不可用"].join(" · ");
   }
   if (principal.type === "MEMBER" || principal.type === "POSITION_ASSIGNMENT") {
     const member = formatVisibleMember({
@@ -46,9 +45,7 @@ function bindingPrincipalLabel(row: RoleBindingItem) {
       memberNo: principal.memberNo
     });
     if (principal.type === "MEMBER") return member;
-    return [typeLabel, member, principal.id?.trim()]
-      .filter(Boolean)
-      .join(" · ");
+    return [typeLabel, member].filter(Boolean).join(" · ");
   }
   if (principal.type === "USER") {
     return (
@@ -61,11 +58,11 @@ function bindingPrincipalLabel(row: RoleBindingItem) {
 }
 
 function bindingRoleLabel(row: RoleBindingItem) {
-  return row.role?.displayName?.trim() || row.roleId;
+  return row.role?.displayName?.trim() || "角色名称暂不可用";
 }
 
 /**
- * 角色绑定（主体 → 角色 @ scope 的实际授予，是 scoped-authz 判权的数据源；
+ * 角色授权（主体 → 角色 @ scope 的实际授予，是 scoped-authz 判权的数据源；
  * 与「角色权限」页(system/rbac，角色→权限码静态定义)是两个不同心智，见蓝图 §7）。
  */
 export function useRoleBindings() {
@@ -110,7 +107,7 @@ export function useRoleBindings() {
             ? "所选账号"
             : ptype === "MEMBER"
               ? "所选队员"
-              : "所选主体";
+              : "所选授权对象";
       principalLocked.value = true;
       if (
         typeof ptype === "string" &&
@@ -142,17 +139,26 @@ export function useRoleBindings() {
     isScopeActionBlocked,
     organizationActionNotice
   } = useBindingScopeLabels();
-  function bindingIdentity(row: RoleBindingItem) {
-    return (
-      [
-        bindingPrincipalLabel(row),
-        bindingRoleLabel(row),
-        bindingScopeLabel(row)
-      ].join(" / ") +
-      "（绑定编号：" +
-      row.id +
-      "）"
-    );
+  function bindingIdentity(row: RoleBindingItem, effect: string) {
+    const identity = [
+      bindingPrincipalLabel(row),
+      bindingRoleLabel(row),
+      bindingScopeLabel(row)
+    ].join(" / ");
+    const info = [
+      `授权记录编号：${row.id}`,
+      row.principalId && `授权对象编号：${row.principalId}`,
+      row.scopeOrgId && `组织标识：${row.scopeOrgId}`,
+      row.scopeActivityId && `活动编号：${row.scopeActivityId}`,
+      row.scopeResourceId && `记录编号：${row.scopeResourceId}`
+    ];
+    return h("div", [
+      h("p", `${identity}。${effect}`),
+      h("details", [
+        h("summary", "技术详情（仅排查用）"),
+        ...info.filter(Boolean).map(value => h("p", value))
+      ])
+    ]);
   }
 
   const {
@@ -204,7 +210,7 @@ export function useRoleBindings() {
       ...(includeExpired.value ? { includeExpired: true } : {}),
       ...principalSearch(keyword.value)
     }),
-    errorMessage: "加载角色绑定失败",
+    errorMessage: "加载角色授权失败",
     canRead
   });
 
@@ -226,7 +232,7 @@ export function useRoleBindings() {
   );
 
   const principalTypeOptions = [
-    { value: "", label: "全部主体类型" },
+    { value: "", label: "全部对象类型" },
     ...Object.keys(PRINCIPAL_TYPE_LABEL).map(code => ({
       value: code,
       label: PRINCIPAL_TYPE_LABEL[code]
@@ -249,7 +255,7 @@ export function useRoleBindings() {
 
   const columns: TableColumnList = [
     {
-      label: "主体",
+      label: "授权对象",
       align: "left",
       prop: "principal",
       minWidth: 160,
@@ -299,7 +305,7 @@ export function useRoleBindings() {
 
   function statusMeta(code: string) {
     return {
-      text: BINDING_STATUS_LABEL[code] ?? code,
+      text: BINDING_STATUS_LABEL[code] ?? "状态待核对",
       type: BINDING_STATUS_TAG[code] ?? ("info" as const)
     };
   }
@@ -322,7 +328,7 @@ export function useRoleBindings() {
     return row.status === "SUSPENDED" && !row.scopeInactive;
   }
 
-  /** 解除按主体锁定，回到全量角色绑定列表 */
+  /** 解除按主体锁定，回到全量角色授权列表 */
   function clearPrincipalFilter() {
     principalIdFilter.value = "";
     principalLabel.value = "";
@@ -336,8 +342,8 @@ export function useRoleBindings() {
   function openEditDialog(row: RoleBindingItem) {
     if (sessionChanged.value || isScopeActionBlocked(row)) return;
     ElMessageBox.prompt(
-      `绑定：${bindingIdentity(row)}。修改备注（可空）。`,
-      `编辑绑定 · ${row.role?.displayName ?? row.roleId}`,
+      bindingIdentity(row, "修改备注（可留空）。"),
+      `编辑授权 · ${bindingRoleLabel(row)}`,
       {
         confirmButtonText: "保存",
         cancelButtonText: "取消",
@@ -371,18 +377,14 @@ export function useRoleBindings() {
     const action = next === "SUSPENDED" ? "暂停" : "恢复";
     const effect =
       next === "SUSPENDED"
-        ? "暂停期间，此绑定不再授予权限。"
+        ? "暂停期间，这项授权不再生效。"
         : "恢复后，仅在任期和范围有效时授予权限。";
-    ElMessageBox.confirm(
-      `${bindingIdentity(row)}。${effect}`,
-      `${action}角色绑定`,
-      {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning",
-        customClass: messageBoxClass
-      }
-    )
+    ElMessageBox.confirm(bindingIdentity(row, effect), `${action}角色授权`, {
+      confirmButtonText: "确定",
+      cancelButtonText: "取消",
+      type: "warning",
+      customClass: messageBoxClass
+    })
       .then(async () => {
         if (sessionChanged.value) return;
         try {
@@ -404,8 +406,8 @@ export function useRoleBindings() {
   function handleDelete(row: RoleBindingItem) {
     if (sessionChanged.value || isScopeActionBlocked(row)) return;
     ElMessageBox.confirm(
-      `${bindingIdentity(row)}。收回后，此绑定不再授予权限，绑定记录标记为结束并保留历史。`,
-      "收回角色绑定",
+      bindingIdentity(row, "收回后，这项授权立即停止生效，历史记录仍会保留。"),
+      "收回角色授权",
       {
         confirmButtonText: "确认收回",
         cancelButtonText: "取消",

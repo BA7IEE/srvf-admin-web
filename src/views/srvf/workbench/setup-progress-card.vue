@@ -34,8 +34,8 @@ const items = ref<SetupItem[]>(
   [
     {
       key: "dict",
-      label: "字典",
-      desc: "活动类型、证件类型等下拉选项的数据源",
+      label: "选项管理",
+      desc: "设置活动类型、证件类型等下拉选项",
       perm: "dict.read.type",
       probe: async () => {
         const { code, data } = await getDictTypes({ page: 1, pageSize: 1 });

@@ -22,7 +22,7 @@ const type = computed(() => {
   if (props.review.activityTypeDisplayName)
     return props.review.activityTypeDisplayName;
   const code = activity.value.activityTypeCode;
-  return code === "training" || code === "volunteer"
+  return typeof code === "string" && Object.hasOwn(frozenValueLabels, code)
     ? frozenValueLabels[code]
     : "类型名称暂不可用";
 });

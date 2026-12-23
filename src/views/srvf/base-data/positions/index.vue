@@ -92,6 +92,12 @@ onMounted(() => {
         新建职务
       </el-button>
     </template>
+    <template #technical="{ row }"
+      ><details>
+        <summary class="cursor-pointer">技术详情（仅排查用）</summary>
+        职务编号：{{ row.code }}
+      </details></template
+    >
     <template #isLeadership="{ row }">
       <el-tag :type="row.isLeadership ? 'warning' : 'info'">
         {{ row.isLeadership ? "是" : "否" }}

@@ -210,7 +210,7 @@ async function save() {
       );
       if (!active) return;
       if (result.code !== 0 || result.data?.sessionId !== original.sessionId)
-        throw new SessionLocationError("未取得本场次的保存回执，请刷新核对。");
+        throw new SessionLocationError("未能确认场次的保存结果，请刷新核对。");
       rows.value = items.map(row =>
         row.sessionId === original.sessionId ? result.data : row
       );
@@ -230,7 +230,9 @@ async function save() {
         result.data.requestType !== "change" ||
         result.data.status !== "pending"
       )
-        throw new SessionLocationError("未取得本活动的待审回执，请刷新核对。");
+        throw new SessionLocationError(
+          "未能确认本次活动已提交审核，请刷新核对。"
+        );
       eligible.value = open.value = false;
       choose();
       notice.value = "本场次地点变更已提交审核，通过后生效。";

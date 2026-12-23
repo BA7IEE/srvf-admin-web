@@ -1,3 +1,4 @@
+import { formatName, ownerName } from "./labels";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { h, ref, reactive } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
@@ -75,7 +76,7 @@ export function useAttachmentConfigs() {
   const typeNameMap = ref<Record<string, string>>({});
 
   function typeName(id: string) {
-    return typeNameMap.value[id] ?? id;
+    return typeNameMap.value[id] ?? "类型名称暂不可用";
   }
 
   async function ensureTypeOptions() {
@@ -86,7 +87,7 @@ export function useAttachmentConfigs() {
       });
       if (code === 0) {
         typeOptions.value = data.items.map(t => ({
-          label: `${t.displayName}（${t.code}）`,
+          label: t.displayName,
           value: t.id
         }));
         const map: Record<string, string> = {};
@@ -100,9 +101,14 @@ export function useAttachmentConfigs() {
 
   /* ----------------------------- 类型配置 ----------------------------- */
   const typeColumns: TableColumnList = [
-    { label: "Code", prop: "code", minWidth: 140 },
+    { label: "排查信息", slot: "technical", minWidth: 190 },
     { label: "显示名", prop: "displayName", minWidth: 140 },
-    { label: "归属表", prop: "ownerTable", minWidth: 120 },
+    {
+      label: "附件归属",
+      prop: "ownerTable",
+      minWidth: 120,
+      formatter: ({ ownerTable }) => ownerName(ownerTable)
+    },
     {
       label: "默认上限（字节）",
       prop: "defaultMaxSizeBytes",
@@ -220,7 +226,7 @@ export function useAttachmentConfigs() {
   }
   function handleTypeDelete(row: AttachmentTypeConfig) {
     runWithConfirm(
-      `确定删除类型配置「${row.displayName}」吗？仍被附件引用会被后端拒绝。`,
+      `确定删除类型配置「${row.displayName}」吗？如果还有附件在使用此类型，将无法删除。`,
       () => deleteTypeConfig(row.id),
       onSearchType
     );
@@ -234,7 +240,13 @@ export function useAttachmentConfigs() {
       minWidth: 150,
       formatter: ({ typeConfigId }) => typeName(typeConfigId)
     },
-    { label: "MIME", prop: "mime", minWidth: 160 },
+    {
+      label: "文件格式",
+      prop: "mime",
+      minWidth: 160,
+      formatter: ({ mime }) => formatName(mime)
+    },
+    { label: "排查信息", slot: "technical", minWidth: 190 },
     {
       label: "备注",
       prop: "remark",
@@ -260,7 +272,7 @@ export function useAttachmentConfigs() {
         mimePager.currentPage = data.page;
       }
     } catch (error: any) {
-      message(bizErrorMessage(error, "加载 MIME 配置失败"), {
+      message(bizErrorMessage(error, "加载文件格式设置失败"), {
         type: "error"
       });
     } finally {
@@ -279,7 +291,7 @@ export function useAttachmentConfigs() {
   async function openMimeDialog() {
     await ensureTypeOptions();
     addDialog({
-      title: "新建 MIME 配置",
+      title: "添加文件格式",
       width: "600px",
       draggable: true,
       closeOnClickModal: false,
@@ -318,14 +330,14 @@ export function useAttachmentConfigs() {
   function handleMimeStatus(row: AttachmentMimeConfig) {
     const next = row.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
     runWithConfirm(
-      `确定${next === "ACTIVE" ? "启用" : "停用"} MIME「${row.mime}」吗？`,
+      `确定${next === "ACTIVE" ? "启用" : "停用"}文件格式「${formatName(row.mime)}」吗？`,
       () => updateMimeConfigStatus(row.id, next),
       onSearchMime
     );
   }
   function handleMimeDelete(row: AttachmentMimeConfig) {
     runWithConfirm(
-      `确定删除 MIME 配置「${row.mime}」吗？`,
+      `确定删除文件格式「${formatName(row.mime)}」吗？`,
       () => deleteMimeConfig(row.id),
       onSearchMime
     );

@@ -130,15 +130,15 @@ const SECTIONS: SettingSection[] = [
     advanced: true,
     entries: [
       {
-        title: "字典管理",
+        title: "选项管理",
         icon: BookIcon,
         desc: "维护活动类型、证件类型等选项",
         path: "/srvf/base-data/dictionaries"
       },
       {
-        title: "权限点管理",
+        title: "权限管理",
         icon: KeyIcon,
-        desc: "查看权限名称、用途和权限码",
+        desc: "了解各项权限可以做什么",
         path: "/srvf/system/permissions",
         auths: ["rbac.permission.read"]
       }

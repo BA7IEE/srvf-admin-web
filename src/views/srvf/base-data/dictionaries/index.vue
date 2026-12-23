@@ -56,7 +56,7 @@ function itemRowClassName({ row }: { row: DictItemTreeNode }) {
 
 <template>
   <div v-if="canRead" :class="['flex', deviceDetection() && 'flex-wrap']">
-    <!-- 左：字典类型导航（列表 + 搜索 + 滚动，不分页） -->
+    <!-- 左：选项分类导航（列表 + 搜索 + 滚动，不分页） -->
     <!-- shrink-0：固定宽度，避免右侧树表变宽时把左侧挤压回旧问题 -->
     <div
       :class="[
@@ -69,7 +69,7 @@ function itemRowClassName({ row }: { row: DictItemTreeNode }) {
       <el-card shadow="never" :body-style="{ padding: 0 }">
         <template #header>
           <div class="flex-bc">
-            <span class="font-bold">字典类型</span>
+            <span class="font-bold">选项分类</span>
             <el-button
               v-if="canCreateType"
               type="primary"
@@ -86,8 +86,8 @@ function itemRowClassName({ row }: { row: DictItemTreeNode }) {
           <el-input
             v-model="typeKeyword"
             clearable
-            placeholder="搜索类型名称或系统编码"
-            aria-label="搜索类型名称或系统编码"
+            placeholder="搜索分类名称或编号"
+            aria-label="搜索分类名称或编号"
             :prefix-icon="useRenderIcon(Search)"
           />
         </div>
@@ -108,7 +108,10 @@ function itemRowClassName({ row }: { row: DictItemTreeNode }) {
           >
             <div class="dict-type-item__main">
               <div class="dict-type-item__label">{{ item.label }}</div>
-              <div class="dict-type-item__code">{{ item.code }}</div>
+              <details @click.stop>
+                <summary class="cursor-pointer">技术详情（仅排查用）</summary>
+                <span class="dict-type-item__code">{{ item.code }}</span>
+              </details>
             </div>
             <div class="dict-type-item__actions" @click.stop>
               <el-tag
@@ -166,23 +169,19 @@ function itemRowClassName({ row }: { row: DictItemTreeNode }) {
           </div>
           <el-empty
             v-if="!filteredTypeList.length"
-            :description="typeKeyword ? '未找到匹配的字典类型' : '暂无字典类型'"
+            :description="typeKeyword ? '未找到匹配的选项分类' : '暂无选项分类'"
             :image-size="64"
           />
         </el-scrollbar>
       </el-card>
     </div>
 
-    <!-- 右：字典条目（树形表格，随左侧选中类型切换） -->
+    <!-- 右：选项（树形表格，随左侧选中类型切换） -->
     <div :class="[deviceDetection() ? 'w-full' : 'flex-1']">
       <PureTableBar :columns="itemColumns" @refresh="fetchItems">
         <template #title>
           <h1 class="srvf-page-title truncate">
-            {{
-              selectedType
-                ? `字典条目 · ${selectedType.label} ${selectedType.code}`
-                : "字典条目"
-            }}
+            {{ selectedType ? `选项 · ${selectedType.label}` : "选项" }}
           </h1>
         </template>
         <template #buttons>
@@ -199,12 +198,12 @@ function itemRowClassName({ row }: { row: DictItemTreeNode }) {
         <template v-slot="{ size, dynamicColumns }">
           <SrvfPermEmpty
             v-if="!canReadItem"
-            action="查看字典条目"
+            action="查看选项"
             code="dict.read.item"
           />
           <el-empty
             v-else-if="!selectedType"
-            description="请选择左侧字典类型以查看条目"
+            description="请选择左侧选项分类以查看条目"
           />
           <pure-table
             v-else
@@ -227,6 +226,12 @@ function itemRowClassName({ row }: { row: DictItemTreeNode }) {
               color: 'var(--el-text-color-primary)'
             }"
           >
+            <template #technical="{ row }"
+              ><details>
+                <summary class="cursor-pointer">技术详情（仅排查用）</summary>
+                选项编号：{{ row.code }}
+              </details></template
+            >
             <template #itemStatus="{ row }">
               <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'">
                 {{ row.status === "ACTIVE" ? "启用" : "停用" }}
@@ -285,7 +290,7 @@ function itemRowClassName({ row }: { row: DictItemTreeNode }) {
     </div>
   </div>
   <div v-else class="main">
-    <SrvfPermEmpty action="查看字典" code="dict.read.type" />
+    <SrvfPermEmpty action="查看选项分类" code="dict.read.type" />
   </div>
 </template>
 

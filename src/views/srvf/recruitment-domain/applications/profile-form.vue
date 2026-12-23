@@ -94,8 +94,7 @@ defineExpose({ getRef });
         maxlength="30"
       />
       <div v-if="idCardChanged" class="form-hint form-hint-warn">
-        改了证件号：保存后会重新校验并<b>自动重新派生出生日期与性别</b>，
-        同时检查本轮是否已有人用这个号报过名。
+        保存后会根据新证件号<b>重新确定出生日期和性别</b>，并检查本轮是否已用这个号码报过名。
       </div>
     </el-form-item>
 
@@ -104,7 +103,7 @@ defineExpose({ getRef });
         v-model="model.birthDate"
         type="date"
         value-format="YYYY-MM-DD"
-        placeholder="YYYY-MM-DD"
+        placeholder="请选择出生日期"
         :disabled="!model.identityEditable || derivedLocked"
         class="w-full!"
       />

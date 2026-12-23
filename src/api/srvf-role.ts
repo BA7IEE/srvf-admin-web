@@ -1,3 +1,4 @@
+import { bizErrorMessage } from "@/api/srvf-error";
 import { http } from "@/utils/http";
 import type { PermissionItem } from "./srvf-permission";
 
@@ -233,33 +234,10 @@ export const revokeUserRbacRole = (userId: string, roleId: string) =>
 
 /**
  * RBAC 治理相关业务码的专用文案（后端 handoff + `/api/docs-json` 摘码；
- * 其余码回落后端 message，再回落调用方兜底文案）。
+ * 其余码使用通用中文提示，再回落调用方兜底文案）。
  */
 export function roleBizErrorMessage(error: unknown, fallback: string): string {
-  const data = (
-    error as { response?: { data?: { code?: unknown; message?: string } } }
-  )?.response?.data;
-  const code = Number(data?.code);
-  if (code === 30003) return "角色不存在或已被删除（30003）";
-  if (code === 30004)
-    return "角色编码与已删除的历史角色冲突，请换一个编码（30004）";
-  if (code === 30005) return "该角色已被软删除（30005）";
-  if (code === 30006) return "该用户已拥有此角色，无需重复绑定（30006）";
-  if (code === 30007) return "该用户并未拥有此角色，无法撤销（30007）";
-  if (code === 30008)
-    return "权限点编码格式错误：应为 <module>.<action>.<resourceType>（30008）";
-  if (code === 30009)
-    return "角色编码格式错误：应为 kebab-case，3-32 位小写字母/数字/连字符（30009）";
-  if (code === 30011) return "该角色并未拥有此权限点，无法撤销（30011）";
-  if (code === 30101)
-    return "系统必须保留至少一个 ops-admin，无法撤销最后一位持有者的此角色（30101）";
-  if (code === 30102)
-    return "分级权限不足：您当前的角色级别无法绑定/撤销此角色（30102）";
-  if (code === 30103)
-    return "该权限点为 SUPER_ADMIN 专属保留码，当前账号无法分配（30103）";
-  if (code === 30104)
-    return "系统内置角色不允许删除（30104）：它们是权限体系的基础，删掉会让相关授权整片失效";
-  return data?.message ?? fallback;
+  return bizErrorMessage(error, fallback);
 }
 
 /**

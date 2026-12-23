@@ -11,6 +11,9 @@ export const setExecute=fn=>{executeAnnouncementImport=fn}
 `);
 const hook = registerHooks({
   resolve(specifier, ctx, next) {
+    if (specifier === "@/api/srvf-error")
+      return {url:new URL("../src/api/srvf-error.ts",import.meta.url).href,shortCircuit:true};
+
     if (ctx.parentURL?.endsWith("/announcement-import/utils/hook.ts")) {
       if (specifier.startsWith("@/")) return { url: stub, shortCircuit: true };
       if (specifier === "./payload") return next("./payload.ts", ctx);

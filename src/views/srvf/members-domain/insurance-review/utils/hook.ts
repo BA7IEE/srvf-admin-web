@@ -138,14 +138,14 @@ export function useInsuranceReviews() {
           result.data?.id !== row.id ||
           result.data.reviewStatusCode !== decision
         )
-          throw Error("未取得有效回执");
+          throw Error("未收到确认结果，请刷新列表核对");
         message("已" + action, { type: "success" });
       } catch (error: unknown) {
         if (active())
           message(
             memberInsuranceBizErrorMessage(
               error,
-              "未能确认审核结果，请核对最新状态"
+              "未收到确认结果，请刷新列表核对"
             ),
             { type: "warning" }
           );

@@ -47,10 +47,10 @@ const formRef = ref();
 
 const rules: FormRules = {
   code: [
-    { required: true, message: "请输入职务 code", trigger: "blur" },
+    { required: true, message: "请填写职务编号", trigger: "blur" },
     {
       pattern: /^[a-z][a-z0-9-]*$/,
-      message: "kebab 格式：小写字母开头，仅小写字母/数字/连字符",
+      message: "请用小写字母开头，只能填写小写字母、数字和短横线",
       trigger: "blur"
     }
   ],
@@ -62,7 +62,7 @@ const rules: FormRules = {
 
 const categoryOptions = Object.keys(POSITION_CATEGORY_LABEL).map(code => ({
   value: code,
-  label: `${POSITION_CATEGORY_LABEL[code]} ${code}`
+  label: POSITION_CATEGORY_LABEL[code]
 }));
 
 function getRef() {
@@ -75,11 +75,15 @@ defineExpose({ getRef });
   <el-form ref="formRef" :model="form" :rules="rules" label-width="96px">
     <el-row :gutter="16">
       <el-col :span="12" :xs="24">
-        <el-form-item label="职务 code" prop="code">
+        <el-form-item
+          label="职务编号（英文，用于系统识别）"
+          label-width="auto"
+          prop="code"
+        >
           <el-input
             v-model="form.code"
             clearable
-            placeholder="如 team-leader"
+            placeholder="请用小写字母开头"
             :disabled="props.isEdit"
           />
         </el-form-item>
@@ -104,8 +108,8 @@ defineExpose({ getRef });
       <el-col :span="12" :xs="24">
         <el-form-item label="状态" prop="status">
           <el-select v-model="form.status" class="w-full">
-            <el-option label="启用 ACTIVE" value="ACTIVE" />
-            <el-option label="停用 INACTIVE" value="INACTIVE" />
+            <el-option label="启用" value="ACTIVE" />
+            <el-option label="停用" value="INACTIVE" />
           </el-select>
         </el-form-item>
       </el-col>

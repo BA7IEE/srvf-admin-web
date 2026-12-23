@@ -17,9 +17,9 @@ const visibilities = {
   self_only: "仅本人"
 };
 const labels = {
-  fieldCode: "字段代码",
-  label: "字段名称",
-  typeCode: "字段类型",
+  fieldCode: "填报项编号",
+  label: "填报项名称",
+  typeCode: "填写方式",
   helpText: "填写说明",
   required: "必填",
   visibilityCode: "答案可见范围",
@@ -70,13 +70,19 @@ function decimal(value: unknown): bigint | null {
 }
 function caption(choices: Record<string, string>, value: unknown) {
   return typeof value === "string" && Object.hasOwn(choices, value)
-    ? choices[value] + "（" + value + "）"
+    ? choices[value]
     : null;
 }
 function fact(label: string, value: unknown): FrozenFact {
+  if (
+    label === labels.fieldCode ||
+    label === "选项值" ||
+    label === "报名表内容摘要"
+  )
+    return { label, value: String(value), technical: true };
   if (value === null) return { label, value: "未设置" };
   if (typeof value === "boolean") return { label, value: value ? "是" : "否" };
-  return { label, value: value === "" ? "空文本" : String(value) };
+  return { label, value: value === "" ? "未填写" : String(value) };
 }
 
 function governanceFacts(value: unknown): FrozenFact | null {
@@ -101,12 +107,12 @@ function governanceFacts(value: unknown): FrozenFact | null {
   )
     return null;
   return {
-    label: "数据治理",
+    label: "报名信息的使用方式",
     children: [
       fact("收集用途", purpose),
-      fact("数据分类", "普通（ordinary）"),
-      fact("留存策略", "活动生命周期（activity_lifecycle）"),
-      fact("脱敏策略", "不脱敏（none）"),
+      fact("信息类别", "普通信息"),
+      fact("保存时间", "在活动存续期间保存"),
+      fact("是否隐藏部分内容", "不隐藏"),
       fact("预填来源", null)
     ]
   };
@@ -304,7 +310,7 @@ export function registrationFormFacts(value: unknown): FrozenFact[] | null {
   const form = parseForm(value);
   if (!form || proof !== form.schemaHash + form.bytes) return null;
   return [
-    { label: "报名字段", children: form.fields },
-    fact("报名表单校验值", form.schemaHash)
+    { label: "报名填写项", children: form.fields },
+    fact("报名表内容摘要", form.schemaHash)
   ];
 }

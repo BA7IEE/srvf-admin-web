@@ -1,5 +1,16 @@
 <script setup lang="ts">
-import { onMounted, onActivated, onDeactivated, onBeforeUnmount } from "vue";
+import { getActivityOptions } from "@/api/srvf-activity";
+import { getMemberOptions } from "@/api/srvf-position-assignment";
+import { hasPerms } from "@/utils/auth";
+import { useOptions } from "./utils/options";
+import {
+  computed,
+  watch,
+  onMounted,
+  onActivated,
+  onDeactivated,
+  onBeforeUnmount
+} from "vue";
 import { useAttachments } from "./utils/hook";
 import { ACCESS_LEVEL_LABEL } from "@/api/srvf-attachment";
 import { SrvfListPage } from "@/srvf-kit";
@@ -67,6 +78,22 @@ onMounted(enter);
 onActivated(enter);
 onDeactivated(leave);
 onBeforeUnmount(leave);
+const uploadSource = computed(() => {
+  if (!canViewOwner(uploadForm.ownerType)) return undefined;
+  if (uploadForm.ownerType === "activity") return getActivityOptions;
+  if (uploadForm.ownerType === "member" && hasPerms("member.read.record"))
+    return getMemberOptions;
+  return undefined;
+});
+const uploadOwner = useOptions(() => uploadSource.value, "没有找到匹配项");
+watch(
+  () => uploadForm.ownerType,
+  () => {
+    uploadForm.ownerId = "";
+    uploadOwner.reset();
+  },
+  { flush: "sync" }
+);
 </script>
 
 <template>
@@ -109,6 +136,15 @@ onBeforeUnmount(leave);
         <el-tag :type="accessLevelTag(row.accessLevel)" size="small">
           {{ accessLevelLabel(row.accessLevel) }}
         </el-tag>
+      </template>
+      <template #technical="{ row }">
+        <details>
+          <summary class="cursor-pointer">技术详情（仅排查用）</summary>
+          <p>归属类型：{{ row.ownerType }}</p>
+          <p>归属编号：{{ row.ownerId }}</p>
+          <p>上传账号编号：{{ row.uploadedBy }}</p>
+          <p>文件格式：{{ row.mime }}</p>
+        </details>
       </template>
       <template #operation="{ row }">
         <el-button
@@ -203,14 +239,62 @@ onBeforeUnmount(leave);
             <el-option
               v-for="tc in uploadTypes"
               :key="tc.code"
-              :label="`${tc.displayName}（${tc.code}）`"
+              :label="tc.displayName"
               :value="tc.code"
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="归属对象 id" required>
-          <el-input v-model="uploadForm.ownerId" placeholder="归属对象 cuid" />
+        <el-form-item
+          v-if="uploadSource"
+          required
+          :label="uploadForm.ownerType === 'activity' ? '活动' : '队员'"
+        >
+          <el-select
+            v-model="uploadForm.ownerId"
+            remote
+            filterable
+            clearable
+            value-on-clear=""
+            :placeholder="
+              uploadForm.ownerType === 'activity'
+                ? '输入活动名称'
+                : '输入队员姓名或编号'
+            "
+            :remote-method="uploadOwner.search"
+            :loading="uploadOwner.loading.value"
+            :no-data-text="uploadOwner.emptyText.value"
+            :no-match-text="uploadOwner.emptyText.value"
+          >
+            <el-option
+              v-if="
+                uploadForm.ownerId &&
+                !uploadOwner.options.value.some(
+                  o => o.id === uploadForm.ownerId
+                )
+              "
+              :value="uploadForm.ownerId"
+              label="已选记录"
+            />
+            <el-option
+              v-for="option in uploadOwner.options.value"
+              :key="option.id"
+              :value="option.id"
+              :label="option.label"
+            />
+          </el-select>
         </el-form-item>
+        <p v-else-if="uploadForm.ownerType">
+          此类附件需要填写所属记录的编号，请在下方展开填写。
+        </p>
+        <details v-if="uploadForm.ownerType" class="mb-3">
+          <summary class="cursor-pointer">技术详情（仅排查用）</summary>
+          <el-form-item label="所属记录编号" required>
+            <el-input
+              v-model="uploadForm.ownerId"
+              placeholder="请粘贴所属记录的编号"
+            />
+          </el-form-item>
+        </details>
         <el-form-item label="文件">
           <el-upload
             class="w-full"
@@ -232,7 +316,7 @@ onBeforeUnmount(leave);
 
     <el-dialog
       v-model="editVisible"
-      title="编辑附件元数据"
+      title="编辑附件信息"
       width="600px"
       destroy-on-close
     >

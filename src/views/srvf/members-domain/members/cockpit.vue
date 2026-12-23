@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { optionLabel } from "@/srvf-kit/utils/option-label";
 import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { ref, computed, onMounted, h } from "vue";
@@ -462,7 +463,7 @@ async function handleOffboard() {
   const consequences = h("div", { class: "leading-6" }, [
     impact && impactLines(impact).length
       ? h("div", { class: "mb-2" }, [
-          h("p", { class: "font-medium" }, "这个人目前还挂着："),
+          h("p", { class: "font-medium" }, "这名队员目前还有以下记录"),
           h(
             "ul",
             { class: "mt-1 pl-4 list-disc text-xs" },
@@ -478,7 +479,7 @@ async function handleOffboard() {
             { class: "mt-1 pl-4 list-disc text-xs" },
             (impact.blockingReasons.length
               ? impact.blockingReasons.map(offboardBlockingReasonText)
-              : ["后端未给出具体原因，请联系管理员"]
+              : ["暂时无法查看原因，请联系管理员"]
             ).map(t => h("li", t))
           ),
           h(
@@ -490,9 +491,9 @@ async function handleOffboard() {
       : h("div", {}, [
           h("p", { class: "font-medium" }, "确认离队后会立刻发生："),
           h("ul", { class: "mt-1 pl-4 list-disc text-xs" }, [
-            h("li", "队员状态置为停用"),
+            h("li", "停用队员档案"),
             h("li", "结束全部在编的部门 / 小组归属"),
-            h("li", "停用关联的登录账号，并让已登录的会话立即失效"),
+            h("li", "停用关联账号，该账号不能继续使用"),
             h("li", "撤销全部任职与分管"),
             h("li", "结束直接授予的角色绑定")
           ]),
@@ -541,14 +542,14 @@ async function handleOffboard() {
           h("ul", { class: "mt-1 pl-4 list-disc text-xs" }, [
             h(
               "li",
-              `队员状态：${data.memberDeactivated ? "已置为停用" : "本来就已停用，未改动"}`
+              `队员状态：${data.memberDeactivated ? "已停用" : "原本已停用，未改动"}`
             ),
             h("li", `结束在编归属：${data.membershipsEnded} 条`),
             h(
               "li",
-              `登录账号：${data.accountDisabled ? "已停用" : data.linkedUserId ? "本来就已停用" : "没有关联账号"}`
+              `登录账号：${data.accountDisabled ? "已停用" : data.linkedUserId ? "原本已停用" : "没有关联账号"}`
             ),
-            h("li", `失效登录凭证：${data.refreshTokensRevoked} 条`)
+            h("li", `已取消 ${data.refreshTokensRevoked} 条自动登录授权`)
           ]),
           data.residualActivePositionAssignments > 0 ||
           data.residualActiveSupervisions > 0
@@ -858,7 +859,7 @@ onMounted(() => {
               {{ detail.memberNo }}
             </el-descriptions-item>
             <el-descriptions-item label="等级">
-              {{ dict.label("member_grade", detail.gradeCode) }}
+              {{ optionLabel(dict, "member_grade", detail.gradeCode) }}
             </el-descriptions-item>
             <el-descriptions-item label="创建时间">
               {{
@@ -1795,11 +1796,12 @@ onMounted(() => {
                         : "已开通 · 已停用"
                     }}
                   </el-tag>
-                  <span v-if="detail.userId" class="account-id-caption">
+                  <details v-if="detail.userId" class="account-id-caption">
+                    <summary>技术详情（仅排查用）</summary>
                     <el-button link type="primary" @click="copyAccountId">
                       复制账号标识
                     </el-button>
-                  </span>
+                  </details>
                 </el-descriptions-item>
                 <el-descriptions-item
                   v-if="detail.hasAccount && linkedAccountLastLoginAt"

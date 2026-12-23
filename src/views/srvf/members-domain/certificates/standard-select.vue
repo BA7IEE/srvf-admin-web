@@ -99,7 +99,7 @@ onBeforeUnmount(cancelQuery);
     <el-option
       v-for="opt in options"
       :key="opt.id"
-      :label="byCode ? `${opt.name}（${opt.code}）` : opt.name"
+      :label="opt.name"
       :value="keyOf(opt)"
     />
     <template v-if="options.length >= 200" #footer>

@@ -206,7 +206,7 @@ export default [
         beforeEnter: requireReadPermission("rbac.permission.read"),
         meta: {
           icon: "ri/key-2-line",
-          title: "权限点管理",
+          title: "权限管理",
           auths: ["rbac.permission.read"],
           showLink: false,
           activePath: "/srvf/settings-center"

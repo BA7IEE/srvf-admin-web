@@ -62,7 +62,7 @@ async function resolveImages(body: string) {
     <MarkdownEditor
       :key="activityId"
       v-model="text"
-      label="详情正文（Markdown）"
+      label="活动详情"
       :disabled="disabled"
       :upload-image="uploadImage"
       :resolve-images="activityId ? resolveImages : undefined"

@@ -262,7 +262,7 @@ test('structural-only and mixed proposals show frozen session and position diffe
     const {sections,issues} = state.projectReview(r);
     assert.deepEqual(issues, []);
     const summary = JSON.stringify(sections[0]);
-    for (const text of ['本次活动','合成新名称','取消岗位','新增岗位','新增合成岗位','新增合成场次','取消合成场次','原值','提议值'])
+    for (const text of ['本次活动','合成新名称','取消岗位','新增岗位','新增合成岗位','新增合成场次','取消合成场次','变更前','变更后'])
       assert(summary.includes(text), text);
     assert.doesNotMatch(summary, /签到开放|签到截止|签退开放|签退截止/);
     assert.equal(summary.includes('混合申请标题'),mixed);

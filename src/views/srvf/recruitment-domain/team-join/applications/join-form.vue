@@ -43,7 +43,9 @@ defineExpose({ getRef });
         />
       </el-select>
     </el-form-item>
-    <div class="join-hint">入队后单事务设部门 + 级别 level-1,终态 joined。</div>
+    <div class="join-hint">
+      办理入队后，将自动分配所属部门、设为初始级别并完成入队登记。
+    </div>
   </el-form>
 </template>
 

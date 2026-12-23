@@ -9,7 +9,7 @@ defineOptions({
 type TagType = "success" | "info" | "warning" | "danger" | "primary";
 
 const props = defineProps<{
-  /** 状态值（如 row.status），未命中字典时原样展示 */
+  /** 状态值（如 row.status），未命中时提醒核对 */
   value?: string | null;
   /** 状态 → 中文字典（如 MEMBERSHIP_STATUS_LABEL） */
   labelDict: Record<string, string>;

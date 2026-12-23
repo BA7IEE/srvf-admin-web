@@ -63,7 +63,7 @@ export const useApprovalTodos = createSharedComposable(() => {
     } catch {
       if (round !== generation) return;
       summary.value = null;
-      summaryError.value = "工作台摘要暂不可用，审批队列不受影响";
+      summaryError.value = "暂时无法查看工作台概览，仍可正常审批";
     } finally {
       if (round === generation) summaryLoading.value = false;
     }

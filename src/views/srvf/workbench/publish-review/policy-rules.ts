@@ -1,3 +1,18 @@
+const attendanceRoles = new Map(
+  Object.entries({
+    volunteer: "志愿者",
+    trainee: "学员",
+    support: "保障人员",
+    member: "队员",
+    instructor: "讲师",
+    assistant: "助教",
+    coach: "教练",
+    front_command: "前方指挥",
+    back_command: "后方指挥",
+    info: "信息员"
+  })
+);
+const roleName = (code: string) => attendanceRoles.get(code) ?? "其他考勤角色";
 import type { FrozenFact } from "./snapshot";
 
 /** Definition grammar only: fixed ea4a3579 time/contribution-policy-definition.ts.
@@ -10,7 +25,7 @@ const categories: Record<string, string> = {
 };
 const evidenceLabels: Record<string, string> = {
   punch_event: "签到签退记录",
-  service_segment: "服务时段",
+  service_segment: "出勤时段",
   attachment: "附件"
 };
 function fail(label: string): never {
@@ -68,7 +83,7 @@ function array(value: unknown, label: string, max: number, min = 0): unknown[] {
 function category(value: unknown): string {
   if (typeof value !== "string" || !Object.hasOwn(categories, value))
     fail("时长分类");
-  return `${categories[value]}（${value}）`;
+  return categories[value];
 }
 function noDuplicates(values: string[], label: string) {
   if (new Set(values).size !== values.length) fail(label);
@@ -99,11 +114,11 @@ export function timePolicyFacts(value: unknown): FrozenFact[] {
     ],
     "时长政策定义"
   );
-  const roles = array(row.roleMappings, "身份分类映射", 64).map(value => {
+  const roles = array(row.roleMappings, "按考勤角色计算", 64).map(value => {
     const role = record(
       value,
       ["attendanceRoleCode", "category"],
-      "身份分类映射"
+      "按考勤角色计算"
     );
     return {
       code: text(role.attendanceRoleCode, "考勤身份"),
@@ -119,13 +134,17 @@ export function timePolicyFacts(value: unknown): FrozenFact[] {
     ["preparation", "duty", "travel"],
     "特殊时段"
   );
-  const rounding = record(row.rounding, ["mode", "quantumSeconds"], "舍入规则");
+  const rounding = record(
+    row.rounding,
+    ["mode", "quantumSeconds"],
+    "时长计算方式"
+  );
   if (rounding.mode !== "floor") fail("舍入方向");
   const quantum = integer(rounding.quantumSeconds, "舍入单位", 1, 3600);
   const evidence = record(
     row.evidence,
     ["requiredSources", "requireManualRecognition"],
-    "证据要求"
+    "证明材料要求"
   );
   const sources = array(evidence.requiredSources, "证据来源", 3).map(value => {
     if (typeof value !== "string" || !Object.hasOwn(evidenceLabels, value))
@@ -157,8 +176,8 @@ export function timePolicyFacts(value: unknown): FrozenFact[] {
       { label: "是否允许", value: "允许" },
       { label: "调整原因", value: "必须填写" },
       {
-        label: "调整证据",
-        value: bool(a.evidenceRequired, "调整证据要求")
+        label: "调整所需证明",
+        value: bool(a.evidenceRequired, "调整所需证明要求")
           ? "必须提供"
           : "不强制提供"
       }
@@ -177,10 +196,14 @@ export function timePolicyFacts(value: unknown): FrozenFact[] {
   return [
     { label: "默认时长分类", value: category(row.defaultCategory) },
     {
-      label: "身份分类映射",
+      label: "按考勤角色计算",
       children: roles.length
-        ? roles.map(r => ({ label: `考勤身份 ${r.code}`, value: r.category }))
-        : [{ label: "映射", value: "无单独映射，使用默认分类" }]
+        ? roles.map(r => ({
+            label: roleName(r.code),
+            rawValue: r.code,
+            value: r.category
+          }))
+        : [{ label: "分类方式", value: "没有单独设置，按默认分类计算" }]
     },
     {
       label: "允许拆分",
@@ -194,15 +217,18 @@ export function timePolicyFacts(value: unknown): FrozenFact[] {
         specialInterval(intervals.travel, "路途时段")
       ]
     },
-    { label: "舍入规则", value: `按 ${quantum} 秒向下取整` },
     {
-      label: "证据要求",
+      label: "时长计算方式",
+      value: `每满 ${quantum} 秒计一次，不足的部分不计入`
+    },
+    {
+      label: "证明材料要求",
       children: [
         {
-          label: "必须提供的来源",
+          label: "需提供的记录或附件",
           value: sources.length
             ? sources.map(s => evidenceLabels[s]).join("、")
-            : "无强制来源"
+            : "无需提供"
         },
         { label: "需要人工认定", value: requireManual ? "是" : "否" }
       ]
@@ -233,19 +259,19 @@ function resultFacts(result: {
   explanation: string;
 }): FrozenFact[] {
   return [
-    { label: "认定积分", value: result.points },
-    { label: "解释码", value: result.explanation }
+    { label: "认定贡献分", value: result.points },
+    { label: "计算依据编号", technical: true, value: result.explanation }
   ];
 }
 export function contributionPolicyFacts(value: unknown): FrozenFact[] {
   const row = record(value, ["defaultResult", "roleRules"], "贡献政策定义");
   const fallback = contributionResult(row.defaultResult);
   const roleCodes: string[] = [];
-  const roles = array(row.roleRules, "贡献身份规则", 64).map(value => {
+  const roles = array(row.roleRules, "贡献角色规则", 64).map(value => {
     const role = record(
       value,
       ["attendanceRoleCode", "categoryRules"],
-      "贡献身份规则"
+      "贡献角色规则"
     );
     const code = text(role.attendanceRoleCode, "考勤身份");
     roleCodes.push(code);
@@ -298,7 +324,8 @@ export function contributionPolicyFacts(value: unknown): FrozenFact[] {
     });
     noDuplicates(categoryCodes, "重复时长分类");
     return {
-      label: `考勤身份 ${code}`,
+      label: roleName(code),
+      rawValue: code,
       children: rules.length
         ? rules
         : [{ label: "分类规则", value: "无单独分类规则，使用默认结果" }]
@@ -308,10 +335,10 @@ export function contributionPolicyFacts(value: unknown): FrozenFact[] {
   return [
     { label: "默认结果", children: resultFacts(fallback) },
     {
-      label: "身份和时长规则",
+      label: "考勤角色与时长规则",
       children: roles.length
         ? roles
-        : [{ label: "身份规则", value: "无单独身份规则，使用默认结果" }]
+        : [{ label: "角色规则", value: "无单独的角色规则，使用默认结果" }]
     }
   ];
 }

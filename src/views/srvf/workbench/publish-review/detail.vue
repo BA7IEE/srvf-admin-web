@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { friendlyText } from "@/api/srvf-error";
 import { useApprovalTodos } from "../utils/todos";
 import { message } from "@/utils/message";
 import { nextPublishReview } from "./next";
@@ -132,7 +133,8 @@ const decisionRestriction = computed(() => {
     return permissions.value.includes(actionPermission.return)
       ? "当前账号只能退回，不能通过。"
       : "当前账号只能查看，不能通过或退回。";
-  if (projection.value.issues.length) return "证据尚未完整核对，不能通过。";
+  if (projection.value.issues.length)
+    return "还没有核对完申请内容，暂时不能通过。";
   if (locked.value) return "当前不能作出新的审核决定。";
   return "";
 });
@@ -141,8 +143,8 @@ const outcome = computed(() => {
   if (!r) return "";
   if (r.status === "approved")
     return r.requestType === "initial"
-      ? "这份初发申请已通过，审核事务同时执行了发布。此记录不代表活动现在仍为已发布状态；当前活动状态需另行按可见权限核实。"
-      : "这份变更申请已通过；此记录不代表活动当前状态。";
+      ? "这份申请已通过，活动已在审核通过时发布。请到活动详情查看当前状态。"
+      : "这份变更申请已通过。请到活动详情查看当前状态。";
   if (r.status === "returned")
     return "已退回修改。请组织者查看退回原因，修改后重新提交新申请；本记录不会重新变为待审。";
   if (r.status === "pending") return approvalEffect(r.requestType);
@@ -207,7 +209,7 @@ async function readPolicies(value: PublishReview, round: number) {
   if (!needsReferencedPolicies(value)) return null;
   const result = await getReferencedReviewPolicies(value.id);
   ensure(round);
-  if (result.code !== 0) throw Error("未取得完整引用政策，不能通过。");
+  if (result.code !== 0) throw Error("还没读到完整的规则，暂时无法通过。");
   return bindReferencedPolicies(value, result.data);
 }
 async function load() {
@@ -237,8 +239,7 @@ async function load() {
       lastReceipt.value = journal().lastReceipt();
     } catch {
       storageBlocked.value = true;
-      error.value =
-        "无法读取本机处理记录，已停止新决定。请保留现场并联系管理员核对。";
+      error.value = "无法读取上次审核记录。请保留此页并联系管理员核对。";
     }
     if (!canRead.value) return;
     const result = await read(round);
@@ -253,14 +254,15 @@ async function load() {
     ensure(round);
     review.value = result;
     policyCoverage.value = policies;
-    openedSections.value = projection.value.sections.flatMap(
-      (section, index) =>
-        ["本次变更", "活动事实", "场次与岗位", "地点使用安排"].includes(
+    openedSections.value = projection.value.sections
+      .filter(item => !item.technical)
+      .flatMap((section, index) =>
+        ["本次变更", "活动安排", "场次与岗位", "地点使用安排"].includes(
           section.label
         )
           ? [index]
           : []
-    );
+      );
     if (!openedSections.value.length) openedSections.value = [0];
   } catch (e: unknown) {
     if (round === generation) error.value = decisionFailure(e).message;
@@ -303,7 +305,8 @@ async function transmit(original: PendingDecision, round: number) {
     ensure(round);
     await identity(round, userId.value);
     ensure(round);
-    if (result.code !== 0) throw Error("未取得成功处理回执。");
+    if (result.code !== 0)
+      throw Error("暂时无法确认审核是否成功，请稍后核对。");
     const receipt = decisionReceipt(result.data, original);
     // This HTTP success is associated with the exact submitted request. GET status alone is not.
     const updated = reviewRecord(result.data, original.reviewId);
@@ -323,14 +326,14 @@ async function transmit(original: PendingDecision, round: number) {
       rememberSuccess(original, receipt);
     } catch {
       error.value =
-        "已收到成功回执，但本机归档失败。请保存回执后继续；不会发送新的决定。";
+        "审核已成功，但浏览器没能保存结果。请再次保存，系统不会重复提交审核。";
     }
     dialogOpen.value = false;
     try {
       review.value = await read(round);
     } catch {
       if (!error.value)
-        error.value = "处理成功；详情刷新失败，可稍后刷新，不需再次决定。";
+        error.value = "已处理成功，详情暂时无法更新。请稍后刷新，无需再审。";
     }
   } catch (e: unknown) {
     if (round !== generation || disposed) return;
@@ -414,7 +417,7 @@ async function submit() {
       journal().write(original);
     } catch {
       throw Error(
-        "浏览器未能保存恢复记录，未发送处理请求。请检查存储后重新核对。"
+        "浏览器无法保存这次操作，审核尚未提交。请检查可用空间后再试。"
       );
     }
     pending.value = original;
@@ -615,7 +618,7 @@ onBeforeUnmount(() => {
     />
     <el-alert
       v-if="policyError"
-      :title="'引用政策读取失败：' + policyError"
+      :title="'未能读取适用规则。' + policyError"
       type="error"
       :closable="false"
       show-icon
@@ -629,12 +632,12 @@ onBeforeUnmount(() => {
       v-if="lastReceipt?.receipt"
       type="success"
       :closable="false"
-      title="已取得本次处理的成功回执"
+      title="已确认审核成功"
       show-icon
     >
-      当前活动状态不由此历史回执推定。
+      请到活动详情查看当前状态。
       <details>
-        <summary>核对回执原值</summary>
+        <summary>技术详情（仅排查用）</summary>
         审核人 ID：{{ lastReceipt.receipt.reviewedByUserId }}；处理时间：
         {{ lastReceipt.receipt.reviewedAt }}
       </details>
@@ -648,59 +651,68 @@ onBeforeUnmount(() => {
       <h3>
         {{
           pending.receipt
-            ? "成功回执待本机归档"
-            : "上次处理尚未取得关联成功回执"
+            ? "审核已成功，请保存处理结果"
+            : "上次审核结果还需核对"
         }}
       </h3>
       <p>
-        原意图：{{
+        上次选择：{{
           pending.action === "return"
             ? "退回修改"
             : pending.requestType === "change"
               ? "通过活动变更"
               : "通过并发布"
-        }}；原说明：{{ pending.body.reviewNote || "未填写" }}。
+        }}；当时的说明：{{ pending.body.reviewNote || "未填写" }}。
       </p>
       <p>
-        仅原样核对这次请求。刷新读到的审核状态、关闭页面或某次失败，都不能证明所有在途发送已结束；本页暂不允许新的或相反的决定。
+        上次提交可能仍在处理中。请先核对上次的审核结果，确认前不能重新审核。
       </p>
       <p>
-        恢复记录只保留在本账号、本站点的当前标签页；关闭标签页或清除浏览器数据后不能保证找回。
+        这份记录只保存在当前账号的这个标签页。请先不要关闭页面或清除浏览器数据。
       </p>
       <el-button
         :loading="busy"
         :disabled="busy || pending.keyConflict || invalid"
         @click="recover"
-        >{{ pending.receipt ? "保存处理回执" : "原样核对上次处理" }}</el-button
+        >{{ pending.receipt ? "保存处理结果" : "核对上次审核结果" }}</el-button
       >
       <p v-if="pending.keyConflict">
-        操作键冲突，已停止重发，请联系管理员核对。
+        这次提交与上次的记录不一致，已停止重试。请联系管理员核对。
       </p>
     </el-card>
     <template v-if="review">
       <el-card shadow="never" class="review-block">
         <h3>申请明细</h3>
         <p v-if="review.affectedMemberCount !== undefined">
-          当前受影响参与人数：{{
+          目前受影响的人数：{{
             review.affectedMemberCount
-          }}（读取时人数，不是提审时人数）。
+          }}（以本次查看时为准）。
         </p>
         <p v-if="review.reviewNote">处理说明：{{ review.reviewNote }}</p>
         <el-alert
           v-if="projection.issues.length"
-          title="本页尚未完整支持这份申请，不能通过"
+          title="部分内容无法核对，暂时不能通过"
           type="warning"
           :closable="false"
           show-icon
         >
           <ul>
-            <li v-for="issue in projection.issues" :key="issue">{{ issue }}</li>
+            <li v-for="issue in projection.issues" :key="issue">
+              {{
+                friendlyText(
+                  issue.split("：").at(-1),
+                  "部分申请内容暂时无法核对，请联系管理员。"
+                )
+              }}
+            </li>
           </ul>
-          可按权限写明原因退回；请勿把未展开内容视为不存在。
+          如有退回权限，请写明需要修改的地方后退回。
         </el-alert>
         <el-collapse v-model="openedSections">
           <el-collapse-item
-            v-for="(section, index) in projection.sections"
+            v-for="(section, index) in projection.sections.filter(
+              s => !s.technical
+            )"
             :key="index"
             :title="section.label"
             :name="index"
@@ -712,7 +724,13 @@ onBeforeUnmount(() => {
       <PolicyVersions v-if="boundPolicies" :coverage="boundPolicies" />
       <el-card shadow="never" class="review-block">
         <details class="review-record">
-          <summary>核对记录（原值与版本）</summary>
+          <summary>技术详情（仅排查用）</summary>
+          <p
+            v-for="item in projection.sections.filter(s => s.technical)"
+            :key="item.label"
+          >
+            {{ item.label }}：{{ item.value }}
+          </p>
           <dl>
             <dt>申请记录 ID</dt>
             <dd>{{ review.id }}</dd>
@@ -757,8 +775,8 @@ onBeforeUnmount(() => {
         {{
           dialog === "approve"
             ? review?.requestType === "change"
-              ? "通过后将按冻结申请更新活动，请核对原值和新值。"
-              : "此操作会通过这份冻结申请，并在同一事务发布活动。请核对活动安排。"
+              ? "通过后将按这份申请更新活动，请核对变更前后的安排。"
+              : "通过后活动会立即发布，请先核对活动安排。"
             : "请写清组织者需要修改的内容；组织者修改后需重新提审。"
         }}
       </p>

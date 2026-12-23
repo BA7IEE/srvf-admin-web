@@ -164,7 +164,7 @@ def check_workflows(page, fixture):
         page.wait_for_url(f"**/review-{index}")
         expect(button(page, "查看活动")).to_be_visible()
         expanded = page.locator(".el-collapse-item.is-active .el-collapse-item__header")
-        expect(expanded.first).to_contain_text("活动事实")
+        expect(expanded.first).to_contain_text("活动安排")
         button(page, action).click()
         dialog = page.get_by_role("dialog")
         dialog.get_by_role("textbox").fill(note)

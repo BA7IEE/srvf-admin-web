@@ -21,8 +21,8 @@ const props = withDefaults(
 const model = ref(props.formInline);
 const formRef = ref();
 const smsFields = [
-  { key: "secretId", label: "SecretId" },
-  { key: "secretKey", label: "SecretKey" }
+  { key: "secretId", label: "密钥编号" },
+  { key: "secretKey", label: "访问密钥" }
 ] as const;
 type SmsField = (typeof smsFields)[number]["key"];
 const focusedSmsField = ref<SmsField>();
@@ -59,15 +59,15 @@ const rules = computed(() =>
   props.mode === "wechat"
     ? {
         appSecret: [
-          { required: true, message: "请填写 AppSecret", trigger: "blur" }
+          { required: true, message: "请填写小程序密钥", trigger: "blur" }
         ]
       }
     : {
         secretId: [
-          { required: true, message: "请填写 SecretId", trigger: "blur" }
+          { required: true, message: "请填写密钥编号", trigger: "blur" }
         ],
         secretKey: [
-          { required: true, message: "请填写 SecretKey", trigger: "blur" }
+          { required: true, message: "请填写访问密钥", trigger: "blur" }
         ]
       }
 );
@@ -105,10 +105,10 @@ defineExpose({ getRef });
       </el-form-item>
     </template>
     <template v-else-if="mode === 'cloud'">
-      <el-form-item label="SecretId" prop="secretId">
+      <el-form-item label="密钥编号" prop="secretId">
         <el-input v-model="model.secretId" autocomplete="off" />
       </el-form-item>
-      <el-form-item label="SecretKey" prop="secretKey">
+      <el-form-item label="访问密钥" prop="secretKey">
         <el-input
           v-model="model.secretKey"
           type="password"
@@ -117,7 +117,7 @@ defineExpose({ getRef });
         />
       </el-form-item>
     </template>
-    <el-form-item v-else label="AppSecret" prop="appSecret">
+    <el-form-item v-else label="小程序密钥" prop="appSecret">
       <el-input
         v-model="model.appSecret"
         type="password"
@@ -126,7 +126,7 @@ defineExpose({ getRef });
       />
     </el-form-item>
     <div class="reset-hint">
-      凭证仅超级管理员可重置;AES 加密落库,提交后不回显。
+      只有超级管理员可以重置密钥。提交后会加密保存，页面不再显示密钥内容。
     </div>
   </el-form>
 </template>

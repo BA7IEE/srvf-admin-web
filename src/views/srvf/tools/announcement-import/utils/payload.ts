@@ -13,7 +13,7 @@ function normalizeRows<Row extends { realName?: string }>(
     const { displayName, ...fields } = row as Row & { displayName?: string };
     if (Object.hasOwn(fields, "realName") && fields.realName !== displayName)
       throw new Error(
-        `${group}第 ${index + 1} 行的 realName 与 displayName 不一致，请核对姓名。`
+        `${group}第 ${index + 1} 行填写的两个姓名不一致，请核对。`
       );
     return { ...fields, realName: displayName } as Row;
   });

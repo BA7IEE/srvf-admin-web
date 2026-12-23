@@ -43,7 +43,7 @@ defineExpose({ getRef });
     <el-form-item label="考核项" prop="gateCode">
       <el-select
         v-model="model.gateCode"
-        placeholder="选择 gate"
+        placeholder="请选择考核项"
         class="w-full!"
       >
         <el-option
@@ -65,7 +65,7 @@ defineExpose({ getRef });
         v-model="model.completionDate"
         type="date"
         value-format="YYYY-MM-DD"
-        placeholder="北京日历日"
+        placeholder="请选择完成日期（北京时间）"
         class="w-full!"
       />
     </el-form-item>

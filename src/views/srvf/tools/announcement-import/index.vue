@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { businessMessage } from "@/api/srvf-error";
 import { computed } from "vue";
 import {
   IMPORT_ROW_STATUS_LABEL,
@@ -36,8 +37,21 @@ const statusLabels = computed(() =>
 function issueText(reasons: { bizCode: number | null; message: string }[]) {
   if (!reasons.length) return "—";
   return reasons
-    .map(r => (r.bizCode ? `${r.message}（${r.bizCode}）` : r.message))
+    .map(r =>
+      businessMessage(
+        r.bizCode,
+        r.message,
+        "请核对这一行的组织、职务和队员信息"
+      )
+    )
     .join("；");
+}
+function organizationName(code?: string) {
+  if (!code) return "未指定";
+  return (
+    result.value?.organizations.find(item => item.row.code === code)?.row
+      .name || "请在导入内容中核对"
+  );
 }
 </script>
 
@@ -48,32 +62,35 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
       type="warning"
       :closable="false"
       show-icon
-      title="适用于初始化或批量换届"
+      title="首次建立组织或批量换届时使用"
     >
       <p>
-        日常变更请到「组织与人事」办理。导入公告时，先填父组织再填子组织，任职和分管可引用同批次的组织。
-        任职填写队员编号 <code>memberNo</code>，分管填写
-        <code>supervisorMemberNo</code>，姓名仅供核对。
+        日常变更请到「组织与人事」办理。导入时先填上级组织，再填下级组织。任职和分管信息可以选择同批导入的组织。
+        任职请填写本人的队员编号，分管请填写分管人的队员编号。姓名仅供核对。
       </p>
       <p class="mt-2">
         <strong>预览不会保存数据。</strong
-        >请核对每行结果。遇到受阻项请先检查队员归属、组织代码及上级组织。
-        确认执行后，只有符合条件的行会写入，已存在的行会跳过。
+        >请核对每行结果。遇到受阻项请先检查队员归属、所属组织及上级组织。
+        确认执行后，只会保存符合条件的记录，已存在的行会跳过。
       </p>
     </el-alert>
 
     <el-card class="mt-4" shadow="never">
       <template #header>
-        <span>结构化 JSON</span>
+        <span>导入内容</span>
       </template>
-      <el-input
-        v-model="rawText"
-        type="textarea"
-        :rows="16"
-        class="json-input"
-        aria-label="结构化 JSON"
-        :placeholder="ANNOUNCEMENT_IMPORT_PLACEHOLDER"
-      />
+      <p>请展开下方区域，按示例粘贴公告内容，再点击预览。</p>
+      <details>
+        <summary class="cursor-pointer">技术详情（仅排查用）</summary>
+        <el-input
+          v-model="rawText"
+          type="textarea"
+          :rows="16"
+          class="json-input"
+          aria-label="公告导入内容"
+          :placeholder="ANNOUNCEMENT_IMPORT_PLACEHOLDER"
+        />
+      </details>
       <el-alert
         v-if="parseError"
         class="mt-2"
@@ -118,7 +135,7 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
 
     <el-card v-if="result" class="mt-4" shadow="never">
       <template #header>
-        <span>{{ executed ? "执行结果" : "预览结果（尚未写入）" }}</span>
+        <span>{{ executed ? "执行结果" : "预览结果（尚未保存）" }}</span>
       </template>
       <div class="summary-row">
         <span>总行数 {{ result.summary.total }}</span>
@@ -129,14 +146,13 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
       </div>
 
       <template v-if="result.organizations.length">
-        <h4>组织节点（{{ result.organizations.length }}）</h4>
+        <h4>组织（{{ result.organizations.length }}）</h4>
         <el-table :data="result.organizations" size="small" border>
-          <el-table-column prop="row.code" label="code" min-width="140" />
-          <el-table-column
-            prop="row.parentCode"
-            label="parentCode"
-            min-width="140"
-          />
+          <el-table-column label="上级组织" min-width="140"
+            ><template #default="{ row }">{{
+              organizationName(row.row.parentCode)
+            }}</template></el-table-column
+          >
           <el-table-column prop="row.name" label="组名" min-width="120" />
           <el-table-column label="状态" width="110">
             <template #default="{ row }">
@@ -148,12 +164,21 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
               />
             </template>
           </el-table-column>
-          <el-table-column
-            v-if="executed"
-            label="结果 ID"
-            min-width="160"
-            prop="organizationId"
-          />
+          <el-table-column label="排查信息" min-width="180">
+            <template #default="{ row }"
+              ><details>
+                <summary class="cursor-pointer">技术详情（仅排查用）</summary>
+                <p>
+                  组织编号：{{ row.row.code }}，上级编号：{{
+                    row.row.parentCode || "未指定"
+                  }}
+                </p>
+                <p v-if="executed && row.organizationId">
+                  结果编号：{{ row.organizationId }}
+                </p>
+              </details></template
+            >
+          </el-table-column>
           <el-table-column label="原因" min-width="220">
             <template #default="{ row }">{{ issueText(row.reasons) }}</template>
           </el-table-column>
@@ -165,16 +190,15 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
         <el-table :data="result.positions" size="small" border>
           <el-table-column
             prop="row.memberNo"
-            label="memberNo"
+            label="队员编号"
             min-width="110"
           />
           <el-table-column prop="row.realName" label="姓名" min-width="90" />
-          <el-table-column prop="row.orgCode" label="orgCode" min-width="140" />
-          <el-table-column
-            prop="row.positionCode"
-            label="positionCode"
-            min-width="120"
-          />
+          <el-table-column label="所属组织" min-width="140"
+            ><template #default="{ row }">{{
+              organizationName(row.row.orgCode)
+            }}</template></el-table-column
+          >
           <el-table-column label="状态" width="110">
             <template #default="{ row }">
               <SrvfStatusTag
@@ -186,16 +210,25 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
             </template>
           </el-table-column>
           <el-table-column
-            label="建议 memberNo"
+            label="建议队员编号"
             min-width="130"
             prop="suggestedMemberNo"
           />
-          <el-table-column
-            v-if="executed"
-            label="结果 ID"
-            min-width="160"
-            prop="positionAssignmentId"
-          />
+          <el-table-column label="排查信息" min-width="180">
+            <template #default="{ row }"
+              ><details>
+                <summary class="cursor-pointer">技术详情（仅排查用）</summary>
+                <p>
+                  组织编号：{{ row.row.orgCode }}，职务编号：{{
+                    row.row.positionCode
+                  }}
+                </p>
+                <p v-if="executed && row.positionAssignmentId">
+                  结果编号：{{ row.positionAssignmentId }}
+                </p>
+              </details></template
+            >
+          </el-table-column>
           <el-table-column label="原因" min-width="220">
             <template #default="{ row }">{{ issueText(row.reasons) }}</template>
           </el-table-column>
@@ -207,16 +240,24 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
         <el-table :data="result.supervisions" size="small" border>
           <el-table-column
             prop="row.supervisorMemberNo"
-            label="supervisorMemberNo"
+            label="分管人队员编号"
             min-width="140"
           />
           <el-table-column prop="row.realName" label="姓名" min-width="90" />
-          <el-table-column prop="row.orgCode" label="orgCode" min-width="140" />
-          <el-table-column
-            prop="row.scopeMode"
-            label="scopeMode"
-            min-width="90"
-          />
+          <el-table-column label="所属组织" min-width="140"
+            ><template #default="{ row }">{{
+              organizationName(row.row.orgCode)
+            }}</template></el-table-column
+          >
+          <el-table-column label="分管范围" min-width="140"
+            ><template #default="{ row }">{{
+              row.row.scopeMode === "TREE"
+                ? "本组织和下级组织"
+                : row.row.scopeMode === "EXACT"
+                  ? "仅本组织"
+                  : "未指定"
+            }}</template></el-table-column
+          >
           <el-table-column label="状态" width="110">
             <template #default="{ row }">
               <SrvfStatusTag
@@ -228,16 +269,21 @@ function issueText(reasons: { bizCode: number | null; message: string }[]) {
             </template>
           </el-table-column>
           <el-table-column
-            label="建议 memberNo"
+            label="建议队员编号"
             min-width="130"
             prop="suggestedMemberNo"
           />
-          <el-table-column
-            v-if="executed"
-            label="结果 ID"
-            min-width="160"
-            prop="supervisionAssignmentId"
-          />
+          <el-table-column label="排查信息" min-width="180">
+            <template #default="{ row }"
+              ><details>
+                <summary class="cursor-pointer">技术详情（仅排查用）</summary>
+                <p>组织编号：{{ row.row.orgCode }}</p>
+                <p v-if="executed && row.supervisionAssignmentId">
+                  结果编号：{{ row.supervisionAssignmentId }}
+                </p>
+              </details></template
+            >
+          </el-table-column>
           <el-table-column label="原因" min-width="220">
             <template #default="{ row }">{{ issueText(row.reasons) }}</template>
           </el-table-column>

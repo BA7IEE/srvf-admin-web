@@ -2,7 +2,7 @@
   <footer
     class="layout-footer text-[rgba(0,0,0,0.6)] dark:text-[rgba(220,220,242,0.8)]"
   >
-    Copyright © 2008-2026 SRVF. All Rights Reserved. 技术支持：23074 邓旺
+    © 2008-2026 SRVF 版权所有。 技术支持：23074 邓旺
   </footer>
 </template>
 
