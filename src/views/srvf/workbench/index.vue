@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import RegistrationAttachmentsButton from "@/views/srvf/activities-domain/registrations/attachments-button.vue";
-import { bizErrorMessage } from "@/api/srvf-error";
+import { preferredQueue } from "./utils/queue-selection";
+import { useApprovalTodos } from "./utils/todos";
 import { computed, ref, watch, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { dayjs } from "element-plus";
@@ -13,17 +14,12 @@ import {
   useSrvfRecentsStoreHook,
   type SrvfRecentEntity
 } from "@/store/modules/srvfRecents";
-import { getDashboardSummary, type DashboardSummary } from "@/api/srvf-meta";
 import { useApprovalRegistrations } from "./utils/hook";
 import {
   registrationIsCancellable,
   registrationIsRejectable
 } from "@/views/srvf/activities-domain/registrations/utils/row-actions";
-import {
-  APPROVALS_PATH,
-  visibleApprovalQueues,
-  type ApprovalTask
-} from "./utils/queues";
+import { APPROVALS_PATH, type ApprovalTask } from "./utils/queues";
 import { useWorkbenchDashboard } from "./utils/dashboard-hook";
 import AttendanceTrendChart from "./attendance-trend-chart.vue";
 import SetupProgressCard from "./setup-progress-card.vue";
@@ -41,16 +37,16 @@ dayjs.locale("zh-cn", { weekStart: 1 });
 
 const router = useRouter();
 const narrowApprovalQueue = useMediaQuery("(max-width: 640px)");
-const queues = computed(visibleApprovalQueues);
-// The layout keys each workbench instance by fullPath. Bind its queue to
-// that URL so the outgoing instance never reads (or focuses) the new queue.
+const { queues, counts, summary, summaryLoading, summaryError, refresh } =
+  useApprovalTodos();
 const instanceRoute = router.currentRoute.value;
-const activeQueue = computed(() => {
-  const task = instanceRoute.query.task;
-  return task === undefined
-    ? queues.value[0]
-    : queues.value.find(queue => queue.task === task);
-});
+// 仅首次定位时按数量选队列，审核完最后一条或轮询时不把人带离当前页。
+const chosen = ref<ApprovalTask | undefined>(
+  queues.value.find(q => q.task === instanceRoute.query.task)?.task
+);
+const activeQueue = computed(() =>
+  queues.value.find(q => q.task === chosen.value)
+);
 
 const {
   canReadMembers,
@@ -129,10 +125,6 @@ function openRecent(item: SrvfRecentEntity) {
   }
 }
 
-const summary = ref<DashboardSummary | null>(null);
-const summaryLoading = ref(false);
-const summaryError = ref("");
-
 type SummaryCard = {
   key: string;
   title: string;
@@ -168,7 +160,7 @@ const summaryCards = computed<SummaryCard[]>(() => {
     cards.push({
       key: "registrations.pending",
       title: "待审报名",
-      value: current.registrations.pending,
+      value: counts.value.registrations ?? current.registrations.pending,
       desc: "等待审核的活动报名，点击处理",
       accent: "var(--srvf-status-standby)"
     });
@@ -193,7 +185,7 @@ const summaryCards = computed<SummaryCard[]>(() => {
       key: "activities.pendingCompletion",
       title: "待完结活动",
       value: current.activities.pendingCompletion,
-      desc: "查看已发布、已结束但尚未完结的活动",
+      desc: "全队已结束的活动，点击查看权限范围内的待完结列表",
       accent: "var(--srvf-status-alert)"
     });
   }
@@ -201,31 +193,13 @@ const summaryCards = computed<SummaryCard[]>(() => {
   return cards;
 });
 
-let latestSummaryRead = 0;
+function reloadRegistrations() {
+  void regOnSearch();
+  void refresh();
+}
 
-async function loadDashboardSummary() {
-  const read = ++latestSummaryRead;
-  summaryLoading.value = true;
-  summaryError.value = "";
-  try {
-    const { code, data } = await getDashboardSummary();
-    if (read !== latestSummaryRead) return;
-    if (code === 0) {
-      summary.value = data;
-      return;
-    }
-    summary.value = null;
-    summaryError.value = "工作台摘要暂不可用，审批队列不受影响";
-  } catch (error: unknown) {
-    if (read !== latestSummaryRead) return;
-    summary.value = null;
-    summaryError.value = bizErrorMessage(
-      error,
-      "工作台摘要加载失败，审批队列不受影响"
-    );
-  } finally {
-    if (read === latestSummaryRead) summaryLoading.value = false;
-  }
+function loadDashboardSummary() {
+  return refresh(true);
 }
 
 const {
@@ -301,16 +275,26 @@ watch(
       to.fullPath === instanceRoute.fullPath &&
       to.fullPath === from.fullPath
     ) {
-      loadQueue();
+      void selectQueue();
     }
   },
   { flush: "post" }
 );
 
-onMounted(() => {
+async function selectQueue() {
+  const reading = refresh();
+  if (!queues.value.some(q => q.task === instanceRoute.query.task)) {
+    await reading;
+    if (router.currentRoute.value.fullPath !== instanceRoute.fullPath) return;
+    chosen.value = preferredQueue(
+      queues.value,
+      instanceRoute.query.task,
+      counts.value
+    )?.task;
+  }
   loadQueue();
-  loadDashboardSummary();
-});
+}
+onMounted(selectQueue);
 </script>
 
 <template>
@@ -336,9 +320,7 @@ onMounted(() => {
     <p v-if="!queues.length" class="queue-feedback">
       当前账号没有可查看的审批队列。
     </p>
-    <p v-else-if="!activeQueue" class="queue-feedback">
-      请选择要查看的审批队列。
-    </p>
+    <p v-else-if="!activeQueue" class="queue-feedback">正在读取审批队列…</p>
     <nav v-if="queues.length" class="queue-nav" aria-label="审批队列">
       <el-button
         v-for="queue in queues"
@@ -346,8 +328,17 @@ onMounted(() => {
         :type="activeQueue?.task === queue.task ? 'primary' : 'default'"
         :aria-current="activeQueue?.task === queue.task ? 'true' : undefined"
         @click="openQueue(queue.task)"
-        >{{ queue.label }}</el-button
       >
+        {{ queue.label }}
+        <span
+          class="queue-count"
+          :title="
+            counts[queue.task] === undefined ? '数量暂不可用' : '待办数量'
+          "
+        >
+          {{ counts[queue.task] ?? "—" }}
+        </span>
+      </el-button>
     </nav>
     <PendingPublishReviews v-if="activeQueue?.kind === 'publish'" />
     <SettlementReviews v-else-if="activeQueue?.kind === 'settlements'" />
@@ -355,7 +346,7 @@ onMounted(() => {
       v-else-if="activeQueue?.kind === 'registrations'"
       :key="narrowApprovalQueue ? 'registration-compact' : 'registration-wide'"
       :columns="narrowApprovalQueue ? regCompactColumns : regColumns"
-      @refresh="regOnSearch"
+      @refresh="reloadRegistrations"
     >
       <template #buttons>
         <el-input
@@ -403,7 +394,7 @@ onMounted(() => {
           <template #empty>
             <div v-if="regError" class="queue-feedback" role="alert">
               {{ regError }}
-              <el-button link type="primary" @click="regOnSearch"
+              <el-button link type="primary" @click="reloadRegistrations"
                 >重试</el-button
               >
             </div>
@@ -789,6 +780,17 @@ onMounted(() => {
   :deep(.el-button + .el-button) {
     margin-left: 0;
   }
+}
+
+.queue-count {
+  min-width: 22px;
+  padding: 2px 5px;
+  margin-left: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--el-text-color-primary);
+  background: var(--el-fill-color-light);
+  border-radius: 10px;
 }
 
 .registration-activity {

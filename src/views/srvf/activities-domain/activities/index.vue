@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
+import { onMounted } from "vue";
+import { isPendingCompletion, settlementRoute } from "./utils/closeout";
+import { canReadSettlement } from "./utils/progress";
 import { useRoute } from "vue-router";
 import { useActivities } from "./utils/hook";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
@@ -29,6 +31,7 @@ const {
   canPublish,
   canCancel,
   canComplete,
+  progress,
   stateBlocked,
   stateTip,
   loading,
@@ -58,20 +61,20 @@ const {
   handleCurrentChange
 } = useActivities();
 
-const visibleActivities = computed(() =>
-  pendingCompletion
-    ? dataList.value.filter(
-        row => row.statusCode === "published" && row.phase === "ended"
-      )
-    : dataList.value
-);
+function completionBlocked(row: ActivityItem) {
+  return (
+    !progress.value[row.id] ||
+    progress.value[row.id].blocked ||
+    stateBlocked(row.id, "activity.complete.record")
+  );
+}
 
 function showPublish(row: ActivityItem) {
   return canPublish && row.statusCode === "draft";
 }
 
 function showComplete(row: ActivityItem) {
-  return canComplete && row.statusCode === "published" && row.phase === "ended";
+  return canComplete && isPendingCompletion(row);
 }
 
 function showCancel(row: ActivityItem) {
@@ -83,9 +86,6 @@ function handleActivityAction(command: unknown, row: ActivityItem) {
     case "publish":
       if (showPublish(row) && !stateBlocked(row.id, "activity.publish.record"))
         handlePublish(row);
-      break;
-    case "complete":
-      if (showComplete(row)) handleComplete(row);
       break;
     case "cancel":
       if (showCancel(row) && !stateBlocked(row.id, "activity.cancel.record"))
@@ -117,7 +117,7 @@ onMounted(() => {
     :title="pendingCompletion ? '待完结活动' : '活动列表'"
     :columns="columns"
     :loading="loading"
-    :data-list="visibleActivities"
+    :data-list="dataList"
     :pagination="pagination"
     empty-action="查看活动"
     @refresh="onSearch"
@@ -165,15 +165,29 @@ onMounted(() => {
       <el-alert
         v-if="pendingCompletion"
         class="mb-2"
-        title="只显示当前页中已发布且已结束的活动。分页和总数按全部符合条件的已发布活动计算，本页无匹配时也可继续翻页。"
+        title="工作台统计全队待完结活动，这里只列出你有权查看的活动。涉及考勤的活动需先完成结算入账。"
         type="info"
         :closable="false"
       />
-      <SimpleEntry :quick-create="quickCreate" />
+      <RouterLink
+        v-if="!pendingCompletion"
+        :to="{
+          path: route.path,
+          query: { statusCode: 'published', phase: 'ended' }
+        }"
+        class="mb-2 inline-block srvf-list-link"
+      >
+        待完结活动
+      </RouterLink>
+      <SimpleEntry
+        v-if="!pendingCompletion"
+        :quick-create="quickCreate"
+        @review-changed="onSearch"
+      />
       <RouterLink
         v-if="pendingCompletion"
         :to="{ path: route.path, query: { statusCode: 'published' } }"
-        class="text-primary"
+        class="srvf-list-link"
       >
         查看全部已发布活动
       </RouterLink>
@@ -184,7 +198,9 @@ onMounted(() => {
         <el-button link type="primary" @click="retryFailedLoad">重试</el-button>
       </div>
       <span v-else-if="!loading">
-        {{ pendingCompletion ? "本页未显示待完结活动" : "没有符合条件的活动" }}
+        {{
+          pendingCompletion ? "没有符合条件的待完结活动" : "没有符合条件的活动"
+        }}
       </span>
     </template>
     <template #statusCode="{ row }">
@@ -194,6 +210,18 @@ onMounted(() => {
       <div v-if="row.statusCode === 'published'" class="mt-1">
         {{ phaseLabels[row.phase] }}
       </div>
+      <div
+        v-if="row.statusCode === 'draft' || isPendingCompletion(row)"
+        class="mt-1 text-sm"
+      >
+        {{ progress[row.id]?.label ?? "读取中…" }}
+      </div>
+      <RouterLink
+        v-if="isPendingCompletion(row) && canReadSettlement()"
+        class="srvf-list-link"
+        :to="settlementRoute(row.id)"
+        >去结算审核</RouterLink
+      >
     </template>
     <template #isPublicRegistration="{ row }">
       <el-tag :type="row.isPublicRegistration ? 'success' : 'info'">
@@ -231,10 +259,22 @@ onMounted(() => {
       >
         编辑
       </el-button>
-      <el-dropdown
-        v-if="
-          showPublish(row) || showComplete(row) || showCancel(row) || canDelete
+      <el-button
+        v-if="showComplete(row)"
+        class="mx-2!"
+        type="success"
+        plain
+        size="small"
+        :disabled="completionBlocked(row)"
+        :title="
+          stateTip(row.id, 'activity.complete.record') ||
+          (progress[row.id]?.blocked ? '请先完成结算入账' : '')
         "
+        @click="!completionBlocked(row) && handleComplete(row)"
+        >完结</el-button
+      >
+      <el-dropdown
+        v-if="showPublish(row) || showCancel(row) || canDelete"
         trigger="click"
         @command="command => handleActivityAction(command, row)"
       >
@@ -255,12 +295,9 @@ onMounted(() => {
                 </small>
               </span>
             </el-dropdown-item>
-            <el-dropdown-item v-if="showComplete(row)" command="complete">
-              完结
-            </el-dropdown-item>
             <el-dropdown-item
               v-if="showCancel(row)"
-              :divided="showPublish(row) || showComplete(row)"
+              :divided="showPublish(row)"
               command="cancel"
               :disabled="stateBlocked(row.id, 'activity.cancel.record')"
             >
@@ -281,9 +318,7 @@ onMounted(() => {
             </el-dropdown-item>
             <el-dropdown-item
               v-if="canDelete"
-              :divided="
-                !showCancel(row) && (showPublish(row) || showComplete(row))
-              "
+              :divided="!showCancel(row) && showPublish(row)"
               command="delete"
             >
               <span class="activity-menu-danger">删除</span>

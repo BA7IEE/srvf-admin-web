@@ -312,8 +312,7 @@ export function useMembers() {
           memberSinceDate: "",
           memberOriginCode: "",
           gradeCode: row?.gradeCode ?? ""
-        } as MemberFormModel,
-        gradeOptions: gradeOptions.value
+        } as MemberFormModel
       },
       contentRenderer: () => h(MemberForm, { ref: formRef }),
       beforeSure: (done, { options, closeLoading }) => {
@@ -340,7 +339,9 @@ export function useMembers() {
                 ...(nickname !== (row.nickname ?? "")
                   ? { nickname: nickname || null }
                   : {}),
-                ...(curData.gradeCode ? { gradeCode: curData.gradeCode } : {})
+                ...(curData.gradeCode && curData.gradeCode !== row.gradeCode
+                  ? { gradeCode: curData.gradeCode }
+                  : {})
               });
               if (!sessionIsCurrent()) return;
               message("修改成功", { type: "success" });

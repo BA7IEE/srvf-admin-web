@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DictionarySelect from "@/views/srvf/components/dictionary-select.vue";
 import { ref } from "vue";
 import type { FormRules } from "element-plus";
 import type { PositionOptionItem, PolicyStatus } from "@/api/srvf-position";
@@ -19,7 +20,6 @@ const props = withDefaults(
   defineProps<{
     formInline?: PositionRuleFormModel;
     isEdit?: boolean;
-    nodeTypeOptions?: Array<{ label: string; value: string }>;
     positionOptions?: PositionOptionItem[];
   }>(),
   {
@@ -34,7 +34,6 @@ const props = withDefaults(
       status: "ACTIVE" as PolicyStatus
     }),
     isEdit: false,
-    nodeTypeOptions: () => [],
     positionOptions: () => []
   }
 );
@@ -44,7 +43,7 @@ const formRef = ref();
 
 const rules: FormRules = {
   nodeTypeCode: [
-    { required: true, message: "请选择或输入组织类别 code", trigger: "change" }
+    { required: true, message: "请选择组织类别", trigger: "change" }
   ],
   positionId: [{ required: true, message: "请选择职务", trigger: "change" }]
 };
@@ -66,23 +65,12 @@ defineExpose({ getRef });
               tip="这条规则约束哪一类组织（如中队、职能部门）；类别在「字典管理」的组织节点类别里维护"
             />
           </template>
-          <!-- node_type 字典项;拉不到时 allow-create 退化手填 code。唯一键,编辑禁改 -->
-          <el-select
+          <DictionarySelect
             v-model="form.nodeTypeCode"
-            class="w-full"
-            filterable
-            allow-create
-            default-first-option
-            placeholder="选择或输入 node_type code"
+            type-code="node_type"
+            label="组织类别"
             :disabled="props.isEdit"
-          >
-            <el-option
-              v-for="opt in props.nodeTypeOptions"
-              :key="opt.value"
-              :label="opt.label"
-              :value="opt.value"
-            />
-          </el-select>
+          />
         </el-form-item>
       </el-col>
       <el-col :span="12" :xs="24">
@@ -93,6 +81,7 @@ defineExpose({ getRef });
             class="w-full"
             filterable
             placeholder="选择职务"
+            no-data-text="暂无可选职务，请检查职务设置和读取权限"
             :disabled="props.isEdit"
           >
             <el-option
@@ -174,8 +163,8 @@ defineExpose({ getRef });
       <el-col :span="12" :xs="24">
         <el-form-item label="状态" prop="status">
           <el-select v-model="form.status" class="w-full">
-            <el-option label="启用 ACTIVE" value="ACTIVE" />
-            <el-option label="停用 INACTIVE" value="INACTIVE" />
+            <el-option label="启用" value="ACTIVE" />
+            <el-option label="停用" value="INACTIVE" />
           </el-select>
         </el-form-item>
       </el-col>

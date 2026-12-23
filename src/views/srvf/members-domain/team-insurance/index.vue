@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted } from "vue";
+import { hasPerms } from "@/utils/auth";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { coverageName, useTeamInsurancePolicies } from "./utils/hook";
 
@@ -64,6 +65,12 @@ onMounted(() => {
       @page-current-change="handleCurrentChange"
     >
       <template #buttons>
+        <RouterLink
+          v-if="hasPerms('member-insurance.read.other')"
+          class="mr-3 srvf-list-link"
+          :to="{ name: 'SrvfInsuranceReview' }"
+          >保险审核</RouterLink
+        >
         <el-button
           v-if="canCreate"
           type="primary"

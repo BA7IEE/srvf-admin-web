@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import ApplicationActions, {
+  type ApplicationAction
+} from "../../application-actions.vue";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { h, ref, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -17,6 +20,7 @@ import {
   TJ_APP_STATUS_LABEL,
   TJ_APP_STATUS_TAG,
   type TeamJoinCycle,
+  type TeamJoinApplication,
   TJ_MAX_TARGET_ORGS_RANGE
 } from "@/api/srvf-team-join";
 import TjCycleForm, { type TjCycleFormModel } from "./form.vue";
@@ -164,7 +168,57 @@ const {
   handleCurrentChange: appHandleCurrentChange
 } = useTeamJoinApplications(cycleId);
 
+function actionsFor(row: TeamJoinApplication): ApplicationAction[] {
+  const actions: ApplicationAction[] = [];
+  if (appCanDoEvaluate(row)) {
+    actions.push(
+      {
+        label: "评定通过",
+        type: "primary",
+        run: () => appHandleEvaluate(row, true)
+      },
+      {
+        label: "淘汰",
+        type: "danger",
+        run: () => appHandleEvaluate(row, false)
+      }
+    );
+  }
+  if (appCanDoGate(row))
+    actions.push({
+      label: "标记考核",
+      type: "primary",
+      run: () => appOpenGateDialog(row)
+    });
+  if (appCanDoJoin(row))
+    actions.push({
+      label: "办理入队",
+      type: "primary",
+      run: () => appOpenJoinDialog(row)
+    });
+  if (appCanWithdrawEvaluation(row))
+    actions.push({
+      label: "撤回评定",
+      type: "warning",
+      run: () =>
+        appOpenWithdrawEvaluation(
+          row,
+          cycle.value?.openOrganizationIds ?? [],
+          cycle.value?.maxTargetOrgs ?? TJ_MAX_TARGET_ORGS_RANGE.default
+        )
+    });
+  if (row.statusCode === "joined" && hasPerms("member.read.record"))
+    actions.push({ label: "查看队员", run: () => appGoMember(row) });
+  return actions;
+}
+
 onMounted(() => {
+  const status = route.query.status;
+  if (
+    typeof status === "string" &&
+    appStatusOptions.value.some(o => o.value === status)
+  )
+    appStatusFilter.value = status;
   fetchCycle();
   appOnSearch();
 });
@@ -262,76 +316,12 @@ onMounted(() => {
                     <el-button
                       class="reset-margin"
                       link
+                      type="primary"
                       :size="size"
                       @click="appOpenDetail(row)"
+                      >详情</el-button
                     >
-                      详情
-                    </el-button>
-                    <el-button
-                      v-if="appCanDoGate(row)"
-                      class="reset-margin"
-                      link
-                      :size="size"
-                      @click="appOpenGateDialog(row)"
-                    >
-                      标考核
-                    </el-button>
-                    <el-button
-                      v-if="appCanDoEvaluate(row)"
-                      class="reset-margin"
-                      link
-                      type="success"
-                      :size="size"
-                      @click="appHandleEvaluate(row, true)"
-                    >
-                      评定通过
-                    </el-button>
-                    <el-button
-                      v-if="appCanDoEvaluate(row)"
-                      class="reset-margin"
-                      link
-                      type="danger"
-                      :size="size"
-                      @click="appHandleEvaluate(row, false)"
-                    >
-                      淘汰
-                    </el-button>
-                    <el-button
-                      v-if="appCanWithdrawEvaluation(row)"
-                      class="reset-margin"
-                      link
-                      type="warning"
-                      :size="size"
-                      @click="
-                        appOpenWithdrawEvaluation(
-                          row,
-                          cycle?.openOrganizationIds ?? [],
-                          cycle?.maxTargetOrgs ??
-                            TJ_MAX_TARGET_ORGS_RANGE.default
-                        )
-                      "
-                    >
-                      撤回评定
-                    </el-button>
-                    <el-button
-                      v-if="appCanDoJoin(row)"
-                      class="reset-margin"
-                      link
-                      type="success"
-                      :size="size"
-                      @click="appOpenJoinDialog(row)"
-                    >
-                      一键入队
-                    </el-button>
-                    <el-button
-                      v-if="row.statusCode === 'joined'"
-                      class="reset-margin"
-                      link
-                      :size="size"
-                      @click="appGoMember(row)"
-                    >
-                      查看队员
-                    </el-button>
+                    <ApplicationActions :actions="actionsFor(row)" />
                   </template>
                 </pure-table>
               </template>
@@ -350,12 +340,19 @@ onMounted(() => {
     <el-drawer
       v-model="appDetailVisible"
       title="入队申请详情"
-      size="58%"
+      size="min(850px, 100%)"
       destroy-on-close
     >
       <div v-loading="appDetailLoading">
         <TjApplicationDetail :app="appDetailData" />
       </div>
+      <template #footer>
+        <ApplicationActions
+          v-if="appDetailData && !appDetailLoading"
+          inline
+          :actions="actionsFor(appDetailData)"
+        />
+      </template>
     </el-drawer>
   </div>
 </template>

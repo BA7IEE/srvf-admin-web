@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import ApplicationActions, {
+  type ApplicationAction
+} from "../application-actions.vue";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { computed, h, ref, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -18,6 +21,7 @@ import {
   APP_STATUS_LABEL,
   APP_STATUS_TAG,
   type RecruitmentCycle,
+  type RecruitmentApplication,
   type PublicityList
 } from "@/api/srvf-recruitment";
 import CycleForm, { type CycleFormModel } from "./form.vue";
@@ -253,7 +257,68 @@ const {
   void loadStats();
 });
 
+function actionsFor(row: RecruitmentApplication): ApplicationAction[] {
+  const actions: ApplicationAction[] = [];
+  if (appCanDoEvaluate(row)) {
+    actions.push(
+      {
+        label: "评定通过",
+        type: "primary",
+        run: () => appHandleEvaluate(row, true)
+      },
+      {
+        label: "淘汰",
+        type: "danger",
+        run: () => appHandleEvaluate(row, false)
+      }
+    );
+  }
+  if (appCanDoResolve(row)) {
+    if (row.statusCode !== "mismatch")
+      actions.push({
+        label: "人工通过",
+        type: "primary",
+        run: () => appHandleResolve(row, true)
+      });
+    actions.push({
+      label: "人工驳回",
+      type: "danger",
+      run: () => appHandleResolve(row, false)
+    });
+  }
+  if (appCanDoPromoteSingle(row))
+    actions.push({
+      label: "单人建档",
+      type: "primary",
+      disabled: Boolean(appPromotingId.value),
+      run: () =>
+        appHandlePromoteSingle(row.id, row.realName ?? row.tempNo ?? row.id)
+    });
+  if (appCanDoUpdate(row))
+    actions.push({ label: "修改资料", run: () => appOpenProfileForm(row.id) });
+  if (row.hasIdCardImage && appCanReadSensitive)
+    actions.push({ label: "证件照", run: () => appOpenIdCardImage(row) });
+  if (row.promotedMemberId && hasPerms("member.read.record"))
+    actions.push({ label: "查看队员", run: () => appGoMember(row) });
+  return actions;
+}
+
+const applicationList = ref<HTMLElement>();
+function filterApplications(status: string) {
+  appRiskFilter.value = "";
+  appReasonFilter.value = "";
+  appStatusFilter.value = status;
+  appOnFilterChange();
+  applicationList.value?.scrollIntoView({ block: "start" });
+}
+
 onMounted(() => {
+  const status = route.query.status;
+  if (
+    typeof status === "string" &&
+    appStatusOptions.value.some(o => o.value === status)
+  )
+    appStatusFilter.value = status;
   fetchCycle();
   appOnSearch();
   loadStats();
@@ -332,14 +397,29 @@ onMounted(() => {
       >
         <template v-if="stats">
           <div class="pending-summary" aria-label="待办报名">
-            <span v-if="stats.pending.manualTotal"
-              >待人工 {{ stats.pending.manualTotal }} 人</span
+            <el-button
+              v-if="stats.pending.manualTotal"
+              link
+              type="primary"
+              :disabled="!appCanRead"
+              @click="filterApplications('manual')"
+              >待人工 {{ stats.pending.manualTotal }} 人</el-button
             >
-            <span v-if="stats.pending.pendingEvaluation"
-              >待评定 {{ stats.pending.pendingEvaluation }} 人</span
+            <el-button
+              v-if="stats.pending.pendingEvaluation"
+              link
+              type="primary"
+              :disabled="!appCanRead"
+              @click="filterApplications('pending_evaluation')"
+              >待评定 {{ stats.pending.pendingEvaluation }} 人</el-button
             >
-            <span v-if="stats.pending.pendingIssuance"
-              >待发号 {{ stats.pending.pendingIssuance }} 人</span
+            <el-button
+              v-if="stats.pending.pendingIssuance"
+              link
+              type="primary"
+              :disabled="!appCanRead"
+              @click="filterApplications('publicity')"
+              >待发号 {{ stats.pending.pendingIssuance }} 人</el-button
             >
             <span
               v-if="
@@ -418,6 +498,7 @@ onMounted(() => {
       </el-card>
 
       <template v-if="appCanRead">
+        <div ref="applicationList" style="scroll-margin-top: 112px" />
         <PureTableBar
           title="报名审核"
           :columns="appColumns"
@@ -442,6 +523,7 @@ onMounted(() => {
               v-model="appReasonFilter"
               class="w-44! mr-2!"
               placeholder="按人工原因过滤"
+              @change="appOnFilterChange"
             >
               <el-option
                 v-for="opt in appReasonOptions"
@@ -551,94 +633,12 @@ onMounted(() => {
                 <el-button
                   class="reset-margin"
                   link
+                  type="primary"
                   :size="size"
                   @click="appOpenDetail(row)"
+                  >详情</el-button
                 >
-                  详情
-                </el-button>
-                <el-button
-                  v-if="appCanDoUpdate(row)"
-                  class="reset-margin"
-                  link
-                  :size="size"
-                  @click="appOpenProfileForm(row.id)"
-                >
-                  修改资料
-                </el-button>
-                <el-button
-                  v-if="appCanDoPromoteSingle(row)"
-                  class="reset-margin"
-                  link
-                  type="warning"
-                  :size="size"
-                  :loading="appPromotingId === row.id"
-                  @click="
-                    appHandlePromoteSingle(
-                      row.id,
-                      row.realName ?? row.tempNo ?? row.id
-                    )
-                  "
-                >
-                  单人建档
-                </el-button>
-                <el-button
-                  v-if="row.hasIdCardImage && appCanReadSensitive"
-                  class="reset-margin"
-                  link
-                  :size="size"
-                  @click="appOpenIdCardImage(row)"
-                >
-                  证件照
-                </el-button>
-                <el-button
-                  v-if="appCanDoEvaluate(row)"
-                  class="reset-margin"
-                  link
-                  type="success"
-                  :size="size"
-                  @click="appHandleEvaluate(row, true)"
-                >
-                  评定通过
-                </el-button>
-                <el-button
-                  v-if="appCanDoEvaluate(row)"
-                  class="reset-margin"
-                  link
-                  type="danger"
-                  :size="size"
-                  @click="appHandleEvaluate(row, false)"
-                >
-                  淘汰
-                </el-button>
-                <el-button
-                  v-if="appCanDoResolve(row)"
-                  class="reset-margin"
-                  link
-                  type="success"
-                  :size="size"
-                  @click="appHandleResolve(row, true)"
-                >
-                  人工通过
-                </el-button>
-                <el-button
-                  v-if="appCanDoResolve(row)"
-                  class="reset-margin"
-                  link
-                  type="danger"
-                  :size="size"
-                  @click="appHandleResolve(row, false)"
-                >
-                  人工驳回
-                </el-button>
-                <el-button
-                  v-if="row.promotedMemberId"
-                  class="reset-margin"
-                  link
-                  :size="size"
-                  @click="appGoMember(row)"
-                >
-                  查看队员
-                </el-button>
+                <ApplicationActions :actions="actionsFor(row)" />
               </template>
             </pure-table>
           </template>
@@ -655,7 +655,7 @@ onMounted(() => {
     <el-drawer
       v-model="appDetailVisible"
       title="报名详情"
-      size="56%"
+      size="min(850px, 100%)"
       destroy-on-close
     >
       <div v-loading="appDetailLoading">
@@ -667,6 +667,13 @@ onMounted(() => {
           @certificate-changed="appRefreshAfterCertificateChange"
         />
       </div>
+      <template #footer>
+        <ApplicationActions
+          v-if="appDetailData && !appDetailLoading"
+          inline
+          :actions="actionsFor(appDetailData)"
+        />
+      </template>
     </el-drawer>
 
     <!-- 公示名单 drawer（姓名 + 拟发编号,拼音序,零敏感） -->

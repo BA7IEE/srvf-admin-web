@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { h, onMounted, onBeforeUnmount, ref, computed } from "vue";
+import { h, onMounted, onBeforeUnmount, ref, computed, watch } from "vue";
+import { useDocumentVisibility } from "@vueuse/core";
+import { forEachVisible } from "@/srvf-kit/utils/page-reads";
 import { useRouter } from "vue-router";
 import { addDialog, closeDialog } from "@/components/ReDialog";
 import { hasPerms } from "@/utils/auth";
@@ -33,7 +35,9 @@ const error = ref("");
 const loading = ref(false);
 const pending = ref(false);
 const dialogOpen = ref(false);
-const recentOpen = ref(false);
+const emit = defineEmits<{ reviewChanged: [] }>();
+const recentOpen = ref(true);
+const visibility = useDocumentVisibility();
 const memberId = ref<string>();
 const hasMember = computed(() => !!memberId.value);
 const managedDrafts = ref<ManagedDraftListItem[]>([]);
@@ -47,6 +51,8 @@ const rows = ref<
     id: string;
     draft?: AdminSimpleDraftResponseDto;
     managedStatus?: string;
+    inReview?: boolean;
+    local?: boolean;
     managedTitle?: string;
     error?: string;
     loading?: boolean;
@@ -61,7 +67,7 @@ function openedStatus(id: string) {
 }
 const recent = computed(() => {
   const listed = new Set(managedDrafts.value.map(row => row.activityId));
-  return rows.value.filter(row => !listed.has(row.id));
+  return rows.value.filter(row => row.local && !listed.has(row.id));
 });
 const canCreate = computed(() => hasPerms("activity.create.record"));
 const store = () =>
@@ -93,15 +99,22 @@ async function loadRow(id: string) {
           !data.publishReview
         )
           throw new Error("暂时无法核对草稿状态");
+        row.draft = undefined;
         row.managedTitle = data.activity.title;
         row.managedStatus = reviewStatusLabel(data.publishReview.status);
+        row.inReview = data.publishReview.status === "pending";
         return;
       }
     }
     const { data, code } = await getSimpleDraft(id);
     if (code !== 0 || data.activityId !== id)
       throw new Error("暂时无法核对草稿状态");
-    if (round === generation) row.draft = data;
+    if (round === generation) {
+      row.managedStatus = undefined;
+      row.managedTitle = undefined;
+      row.draft = data;
+      row.inReview = data.review?.status === "pending";
+    }
   } catch (e) {
     if (round === generation)
       row.error = bizErrorMessage(e, "暂时无法打开，请重试或联系管理员");
@@ -111,11 +124,55 @@ async function loadRow(id: string) {
 }
 async function loadPreviews() {
   const round = generation;
-  for (const row of rows.value.slice(0, 5)) {
-    if (round !== generation || !recentOpen.value) break;
-    if (!row.draft && !row.managedStatus) await loadRow(row.id);
-  }
+  await forEachVisible(
+    rows.value,
+    () => round === generation && recentOpen.value,
+    async row => {
+      if (!row.draft && !row.managedStatus) await loadRow(row.id);
+    }
+  );
 }
+
+// 仅轮询当前可见的审核中草稿。等待这一轮完成后再计时，避免慢请求叠加。
+watch(
+  [
+    recentOpen,
+    visibility,
+    userId,
+    () =>
+      rows.value
+        .filter(row => row.inReview)
+        .map(row => row.id)
+        .join(",")
+  ],
+  ([expanded, visible, user, ids], _, onCleanup) => {
+    if (!expanded || visible !== "visible" || !user || !ids) return;
+    let stopped = false;
+    let timer = window.setTimeout(poll, 15000);
+    const round = generation;
+    async function poll() {
+      let changed = false;
+      await forEachVisible(
+        rows.value.filter(row => row.inReview),
+        () => !stopped && round === generation,
+        async row => {
+          await loadRow(row.id);
+          if (!row.inReview) changed = true;
+        }
+      );
+      if (round !== generation) return;
+      if (changed) {
+        emit("reviewChanged");
+        await loadManagedDrafts(managedPage.value);
+      }
+      if (!stopped) timer = window.setTimeout(poll, 15000);
+    }
+    onCleanup(() => {
+      stopped = true;
+      window.clearTimeout(timer);
+    });
+  }
+);
 
 async function loadManagedDrafts(page: number) {
   if (!hasMember.value || managedLoading.value) return;
@@ -126,11 +183,22 @@ async function loadManagedDrafts(page: number) {
     const { code, data } = await getMyManagedDrafts(page, managedPageSize);
     if (round !== generation) return;
     if (code !== 0) throw new Error("无法读取本人草稿");
+    const lastPage = Math.max(1, Math.ceil(data.total / managedPageSize));
+    if (!data.items.length && lastPage < page) {
+      managedLoading.value = false;
+      return await loadManagedDrafts(lastPage);
+    }
     managedDrafts.value = data.items.filter(
       row => row.relationship === "initiator"
     );
     managedPage.value = page;
     managedTotal.value = data.total;
+    const visibleIds = new Set(managedDrafts.value.map(row => row.activityId));
+    rows.value = rows.value.filter(row => row.local || visibleIds.has(row.id));
+    for (const id of visibleIds) {
+      if (!opened.value.has(id)) rows.value.push({ id });
+    }
+    void loadPreviews();
   } catch (e) {
     if (round === generation)
       managedError.value = bizErrorMessage(e, "无法读取本人草稿");
@@ -142,7 +210,8 @@ async function loadManagedDrafts(page: number) {
 function toggleRecent() {
   recentOpen.value = !recentOpen.value;
   if (recentOpen.value) {
-    void loadManagedDrafts(1).then(loadPreviews);
+    if (hasMember.value) void loadManagedDrafts(managedPage.value);
+    else void loadPreviews();
   }
 }
 
@@ -164,7 +233,7 @@ async function load() {
     pending.value = !!store().pending();
     rows.value = store()
       .recent()
-      .map(id => ({ id }));
+      .map(id => ({ id, local: true }));
   } catch (e) {
     if (round !== generation) return;
     error.value =
@@ -174,8 +243,10 @@ async function load() {
   } finally {
     if (round === generation) loading.value = false;
   }
-  if (round === generation && recentOpen.value)
-    await loadManagedDrafts(1).then(loadPreviews);
+  if (round === generation && recentOpen.value) {
+    if (hasMember.value) await loadManagedDrafts(1);
+    else await loadPreviews();
+  }
 }
 
 function openCreate() {
@@ -216,7 +287,10 @@ function openCreate() {
 function forget(id: string) {
   try {
     store().forget(id);
-    rows.value = rows.value.filter(r => r.id !== id);
+    const row = opened.value.get(id);
+    if (row) row.local = false;
+    if (!managedDrafts.value.some(draft => draft.activityId === id))
+      rows.value = rows.value.filter(r => r.id !== id);
   } catch {
     error.value = "无法从最近打开中移除，请检查浏览器存储设置";
   }
@@ -299,6 +373,11 @@ defineExpose({ openCreate });
     >
       <section v-if="hasMember" class="mb-3 space-y-2">
         <h3 class="font-medium">我的草稿</h3>
+        <span
+          v-if="rows.some(row => row.inReview)"
+          class="text-sm text-(--el-text-color-secondary)"
+          >审核中的草稿每 15 秒刷新一次</span
+        >
         <div v-if="managedError" role="alert">
           {{ managedError }}
           <el-button link type="primary" @click="loadManagedDrafts(managedPage)"
@@ -315,7 +394,7 @@ defineExpose({ openCreate });
           <li v-for="row in managedDrafts" :key="row.activityId">
             <RouterLink
               :to="simpleDraftPath(row.activityId)"
-              class="text-primary"
+              class="srvf-list-link"
             >
               {{ row.title }}
             </RouterLink>
@@ -337,6 +416,7 @@ defineExpose({ openCreate });
                 >{{ opened.get(row.activityId)?.error }}</span
               >
               <el-popconfirm
+                v-if="opened.get(row.activityId)?.local"
                 title="从这台电脑的最近打开列表移除？活动会保留。"
                 @confirm="forget(row.activityId)"
               >
@@ -401,7 +481,7 @@ defineExpose({ openCreate });
             <span>{{ reviewLabel(row.draft.review) }}</span>
           </template>
           <template v-else-if="row.managedTitle">
-            <RouterLink class="text-primary" :to="simpleDraftPath(row.id)">{{
+            <RouterLink class="srvf-list-link" :to="simpleDraftPath(row.id)">{{
               row.managedTitle
             }}</RouterLink>
             <span>{{ row.managedStatus }}</span>

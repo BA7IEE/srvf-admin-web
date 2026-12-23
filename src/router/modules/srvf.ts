@@ -111,6 +111,18 @@ export default [
         }
       },
       {
+        path: "/srvf/members-domain/insurance-review",
+        name: "SrvfInsuranceReview",
+        component: () =>
+          import("@/views/srvf/members-domain/insurance-review/index.vue"),
+        beforeEnter: requireReadPermission("member-insurance.read.other"),
+        meta: {
+          icon: "ri/shield-user-line",
+          title: "保险审核",
+          auths: ["member-insurance.read.other"]
+        }
+      },
+      {
         // 证书工作台（跨队员横扫，按 status 找该核验/快到期的证）。与队员档案的证书 tab
         // 是互补的两种任务视图：沿轴下钻看一个人，横扫看全队某一状态。
         path: "/srvf/members-domain/certificates",

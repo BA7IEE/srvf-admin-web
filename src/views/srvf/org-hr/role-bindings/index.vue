@@ -93,7 +93,7 @@ onMounted(() => {
     v-else
     :can-read="canRead"
     title="角色绑定"
-    intro="角色绑定 = 把角色授予某个主体（用户 / 队员 / 任职）并限定生效范围；「系统管理 → 角色权限」定义的是角色本身有哪些权限，两者配合使用。范围授权已对队员轴与参与域生效；具体能读能写仍取决于角色带的动作码与这条绑定的资源范围。"
+    intro="日常任命和授予全队角色，请从队员档案或系统账号打开「权限与职务」。在这里管理指定组织、活动或任职的授权范围。"
     :columns="columns"
     :loading="loading"
     :data-list="dataList"
@@ -105,6 +105,24 @@ onMounted(() => {
     @page-current-change="handleCurrentChange"
   >
     <template #banner>
+      <div
+        v-if="hasPerms('member.read.record') || hasPerms('user.read.account')"
+        class="flex flex-wrap gap-3 mb-2"
+      >
+        <span>打开「权限与职务」</span>
+        <RouterLink
+          v-if="hasPerms('member.read.record')"
+          class="srvf-list-link"
+          to="/srvf/members-domain/members"
+          >从队员档案进入</RouterLink
+        >
+        <RouterLink
+          v-if="hasPerms('user.read.account')"
+          class="srvf-list-link"
+          to="/srvf/system/users"
+          >从系统账号进入</RouterLink
+        >
+      </div>
       <el-alert
         v-if="loadFailed"
         type="error"
@@ -127,7 +145,7 @@ onMounted(() => {
         class="mb-2"
       >
         <template #title>
-          <span>正在查看用户「{{ principalLabel }}」的授权绑定；</span>
+          <span>正在查看「{{ principalLabel }}」的授权绑定</span>
           <el-button link type="primary" @click="clearPrincipalFilter">
             清除筛选，查看全部
           </el-button>
@@ -146,6 +164,7 @@ onMounted(() => {
       />
       <el-select
         v-model="principalTypeFilter"
+        :disabled="principalLocked"
         class="w-32! mr-2!"
         placeholder="主体类型"
         aria-label="主体类型"
@@ -204,9 +223,9 @@ onMounted(() => {
         v-if="canCreate"
         type="primary"
         :icon="useRenderIcon(AddFill)"
-        @click="openCreateDialog"
+        @click="openCreateDialog()"
       >
-        新建绑定
+        新建范围绑定
       </el-button>
     </template>
     <template #scopeType="{ row }">

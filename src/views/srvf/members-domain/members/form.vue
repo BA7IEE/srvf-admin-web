@@ -2,9 +2,9 @@
 import { ref } from "vue";
 import ReCol from "@/components/ReCol";
 import type { FormRules } from "element-plus";
-import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
+import DictionarySelect from "@/views/srvf/components/dictionary-select.vue";
 
-/** 等级下拉选项（来自 type=member_grade 字典；为空数组 = 退化为文本输入） */
+/** 列表筛选使用的等级字典选项。 */
 export type MemberGradeOption = { label: string; value: string };
 
 /** 弹窗表单模型（字段对齐后端 Create/Update DTO，见 @/api/srvf-member） */
@@ -23,7 +23,6 @@ export type MemberFormModel = {
 const props = withDefaults(
   defineProps<{
     formInline?: MemberFormModel;
-    gradeOptions?: MemberGradeOption[];
   }>(),
   {
     formInline: () => ({
@@ -34,14 +33,13 @@ const props = withDefaults(
       memberSinceDate: "",
       memberOriginCode: "",
       gradeCode: ""
-    }),
-    gradeOptions: () => []
+    })
   }
 );
 
 const ruleFormRef = ref();
 const newFormInline = ref(props.formInline);
-const dict = useSrvfDictStoreHook();
+const gradeOptional = !props.formInline.isEdit || !props.formInline.gradeCode;
 
 const rules: FormRules = {
   memberNo: [
@@ -66,7 +64,7 @@ const rules: FormRules = {
     {
       required: true,
       whitespace: true,
-      message: "请选择或填写加入来源",
+      message: "请选择加入来源",
       trigger: ["change", "blur"]
     }
   ]
@@ -127,56 +125,21 @@ defineExpose({ getRef });
           />
         </el-form-item>
         <el-form-item label="加入来源" prop="memberOriginCode">
-          <el-select
-            v-if="dict.options('join_source').length"
+          <DictionarySelect
             v-model="newFormInline.memberOriginCode"
-            placeholder="选择加入来源"
-          >
-            <el-option
-              v-for="option in dict.options('join_source')"
-              :key="option.value"
-              :label="option.label"
-              :value="option.value"
-            />
-          </el-select>
-          <div v-else class="w-full">
-            <el-input
-              v-model="newFormInline.memberOriginCode"
-              maxlength="64"
-              placeholder="输入已有的加入来源编码"
-            />
-            <p class="mt-1 text-xs">
-              暂无可选来源。不知道编码时，请联系管理员。
-            </p>
-          </div>
+            label="加入来源"
+            type-code="join_source"
+          />
         </el-form-item>
       </re-col>
       <re-col>
         <el-form-item label="队员等级">
-          <el-select
-            v-if="gradeOptions.length"
+          <DictionarySelect
             v-model="newFormInline.gradeCode"
-            class="w-full!"
-            clearable
-            filterable
-            placeholder="选择队员等级（可不填）"
-          >
-            <el-option
-              v-for="opt in gradeOptions"
-              :key="opt.value"
-              :label="opt.label"
-              :value="opt.value"
-            />
-          </el-select>
-          <div v-else class="w-full">
-            <el-input
-              v-model="newFormInline.gradeCode"
-              clearable
-              maxlength="64"
-              placeholder="可不填，也可输入已有的等级编码"
-            />
-            <p class="mt-1 text-xs">暂无可选等级，可先留空。</p>
-          </div>
+            label="队员等级"
+            type-code="member_grade"
+            :optional="gradeOptional"
+          />
         </el-form-item>
       </re-col>
     </el-row>

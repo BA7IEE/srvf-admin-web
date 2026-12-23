@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DictionarySelect from "@/views/srvf/components/dictionary-select.vue";
 import ReCol from "@/components/ReCol";
 import { ref, computed } from "vue";
 import { VISIBILITY_OPTIONS, type ContentVisibility } from "@/api/srvf-content";
@@ -20,9 +21,6 @@ type Option = { label: string; value: string };
 const props = withDefaults(
   defineProps<{
     formInline?: ContentFormModel;
-    typeOptions?: Option[];
-    typeOptionsComplete?: boolean;
-    originalType?: string;
     orgOptions?: Option[];
     orgOptionsDenied?: boolean;
     contentId?: string;
@@ -40,9 +38,6 @@ const props = withDefaults(
       tags: [],
       pinned: false
     }),
-    typeOptions: () => [],
-    typeOptionsComplete: false,
-    originalType: "",
     orgOptions: () => [],
     orgOptionsDenied: false,
     contentId: ""
@@ -53,13 +48,6 @@ const formRef = ref();
 const editorRef = ref<InstanceType<typeof MarkdownEditor>>();
 
 const isDept = computed(() => model.value.visibilityCode === "department");
-const showOriginalType = computed(
-  () =>
-    props.typeOptionsComplete &&
-    props.originalType &&
-    !props.typeOptions.some(option => option.value === props.originalType)
-);
-
 const rules = {
   title: [{ required: true, message: "请填写标题", trigger: "blur" }],
   body: [{ required: true, message: "请填写正文", trigger: "blur" }],
@@ -91,43 +79,11 @@ defineExpose({ getRef, flushBody });
       </re-col>
       <re-col :value="10" :xs="24" :sm="12">
         <el-form-item label="内容类型" prop="contentTypeCode">
-          <el-select
+          <DictionarySelect
             v-model="model.contentTypeCode"
-            filterable
-            :allow-create="!typeOptionsComplete"
-            default-first-option
-            :disabled="typeOptionsComplete && !typeOptions.length"
-            :placeholder="
-              typeOptions.length || typeOptionsComplete
-                ? '选择内容类型'
-                : '输入已有的内容类型编码'
-            "
-            class="w-full!"
-          >
-            <el-option
-              v-if="showOriginalType"
-              :value="originalType"
-              label="沿用原类型"
-            />
-            <el-option
-              v-for="o in typeOptions"
-              :key="o.value"
-              :label="o.label"
-              :value="o.value"
-            />
-          </el-select>
-          <p
-            v-if="!typeOptionsComplete"
-            class="mt-1 text-xs text-(--el-text-color-secondary)"
-          >
-            未能读取完整的内容类型。如已获得类型编码，可直接输入。
-          </p>
-          <p
-            v-else-if="!typeOptions.length"
-            class="mt-1 text-xs text-(--el-color-warning-dark-2)"
-          >
-            暂无可用类型，请联系管理员启用后再选择。
-          </p>
+            label="内容类型"
+            type-code="content_type"
+          />
         </el-form-item>
       </re-col>
       <re-col :value="10" :xs="24" :sm="12">

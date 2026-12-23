@@ -1,7 +1,39 @@
 import { http } from "@/utils/http";
+import type { MemberInsuranceWorkbenchItemDto } from "../../.generated/admin/types";
 
 /** 后端统一成功信封（失败为 HTTP 4xx，axios reject） */
 type Envelope<T> = { code: number; message: string; data: T };
+
+export type InsuranceQuery = {
+  page?: number;
+  pageSize?: number;
+  reviewStatusCode?: "pending" | "verified" | "rejected";
+};
+
+// 后端 member-insurances-workbench.dto.ts 的可空字符串在生成类型中被记录为对象。
+// 只消费工作列表的掩码字段，不取单人保单号。
+export type InsuranceRow = Pick<
+  MemberInsuranceWorkbenchItemDto,
+  | "id"
+  | "member"
+  | "insurerName"
+  | "coverageEnd"
+  | "reviewStatusCode"
+  | "version"
+> & {
+  policyNumberMasked?: string | null;
+  coverageStart?: string | null;
+};
+
+export const getInsuranceReviews = (params: InsuranceQuery) =>
+  http.request<
+    Envelope<{
+      items: InsuranceRow[];
+      total: number;
+      page: number;
+      pageSize: number;
+    }>
+  >("get", "/api/admin/v1/member-insurances", { params });
 
 /** 相对 `asOfDate` 的日期状态（**后端算好直接用，前端不要拿 coverageEnd 自己判**）。 */
 export type InsuranceDateStatus = "upcoming" | "active" | "expired";

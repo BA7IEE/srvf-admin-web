@@ -9,7 +9,6 @@ import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
 import { addDrawer } from "@/components/ReDrawer";
 import { useSrvfList } from "@/srvf-kit";
-import { getDictTypes, getDictItems } from "@/api/srvf-dict";
 import { getOrganizations } from "@/api/srvf-organization";
 import ContentForm, { type ContentFormModel } from "../form.vue";
 import ContentMedia from "../content-media.vue";
@@ -29,10 +28,7 @@ import {
   type ContentListItem,
   type ContentListQuery
 } from "@/api/srvf-content";
-import {
-  canReadDictionary,
-  useSrvfDictStoreHook
-} from "@/store/modules/srvfDict";
+import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 
 type Option = { label: string; value: string };
 
@@ -138,7 +134,7 @@ export function useContents() {
       formatter: ({ updatedAt }) =>
         updatedAt ? dayjs(updatedAt).format("YYYY-MM-DD HH:mm") : "—"
     },
-    { label: "操作", fixed: "right" as const, width: 126, slot: "operation" }
+    { label: "操作", fixed: "right" as const, width: 177, slot: "operation" }
   ];
 
   function statusMeta(code: string) {
@@ -146,40 +142,6 @@ export function useContents() {
       text: CONTENT_STATUS_LABEL[code] ?? code,
       type: CONTENT_STATUS_TAG[code] ?? ("info" as const)
     };
-  }
-
-  async function loadTypeOptions(): Promise<{
-    options: Option[];
-    complete: boolean;
-  }> {
-    const unavailable = { options: [], complete: false };
-    try {
-      if (!(await canReadDictionary("options"))) return unavailable;
-      const { code, data } = await getDictTypes({
-        status: "ACTIVE",
-        pageSize: 100
-      });
-      if (code !== 0) return unavailable;
-      const contentType = data.items.find(item => item.code === "content_type");
-      if (!contentType) {
-        return { options: [], complete: data.items.length >= data.total };
-      }
-      const res = await getDictItems({
-        typeId: contentType.id,
-        status: "ACTIVE",
-        pageSize: 100
-      });
-      if (res.code !== 0) return unavailable;
-      return {
-        options: res.data.items.map(item => ({
-          label: item.label,
-          value: item.code
-        })),
-        complete: res.data.items.length >= res.data.total
-      };
-    } catch {
-      return unavailable;
-    }
   }
 
   async function ensureOrgOptions() {
@@ -209,10 +171,7 @@ export function useContents() {
 
   /** 新建 / 编辑（编辑先取详情拿 body + 可见部门；archived 冻结由后端拒绝 → 弹 message） */
   async function openDialog(title: "新建" | "编辑", row?: ContentListItem) {
-    const [typeCatalog] = await Promise.all([
-      loadTypeOptions(),
-      ensureOrgOptions()
-    ]);
+    await ensureOrgOptions();
     const isEdit = title === "编辑";
     let images: Record<string, string> = {};
     let initial: ContentFormModel = {
@@ -338,9 +297,6 @@ export function useContents() {
       sureBtnLoading: true,
       props: {
         formInline: initial,
-        typeOptions: typeCatalog.options,
-        typeOptionsComplete: typeCatalog.complete,
-        originalType: initial.contentTypeCode,
         orgOptions: orgOptions.value,
         orgOptionsDenied: orgOptionsDenied.value,
         contentId: persistedId,
@@ -359,22 +315,36 @@ export function useContents() {
           }
           const payload = buildPayload(curData, curData.body);
           try {
+            let result: Awaited<ReturnType<typeof createContent>>;
             if (persistedId) {
               const { contentTypeCode, body, ...otherChanges } = payload;
-              await updateContent(persistedId, {
+              result = await updateContent(persistedId, {
                 ...otherChanges,
                 ...(contentTypeCode !== savedType ? { contentTypeCode } : {}),
                 ...(body !== savedBody ? { body } : {})
               });
-              message(isEdit ? "修改成功" : "新建草稿成功", {
-                type: "success"
-              });
             } else {
-              await createContent(payload);
-              message("新建草稿成功", { type: "success" });
+              result = await createContent(payload);
             }
+            if (result.code !== 0 || !result.data) throw new Error("保存失败");
+            const draft = result.data.statusCode === "draft";
+            message(
+              draft
+                ? canPublish
+                  ? "草稿已保存。下一步请在列表点击「发布」"
+                  : "草稿已保存，请交给有发布权限的队员发布"
+                : "修改已保存",
+              { type: "success" }
+            );
             done();
-            onSearch();
+            if (
+              draft &&
+              (!isEdit || statusFilter.value === "published" || keyword.value)
+            ) {
+              keyword.value = "";
+              statusFilter.value = "draft";
+              onFilterChange();
+            } else onSearch();
           } catch (error: any) {
             message(bizErrorMessage(error, "保存失败"), {
               type: "error"

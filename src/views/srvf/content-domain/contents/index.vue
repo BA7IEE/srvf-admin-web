@@ -119,7 +119,7 @@ onMounted(() => {
         编辑
       </el-button>
       <el-button
-        v-else-if="canPublish && row.statusCode === 'draft'"
+        v-if="canPublish && row.statusCode === 'draft'"
         class="reset-margin"
         link
         type="primary"
@@ -155,12 +155,6 @@ onMounted(() => {
               @click="openMedia(row)"
             >
               封面和附件
-            </el-dropdown-item>
-            <el-dropdown-item
-              v-if="canUpdate && canPublish && row.statusCode === 'draft'"
-              @click="runStateAction(row, 'publish')"
-            >
-              发布
             </el-dropdown-item>
             <template v-if="canPublish && row.statusCode === 'published'">
               <el-dropdown-item @click="runStateAction(row, 'unpublish')">

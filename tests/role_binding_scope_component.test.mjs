@@ -227,6 +227,13 @@ function fixture(
     }, exports);
     return exports;
   }
+  for (const name of ["create-binding", "scope-labels"]) {
+    modules["./" + name] = run(
+      compile(
+        file("../src/views/srvf/org-hr/role-bindings/utils/" + name + ".ts")
+      )
+    );
+  }
   modules["./utils/hook"] = run(hookCode);
   const component = run(pageCode).default;
   const root = { type: "root", children: [] };
@@ -245,7 +252,15 @@ function fixture(
   app.mount(root);
   const button = name =>
     flatten(root).find(n => n.type === "button" && text(n).trim() === name);
-  return { root, button, messages, writes, app, dialogs };
+  return {
+    root,
+    button,
+    messages,
+    writes,
+    app,
+    dialogs,
+    bindingBody: modules["./create-binding"].bindingBody
+  };
 }
 
 const row = {
@@ -347,13 +362,58 @@ test("已启用的绑定不等于当前生效，任期外与失效组织分别�
   }
 });
 
+test("从权限与职务发起授权时，始终绑定已核对的对象，并剔除切换范围前的隐藏值", async () => {
+  const f = fixture(row);
+  try {
+    await tick();
+    const stale = {
+      principalType: "USER",
+      principalId: "old",
+      roleId: "r",
+      scopeType: "ORGANIZATION",
+      scopeOrgId: "o",
+      scopeActivityId: "stale",
+      scopeResourceType: "old-type",
+      scopeResourceId: "old-resource"
+    };
+    const target = { type: "MEMBER", id: "m", label: "合成测试队员" };
+    assert.deepEqual(f.bindingBody(stale, target), {
+      principalType: "MEMBER",
+      principalId: "m",
+      roleId: "r",
+      scopeType: "ORGANIZATION",
+      scopeOrgId: "o"
+    });
+    assert.deepEqual(
+      f.bindingBody(
+        { ...stale, scopeType: "ACTIVITY", scopeActivityId: "a" },
+        { ...target, type: "POSITION_ASSIGNMENT", id: "position" }
+      ),
+      {
+        principalType: "POSITION_ASSIGNMENT",
+        principalId: "position",
+        roleId: "r",
+        scopeType: "ACTIVITY",
+        scopeActivityId: "a"
+      }
+    );
+    assert.deepEqual(
+      f.bindingBody({ ...stale, scopeType: "GLOBAL", principalType: "SYSTEM" }),
+      { principalType: "SYSTEM", roleId: "r", scopeType: "GLOBAL" }
+    );
+    assert.deepEqual(f.writes, []);
+  } finally {
+    f.app.unmount();
+  }
+});
+
 test("新建绑定不预填会推迟生效的日期，留空由服务端按创建时刻起算", async () => {
   const f = fixture(row, {
     permissions: ["role-binding.read.record", "role-binding.create.record"]
   });
   try {
     await tick();
-    await f.button("新建绑定").props.onClick();
+    await f.button("新建范围绑定").props.onClick();
     await tick();
     assert.equal(f.dialogs.length, 1);
     const form = f.dialogs[0].props.formInline;

@@ -73,7 +73,7 @@ const SECTIONS: SettingSection[] = [
       {
         title: "系统账号",
         icon: UserSettingsIcon,
-        desc: "创建登录账号、重置密码、调整系统角色",
+        desc: "管理账号身份、权限与职务",
         path: "/srvf/system/users",
         roles: ["SUPER_ADMIN", "ADMIN"]
       },
@@ -87,7 +87,7 @@ const SECTIONS: SettingSection[] = [
       {
         title: "角色绑定",
         icon: LinksIcon,
-        desc: "为账号、队员和任职设置权限范围",
+        desc: "限定组织或活动的授权范围，核对历史记录",
         path: "/srvf/org-hr/role-bindings",
         auths: ["role-binding.read.record"]
       }

@@ -185,7 +185,7 @@ export function useContributionRules() {
 
   function handleDelete(row: ContributionRuleItem) {
     ElMessageBox.confirm(
-      `确定要删除该贡献值规则吗？（活动类型 ${row.activityTypeCode} / 考勤角色 ${row.attendanceRoleCode}）`,
+      `确定要删除该贡献值规则吗？（活动类型 ${dict.label("activity_type", row.activityTypeCode)} / 考勤角色 ${dict.label("attendance_role", row.attendanceRoleCode)}）`,
       "系统提示",
       {
         confirmButtonText: "确定",

@@ -24,9 +24,7 @@ import {
 import AssignmentHistory from "../assignment-history.vue";
 
 /**
- * 全局任职总表（跨组织跨队员横扫,只读+撤销;expand=member,position,organization
- * 直接出摘要,无需二次 resolveLabels）。任命创建入口在组织架构页「在任职务」面板
- * （需要先锚定所属组织,总表通过既有组织面板进入办理）。
+ * 任命记录支持直接任命和撤销，也可从组织面板核对任职历史。
  */
 export function usePositionAssignmentList() {
   const router = useRouter();

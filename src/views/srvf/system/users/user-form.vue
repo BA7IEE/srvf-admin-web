@@ -58,7 +58,7 @@ defineExpose({ getRef });
           autocomplete="new-password"
         />
       </el-form-item>
-      <el-form-item label="角色">
+      <el-form-item label="账号身份">
         <el-select v-model="model.role" class="w-full!">
           <el-option label="超级管理员" value="SUPER_ADMIN" />
           <el-option label="管理员" value="ADMIN" />

@@ -55,6 +55,6 @@ test("member editing follows UpdateMemberDto and keeps issuance facts read-only"
   assert.match(patch, /nickname:\s*nickname \|\| null/);
   assert.match(
     patch,
-    /curData\.gradeCode\s*\?\s*\{ gradeCode: curData\.gradeCode \}/
+    /curData\.gradeCode\s*&&\s*curData\.gradeCode !== row\.gradeCode\s*\?\s*\{ gradeCode: curData\.gradeCode \}/
   );
 });

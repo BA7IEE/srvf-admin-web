@@ -1,4 +1,7 @@
-import { computed, h, ref, watch } from "vue";
+import { computed, h, ref, watch, onScopeDispose } from "vue";
+import { pendingActivities } from "./closeout";
+import { useActivityProgress } from "./progress";
+import { useApprovalTodos } from "../../../workbench/utils/todos";
 import { useRoute, useRouter } from "vue-router";
 import { useUserStoreHook } from "@/store/modules/user";
 import { listPageNumber } from "./list-context";
@@ -61,6 +64,7 @@ const STATUS_LABEL_FALLBACK: Record<string, string> = {
 };
 
 export function useActivities() {
+  const { refresh } = useApprovalTodos();
   const router = useRouter();
   const route = useRoute();
   const restricted = computed(() => useUserStoreHook().roles.includes("USER"));
@@ -74,9 +78,11 @@ export function useActivities() {
   const pendingCompletion =
     route.query.statusCode === "published" && route.query.phase === "ended";
   const statusCode = ref(
-    restricted.value && !pendingCompletion
-      ? ""
-      : selectedStatus(saved.statusCode)
+    pendingCompletion
+      ? "published"
+      : restricted.value
+        ? ""
+        : selectedStatus(saved.statusCode)
   );
   const initiatedByMe = ref(saved.initiatedByMe === "true");
   const statusOptions = computed(() => {
@@ -107,15 +113,43 @@ export function useActivities() {
   const genderRequirementOptions = ref<ActivityOption[]>([]);
   const organizationOptions = ref<ActivityOption[]>([]);
 
+  let matches: ActivityItem[] | undefined;
+  let scan = 0;
+  onScopeDispose(() => {
+    scan++;
+  });
   const {
     dataList,
     loading,
     pagination,
     loadFailed,
-    onSearch,
+    onSearch: loadPage,
     retryFailedLoad
   } = useSrvfList<ActivityItem, ActivityListQuery>({
     fetch: async params => {
+      if (pendingCompletion) {
+        const request = ++scan;
+        const page = params.page ?? 1;
+        const pageSize = params.pageSize ?? 10;
+        if (!matches) {
+          const result = await pendingActivities(
+            getActivities,
+            params,
+            () => request === scan
+          );
+          if (request !== scan) throw Error("筛选条件已改变");
+          matches = result;
+        }
+        return {
+          code: 0,
+          data: {
+            items: matches.slice((page - 1) * pageSize, page * pageSize),
+            total: matches.length,
+            page,
+            pageSize
+          }
+        };
+      }
       const result = await getActivities(params);
       if (
         result.code === 0 &&
@@ -147,9 +181,15 @@ export function useActivities() {
       // Only an accepted success can prove the saved page no longer exists.
       pagination.currentPage = lastPage;
       rememberList();
-      onSearch();
+      void loadPage();
     }
   });
+
+  const progress = useActivityProgress(dataList);
+  function onSearch() {
+    matches = undefined;
+    return loadPage();
+  }
 
   pagination.currentPage = listPageNumber(saved.page, 1);
   pagination.pageSize = listPageNumber(saved.pageSize, 10, 100);
@@ -207,7 +247,9 @@ export function useActivities() {
   function handleSizeChange(size: number) {
     if (size === pagination.pageSize) return;
     pagination.pageSize = size;
-    onFilterChange();
+    pagination.currentPage = 1;
+    rememberList();
+    void loadPage();
   }
 
   function handleCurrentChange(page: number) {
@@ -216,7 +258,7 @@ export function useActivities() {
       return;
     pagination.currentPage = page;
     rememberList();
-    onSearch();
+    void loadPage();
   }
 
   /**
@@ -253,7 +295,12 @@ export function useActivities() {
       align: "left",
       slot: "detailEntry"
     },
-    { label: "状态", prop: "statusCode", minWidth: 110, slot: "statusCode" },
+    {
+      label: "状态与进度",
+      prop: "statusCode",
+      minWidth: 170,
+      slot: "statusCode"
+    },
     {
       label: "类型",
       prop: "activityTypeCode",
@@ -282,7 +329,7 @@ export function useActivities() {
           {
             label: "操作",
             fixed: "right" as const,
-            width: 146,
+            width: canComplete ? 206 : 146,
             slot: "operation"
           }
         ]
@@ -500,7 +547,7 @@ export function useActivities() {
         try {
           await deleteActivity(row.id);
           message("删除成功", { type: "success" });
-          onSearch();
+          afterLifecycle();
         } catch (error: any) {
           message(activityBizErrorMessage(error, "删除失败"), {
             type: "error"
@@ -519,17 +566,22 @@ export function useActivities() {
         visibilityCode: row.visibilityCode,
         requiresInsurance: row.requiresInsurance
       },
-      onSearch
+      afterLifecycle
     );
   }
 
   /** 完结（published → completed；唯一完结通路，与作战室共用 openCompleteDialog） */
   function handleComplete(row: ActivityItem) {
-    openCompleteDialog({ id: row.id, title: row.title }, onSearch);
+    openCompleteDialog({ id: row.id, title: row.title }, afterLifecycle);
   }
 
   function handleCancel(row: ActivityItem) {
-    openCancelDialog(row, onSearch);
+    openCancelDialog(row, afterLifecycle);
+  }
+
+  function afterLifecycle() {
+    void refresh(true);
+    void onSearch();
   }
 
   /** 进入活动作战室（实体详情页）：行内「管理」入口，router.push 带 activity id（非侧栏菜单）。
@@ -555,6 +607,7 @@ export function useActivities() {
     canPublish,
     canCancel,
     canComplete,
+    progress,
     stateBlocked,
     stateTip,
     loading,

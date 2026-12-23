@@ -50,7 +50,12 @@ const recLoading = ref(true);
 const recError = ref("");
 let recRead = 0;
 
-type FunnelBlock = { label: string; value: number; hint?: string };
+type FunnelBlock = {
+  status: string;
+  label: string;
+  value: number;
+  hint?: string;
+};
 
 const recFunnel = computed<FunnelBlock[]>(() => {
   const s = recStats.value;
@@ -58,15 +63,26 @@ const recFunnel = computed<FunnelBlock[]>(() => {
   return [
     {
       label: "待人工处理",
+      status: "manual",
       value: s.pending.manualTotal,
       hint: "报名后需人工核验的申请"
     },
-    { label: "门槛追踪中", value: s.threshold.tracking, hint: "考核项进行中" },
-    { label: "待评定", value: s.pending.pendingEvaluation },
-    { label: "评定通过", value: s.evaluation.passed },
-    { label: "公示中", value: s.issuance.inPublicity },
+    {
+      label: "门槛追踪中",
+      status: "tracking",
+      value: s.threshold.tracking,
+      hint: "考核项进行中"
+    },
+    {
+      label: "待评定",
+      status: "pending_evaluation",
+      value: s.pending.pendingEvaluation
+    },
+    { label: "评定通过", status: "publicity", value: s.evaluation.passed },
+    { label: "公示中", status: "publicity", value: s.issuance.inPublicity },
     {
       label: "已发编号",
+      status: "promoted",
       value: s.issuance.promoted,
       hint: "已建立队员档案，成为志愿者"
     }
@@ -124,7 +140,7 @@ async function loadRecStats() {
   }
 }
 
-function goRecCockpit() {
+function goRecCockpit(status?: string) {
   const cycle = recCycles.value.find(c => c.id === recCycleId.value);
   if (!cycle) return;
   useMultiTagsStoreHook().handleTags("push", {
@@ -133,7 +149,7 @@ function goRecCockpit() {
     params: { id: cycle.id },
     meta: { title: `招新 · ${cycle.name}` }
   });
-  openRecruitmentCycle(router, { kind: "overview", cycleId: cycle.id });
+  openRecruitmentCycle(router, { kind: "overview", cycleId: cycle.id }, status);
 }
 
 /* ----------------------------- 门二 · 入队 ----------------------------- */
@@ -153,6 +169,7 @@ const tjFunnel = computed<FunnelBlock[]>(() => {
   if (!counts) return [];
   return TJ_FUNNEL_ORDER.map(code => ({
     label: TJ_APP_STATUS_LABEL[code] ?? code,
+    status: code,
     value: counts[code]
   }));
 });
@@ -207,7 +224,7 @@ async function loadTjCounts() {
   }
 }
 
-function goTjCockpit() {
+function goTjCockpit(status?: string) {
   const cycle = tjCycles.value.find(c => c.id === tjCycleId.value);
   if (!cycle) return;
   useMultiTagsStoreHook().handleTags("push", {
@@ -216,7 +233,11 @@ function goTjCockpit() {
     params: { id: cycle.id },
     meta: { title: `入队 · ${cycle.name}` }
   });
-  router.push(`/srvf/recruitment-domain/team-join/${cycle.id}`);
+  router.push({
+    name: "SrvfTeamJoinCycleCockpit",
+    params: { id: cycle.id },
+    query: status ? { status } : {}
+  });
 }
 
 onMounted(() => {
@@ -230,7 +251,7 @@ onMounted(() => {
     <h1 class="srvf-page-title mb-2!">招新总览</h1>
     <SrvfPageIntro
       class="mb-2"
-      title="两道门总览：第一道门「招新」把报名者变成持编号的志愿者，第二道门「入队」把志愿者变成正式队员。选择轮次查看各阶段人数，点「查看招新轮次」或「查看入队轮次」进入对应详情。"
+      title="两道门总览：第一道门「招新」把报名者变成持编号的志愿者，第二道门「入队」把志愿者变成正式队员。选择轮次后，点击各阶段人数可查看对应名单。"
     />
 
     <!-- 门一 · 招新 -->
@@ -259,7 +280,7 @@ onMounted(() => {
               ref="recEntry"
               size="small"
               :disabled="!recCycleId"
-              @click="goRecCockpit"
+              @click="goRecCockpit()"
             >
               查看招新轮次
             </el-button>
@@ -284,10 +305,15 @@ onMounted(() => {
         <div v-else-if="recFunnel.length" class="funnel">
           <template v-for="(block, i) in recFunnel" :key="block.label">
             <div v-if="i" class="funnel-arrow">→</div>
-            <div class="funnel-block" :title="block.hint">
-              <div class="funnel-value">{{ block.value }}</div>
-              <div class="funnel-label">{{ block.label }}</div>
-            </div>
+            <button
+              type="button"
+              class="funnel-block"
+              :title="block.hint"
+              @click="goRecCockpit(block.status)"
+            >
+              <span class="funnel-value">{{ block.value }}</span>
+              <span class="funnel-label">{{ block.label }}</span>
+            </button>
           </template>
         </div>
         <el-empty
@@ -324,7 +350,11 @@ onMounted(() => {
                 :value="c.id"
               />
             </el-select>
-            <el-button size="small" :disabled="!tjCycleId" @click="goTjCockpit">
+            <el-button
+              size="small"
+              :disabled="!tjCycleId"
+              @click="goTjCockpit()"
+            >
               查看入队轮次
             </el-button>
           </div>
@@ -349,14 +379,20 @@ onMounted(() => {
           <div class="funnel">
             <template v-for="(block, i) in tjFunnel" :key="block.label">
               <div v-if="i" class="funnel-arrow">→</div>
-              <div class="funnel-block">
-                <div class="funnel-value">{{ block.value }}</div>
-                <div class="funnel-label">{{ block.label }}</div>
-              </div>
+              <button
+                type="button"
+                class="funnel-block"
+                @click="goTjCockpit(block.status)"
+              >
+                <span class="funnel-value">{{ block.value }}</span>
+                <span class="funnel-label">{{ block.label }}</span>
+              </button>
             </template>
           </div>
           <div class="funnel-footnote">
-            已拒 {{ tjCounts.rejected }} 人（不计入推进链）
+            <el-button link type="primary" @click="goTjCockpit('rejected')"
+              >已拒 {{ tjCounts.rejected }} 人</el-button
+            >（不计入推进链）
           </div>
         </template>
         <el-empty v-else description="暂无入队轮次，先到「入队轮次」页新建" />
@@ -411,9 +447,22 @@ onMounted(() => {
   flex: 1 1 96px;
   min-width: 96px;
   padding: 12px 8px;
+  color: var(--el-color-primary);
   text-align: center;
+  cursor: pointer;
   background: var(--el-fill-color-light);
+  border: 1px solid transparent;
   border-radius: 6px;
+
+  &:hover,
+  &:focus-visible {
+    background: var(--el-color-primary-light-9);
+    border-color: var(--el-color-primary);
+  }
+
+  span {
+    display: block;
+  }
 }
 
 .funnel-value {

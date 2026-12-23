@@ -79,10 +79,25 @@ export type ReferencedReviewPolicies = {
 };
 
 const root = "/api/admin/v1/activity-publish-reviews";
-export const getPendingPublishReviews = (page = 1) =>
+export const getPendingPublishReviews = (page = 1, pageSize = 20) =>
   http.request<ApiEnvelope<PublishReviewPage>>("get", root, {
-    params: { status: "pending", page, pageSize: 20 }
+    params: { status: "pending", page, pageSize }
   });
+export const getDraftReviewHistory = (
+  organizationId: string,
+  title: string,
+  page: number
+) =>
+  http.request<ApiEnvelope<PublishReviewPage>>("get", root, {
+    params: {
+      page,
+      pageSize: 20,
+      requestType: "initial",
+      organizationId,
+      activityQ: title.slice(0, 200)
+    }
+  });
+
 export const getPublishReview = (reviewId: string) =>
   http.request<ApiEnvelope<PublishReview>>(
     "get",

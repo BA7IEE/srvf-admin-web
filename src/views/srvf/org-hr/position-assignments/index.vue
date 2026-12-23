@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, h, onMounted } from "vue";
+import { openAppointment } from "../../base-data/organizations/appointment";
 import { addDrawer } from "@/components/ReDrawer";
 import { hasPerms } from "@/utils/auth";
 import AssignmentsDrawer from "@/views/srvf/base-data/organizations/assignments-drawer.vue";
@@ -56,11 +57,11 @@ function openOrganizationAppointments(orgId: string, orgName: string) {
   });
 }
 
-function openFilteredOrganization() {
-  const organization = selectedOrganization.value;
-  if (organization) {
-    openOrganizationAppointments(organization.id, organization.label);
-  }
+function appoint() {
+  openAppointment({
+    organization: selectedOrganization.value,
+    onAssigned: onSearch
+  });
 }
 
 onMounted(() => {
@@ -148,13 +149,8 @@ onMounted(() => {
           :value="opt.value"
         />
       </el-select>
-      <el-button
-        v-if="canAppoint"
-        type="primary"
-        :disabled="!selectedOrganization"
-        @click="openFilteredOrganization"
-      >
-        {{ selectedOrganization ? "去任命" : "选组织后任命" }}
+      <el-button v-if="canAppoint" type="primary" @click="appoint">
+        任命
       </el-button>
     </template>
     <template #organization="{ row, size }">

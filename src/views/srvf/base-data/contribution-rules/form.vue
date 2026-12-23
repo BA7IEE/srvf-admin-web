@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DictionarySelect from "@/views/srvf/components/dictionary-select.vue";
 import { ref } from "vue";
 import ReCol from "@/components/ReCol";
 import type { FormRules } from "element-plus";
@@ -39,10 +40,10 @@ const newFormInline = ref(props.formInline);
 
 const rules: FormRules = {
   activityTypeCode: [
-    { required: true, message: "请输入活动类型字典 code", trigger: "blur" }
+    { required: true, message: "请选择活动类型", trigger: "change" }
   ],
   attendanceRoleCode: [
-    { required: true, message: "请输入考勤角色字典 code", trigger: "blur" }
+    { required: true, message: "请选择考勤角色", trigger: "change" }
   ],
   pointsBelow: [
     { required: true, message: "请输入门槛内得分", trigger: "blur" }
@@ -66,11 +67,11 @@ defineExpose({ getRef });
     <el-row :gutter="30">
       <re-col>
         <el-form-item label="活动类型" prop="activityTypeCode">
-          <el-input
+          <DictionarySelect
             v-model="newFormInline.activityTypeCode"
+            type-code="activity_type"
+            label="活动类型"
             :disabled="newFormInline.isEdit"
-            clearable
-            placeholder="活动类型字典 code（type=activity_type）"
           />
         </el-form-item>
       </re-col>
@@ -82,11 +83,11 @@ defineExpose({ getRef });
               tip="同一场活动里不同分工（如指挥、队员）可以按不同标准记分"
             />
           </template>
-          <el-input
+          <DictionarySelect
             v-model="newFormInline.attendanceRoleCode"
+            type-code="attendance_role"
+            label="考勤角色"
             :disabled="newFormInline.isEdit"
-            clearable
-            placeholder="考勤角色字典 code（type=attendance_role）"
           />
         </el-form-item>
       </re-col>

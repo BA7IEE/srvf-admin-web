@@ -13,8 +13,7 @@ export type Envelope<T> = { code: number; message: string; data: T };
  * 所以渲染必须按「块在不在」判断——把缺失当 0 画出来，会让无权的人以为
  * 「没有待办」，那是最坏的一种错。
  *
- * `activityPublishReviews` 块（活动发布审核待办）属 P6 冻结区，后端虽已返，
- * 但前端暂不渲染——线上后端未部署该能力时画出来就是误导。
+ * 审批队列数量取对应的分页列表 total，和实际可见范围保持一致。
  */
 export type DashboardSummary = {
   registrations?: {
