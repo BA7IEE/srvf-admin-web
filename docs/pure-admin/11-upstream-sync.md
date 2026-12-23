@@ -9,7 +9,7 @@
 
 ## 必须先读
 
-- 主入口 §0.5 后端 4 大红线
+- [`AGENTS.md` §1](../../AGENTS.md#1-业务与工程边界) 的后端 4 大红线
 - `02-ai-rules.md` §13.2.1 AI 命令权限、§13.2.2 底座单独 PR
 - `docs/external-refs.md` 中的派生来源与上游位置
 
@@ -105,7 +105,7 @@ pure-admin-thin-max-ts        →        u-admin-web-starter            →     
 | **可安全同步**     | 仅文档 / 注释 / 微小 typo 修正 / 不影响行为                                                                       | 直接 cherry-pick（仍由人类执行）                                |
 | **可参考但不同步** | 上游引入了演示能力（如 tenant / dict / asyncRoutes 演示扩展）、上游加了新的 i18n 翻译条目、上游加了一个新的演示页 | **不同步**；如确需该能力，业务侧重写并适配后端契约              |
 | **高风险单独 PR**  | 命中 §11-3 高风险文件清单                                                                                         | 单独 PR；按 `02-ai-rules.md` §13.2.2 输出 4 项；人类审 + 人类合 |
-| **禁止同步**       | 任何违反主入口红线 1~4 的变更（如上游强化了多租户、扩了 `MenuData` 字段、改了 mock 权限字符串"约定"等）           | 拒绝；记录在 `10-review-log.md` 下次升级时回顾                  |
+| **禁止同步**       | 任何违反主入口红线 1~4 的变更（如上游强化了多租户、扩了 `MenuData` 字段、改了 mock 权限字符串"约定"等）           | 拒绝同步，历史记录见 `docs/archive/10-review-log.md`            |
 | **需要人类决策**   | 介于以上类别之间，或涉及业务 schema 模型                                                                          | 暂缓；列入待决清单，由人类拍板                                  |
 
 ## 11-5. 上游 → starter → 业务项目 各级污染防御
@@ -122,7 +122,7 @@ pure-admin-thin-max-ts        →        u-admin-web-starter            →     
 - [ ] 是否触碰 `package.json` 或 `pnpm-lock.yaml`？（命中则按 `02-ai-rules.md` §13.2.1 由人类执行）
 - [ ] 是否会引入新依赖？（默认拒绝；如确需，单独 PR + 人类执行 pnpm 命令）
 
-任何一项不能确认的，**默认拒绝同步**，记录到 `10-review-log.md` 待决清单。
+任何一项不能确认的，**默认拒绝同步**，将待决项写入本次评估。历史清单见 `docs/archive/10-review-log.md`。
 
 ### 业务项目侧的额外检查
 
@@ -166,16 +166,16 @@ git cherry-pick <commit-sha>                                             # 经�
 
 `src/router/asyncRoutes.ts` 是高风险中的最高风险文件：
 
-- 第一阶段在 starter 与所有业务项目中**一律禁用**（见 `src/router/modules/CLAUDE.md`）；
+- 第一阶段在 starter 与所有业务项目中**一律禁用**（见 `src/router/modules/AGENTS.md`）；
 - 上游若提交了与 `asyncRoutes.ts` 相关的改动，**默认拒绝同步**；
 - 如果将来人类决定启用动态菜单：
   1. 必须先由后端独立设计菜单管理 API（不是因为上游或前端有 `MenuData` 接口就反推一张菜单表）；
   2. 在业务项目里单独立项 PR，包含完整 4 项评估；
-  3. 完成后回写 `10-review-log.md` 当前阶段决策；
+  3. 在该 PR 中记录决策，历史决策见 `docs/archive/10-review-log.md`。
   4. starter 是否也启用是单独决策，不强制跟随。
 
 ## 11-8. 与作者 issue / 升级文档的关系
 
-- 作者上游可能会发布 release notes / changelog / breaking changes 通告——**由人类阅读并归档到 `10-review-log.md`**；
+- 上游的版本说明、变更日志和不兼容变更通告由维护者阅读并记录。历史日志见 `docs/archive/10-review-log.md`。
 - AI 在评估上游差异时，可以引用作者 changelog 作为辅证，但**不允许**用 changelog 反推后端模型；
 - 如作者发布 v8.x.x 大版本升级，**默认不立即同步**，由人类评估"是否切大版本"（这通常需要重新跑一遍 5-agent 回归 review）。

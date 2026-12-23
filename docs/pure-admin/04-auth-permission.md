@@ -111,7 +111,7 @@
       · 适用：权限高度动态、跨页面通用 code
 ```
 
-SRVF 业务按钮与路由按根 `AGENTS.md` 及 `src/router/modules/CLAUDE.md` 核对，动态菜单保持关闭。
+SRVF 业务按钮与路由按根 `AGENTS.md` 及 `src/router/modules/AGENTS.md` 核对，动态菜单保持关闭。
 
 ### 6.6.2 ⛔ 演示角色名不得作为正式角色（裁决 3）
 

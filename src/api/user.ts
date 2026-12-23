@@ -3,7 +3,7 @@ import { http } from "@/utils/http";
 /**
  * 统一成功信封：`{ code:0, message:'ok', data }`。
  * 业务失败为 HTTP 4xx + `{ code, message }`（无 data），axios 会 reject
- * （见 `src/utils/http/index.ts` 与 docs/srvf-api-integration-guide.md §3 gotcha A）。
+ * （见 `src/utils/http/index.ts`，历史说明见 `docs/archive/srvf-api-integration-guide.md` §3 gotcha A）。
  */
 export type ApiEnvelope<T> = {
   code: number;

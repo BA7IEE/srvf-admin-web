@@ -8,13 +8,13 @@
 
 ## 规则入口
 
-协作规则见 [AGENTS.md](AGENTS.md)，Claude Code 入口见 [CLAUDE.md](CLAUDE.md)。专题按改动查阅，历史决策和计划见 [docs/archive/](docs/archive/)。
+协作规则和分层快测梯子见 [AGENTS.md](AGENTS.md)。[Claude Code 入口](CLAUDE.md)导入同一份规则。按需查阅[业务页](src/views/srvf/AGENTS.md)和[路由](src/router/modules/AGENTS.md)的目录规则。
 
 ## 权威源(冲突时从高到低)
 
 1. 同版后端契约、生成客户端和服务端实际逻辑。开发代理使用的接口文档须与候选版本一致。
 2. 后端 handoff `../srvf-nest-api/docs/handoff/admin-web.md`——任务→端点图 / 轴模型 / gap-ledger
-3. `AGENTS.md` > 专题文档 > 蓝图;`docs/archive/**` 仅历史
+3. 本仓的 `AGENTS.md` 优先于专题文档。[docs/archive/](docs/archive/) 仅供查证历史。
 
 ## 仓外参考资产
 
@@ -25,11 +25,15 @@
 ```bash
 pnpm install --frozen-lockfile        # 按锁文件安装依赖
 pnpm dev                              # 主 checkout :8848;worktree 自起自动落 :8849
-pnpm typecheck && pnpm lint           # 零错零警才算过
-pnpm build
+pnpm contract:check                   # 改代码时先核对契约
+node --experimental-strip-types --test tests/*.mjs
+pnpm typecheck                        # 完整检查由 GitHub CI 执行
+node .claude/hooks/readtax.mjs        # 核对规则文件字符预算
 node .claude/hooks/harness-doctor.mjs # 漂移巡检([1]矩阵 [2]契约冻结 [3]拍平反模式 [4]外部参考)
 node .claude/hooks/harness.test.mjs   # 动 .claude/hooks/** 后必跑
 ```
+
+需要在本地复现 CI 时可单独运行 `pnpm lint` 或 `pnpm build`。`pnpm lint` 会自动改写文件，运行后检查差异。
 
 ## 核心铁律速览(全文见 AGENTS.md §1~§3)
 

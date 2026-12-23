@@ -19,7 +19,8 @@ type PageResult<T> = {
  * 锁定的规则版本就是它终身的依据（D-CERT-008），后续换版本不影响历史证书。
  *
  * ⚠️ **`code` 是全库唯一一个不可挽回的字段**：创建后永不可改，且 unique **含软删行**——
- * 软删一个标准**不会**释放它的 code。所以建标准表单必须做原样重输确认（见 code-confirm.vue）。
+ * 软删标准不会释放 code。新建时须原样重输编号，见
+ * `src/views/srvf/base-data/certificate-standards/utils/hook.ts` 的 `confirmStandardCode`。
  */
 
 /* ------------------------------ 证书标准 ------------------------------ */

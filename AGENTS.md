@@ -1,6 +1,19 @@
 # AGENTS.md — SRVF 管理后台协作规则
 
-本文件是协作规则入口。[三仓主线和首发验收记录](https://github.com/BA7IEE/srvf-nest-api/blob/main/docs/stage1/PROGRESS.md)用于核对版本与历史证据。按任务查看相关专题，历史归档只用于查证。Claude Code 的可选入口见 [CLAUDE.md](CLAUDE.md)。
+## 分层快测梯子
+
+1. **只改文档、规则或注释**，本地只做轻量校验。用 `git diff --check` 检查差异，核对引用和注释。改协作规则时再跑 `node .claude/hooks/readtax.mjs`、`node .claude/hooks/harness-doctor.mjs` 和 `node .claude/hooks/harness.test.mjs`。
+2. **改代码**，本地优先依次运行 `pnpm contract:check`、`node --experimental-strip-types --test tests/*.mjs`、`pnpm typecheck`。按改动补验受影响的功能。
+3. **完整检查交给 [GitHub CI](.github/workflows/ci.yml)**。合并前确认 PR 最新提交的适用检查全绿。提交钩子照常执行。
+
+## 默认复用
+
+- 从 [`src/srvf-kit/`](src/srvf-kit/index.ts)（`@/srvf-kit`）引入列表页 `SrvfListPage`、筛选栏 `SrvfFilterBar`、详情页框架 `SrvfDetailShell` 和状态标签 `SrvfStatusTag`。列表加载与分页用 `useSrvfList`。
+- 接口报错统一用 [`src/api/srvf-error.ts`](src/api/srvf-error.ts) 的 `bizErrorMessage(error, fallback)` 生成提示，传入当前操作的中文兜底文案。
+
+## 已拍板现状
+
+首发已上线。贡献分不作为报名门槛。E4、短信、企微保持关闭。不使用 `.cursorignore`。
 
 ## 0. 依据与范围
 
@@ -10,8 +23,7 @@
 
 1. 与当前候选匹配的后端契约、生成客户端和实际处理逻辑（字段、枚举及权限码）。先区分本地候选与运行版本。
 2. 任务涉及的现行接口说明。报名与考勤以场次参与身份、打卡事件和结算结果为准。组织归属使用 memberships。
-3. 本文件(长期铁律)> `02-ai-rules.md` 等专题文档
-4. 两份蓝图(路线图,非圣经)> `archive/**`(仅历史)
+3. 本仓的 `AGENTS.md` 优先于 `02-ai-rules.md` 等专题文档。`docs/archive/` 仅供查证历史。
 
 发现会改变业务行为的冲突时，先核实实际版本和需求，超出本轮授权的决定交维护者。
 
@@ -54,6 +66,8 @@
 ## 6. 文档索引
 
 - `docs/pure-admin/02-ai-rules.md` —— §13.1 文件权限矩阵和相关技术边界。
-- `src/router/modules/CLAUDE.md` —— 静态路由和菜单约定。
+- [业务页规则](src/views/srvf/AGENTS.md)和[静态路由与菜单约定](src/router/modules/AGENTS.md)按目录查阅。各级 `CLAUDE.md` 仅导入同目录的 `AGENTS.md`。
+- [后台接入核对](docs/srvf-integration.md)和[三仓主线与首发验收记录](https://github.com/BA7IEE/srvf-nest-api/blob/main/docs/stage1/PROGRESS.md)用于核对版本和历史证据。
+- Claude Code 可用 `/srvf-preflight` 梳理验收依据，用户要求起草交接时可用 `srvf-goal-author`。
 - `docs/pure-admin/13-ai-harness.md` —— 改 harness / 权限 / hooks(「为什么这样设计」的权威说明;§13A.8 反转记录 · §13A.9 复审记录)。
 - `docs/pure-admin/14-full-version-reference-index.md` —— 完整版交互范式和 `Re*` 组件索引。
