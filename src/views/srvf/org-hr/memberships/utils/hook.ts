@@ -106,8 +106,7 @@ export function useMembershipList() {
       prop: "organization",
       minWidth: 180,
       align: "left",
-      formatter: ({ organization, organizationId }) =>
-        organization?.name ?? organizationId
+      formatter: ({ organization }) => organization?.name ?? "组织名称暂不可用"
     },
     {
       label: "类型",
@@ -143,11 +142,11 @@ export function useMembershipList() {
   ];
 
   function typeLabel(code: string) {
-    return MEMBERSHIP_TYPE_LABEL[code] ?? code;
+    return MEMBERSHIP_TYPE_LABEL[code] ?? "名称暂不可用";
   }
   function statusMeta(code: string) {
     return {
-      text: MEMBERSHIP_STATUS_LABEL[code] ?? code,
+      text: MEMBERSHIP_STATUS_LABEL[code] ?? "状态待核对",
       type: MEMBERSHIP_STATUS_TAG[code] ?? ("info" as const)
     };
   }

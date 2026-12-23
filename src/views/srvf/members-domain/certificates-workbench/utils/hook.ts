@@ -1,3 +1,4 @@
+import { optionLabel } from "@/srvf-kit/utils/option-label";
 import { ref, computed, reactive, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import dayjs from "dayjs";
@@ -210,12 +211,12 @@ export function useCertificateWorkbench() {
   }
 
   function levelLabel(code?: string | null) {
-    return dict.label("cert_sub_type", code);
+    return optionLabel(dict, "cert_sub_type", code);
   }
 
   function sourceLabel(code?: string | null) {
     if (!code) return "—";
-    return SOURCE_LABEL[code] ?? code;
+    return SOURCE_LABEL[code] ?? "名称暂不可用";
   }
 
   /** 证书的人话标识（弹窗里指代这一张证用） */

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted } from "vue";
+import { permissionModules, permissionResources } from "./utils/filter-choices";
 import { usePermissions } from "./utils/hook";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { SrvfFilterBar, SrvfListPage } from "@/srvf-kit";
@@ -21,6 +22,7 @@ const {
   pagination,
   filterForm,
   catalogLabels,
+  catalogLoading,
   catalogFailed,
   loadCatalog,
   onSearch,
@@ -41,14 +43,14 @@ onMounted(() => {
 <template>
   <SrvfListPage
     :can-read="canRead"
-    title="权限点管理"
-    intro="系统权限的最小单元（技术配置页）：一般由系统管理员维护，日常无需改动。"
+    title="权限管理"
+    intro="查看各项权限能做什么。需要给账号授权时，请到角色管理中设置。"
     :columns="columns"
     :loading="loading"
     :data-list="dataList"
     :pagination="pagination"
     flow-on-narrow
-    empty-action="查看权限点"
+    empty-action="查看权限"
     empty-code="rbac.permission.read"
     @refresh="onSearch"
     @page-size-change="handleSizeChange"
@@ -60,33 +62,35 @@ onMounted(() => {
         @apply="handleFilterSearch"
         @reset="handleFilterReset"
       >
-        <el-form-item label="模块">
-          <el-input
+        <el-form-item label="功能模块">
+          <el-autocomplete
             v-model="filterForm.module"
+            :fetch-suggestions="permissionModules.suggest"
             clearable
-            placeholder="精确匹配，如 attachment"
+            placeholder="选择或搜索功能模块"
             @clear="handleFilterSearch"
           />
         </el-form-item>
-        <el-form-item label="资源类型">
-          <el-input
+        <el-form-item label="记录类型">
+          <el-autocomplete
             v-model="filterForm.resourceType"
+            :fetch-suggestions="permissionResources.suggest"
             clearable
-            placeholder="精确匹配，如 cert"
+            placeholder="选择或搜索记录类型"
             @clear="handleFilterSearch"
           />
         </el-form-item>
       </SrvfFilterBar>
     </template>
     <template #banner>
-      <p class="mb-2">权限点随系统版本发布，不能在这里新建。内置权限点只读。</p>
+      <p class="mb-2">系统自带的权限只能查看，不能在这里新建。</p>
       <el-alert
         v-if="catalogFailed"
         class="mb-2"
         type="warning"
         show-icon
         :closable="false"
-        title="官方中文目录暂不可用，仍可查看原权限码和描述。"
+        title="暂时无法读取权限名称和说明，请重试。"
         role="status"
       >
         <el-button link type="primary" @click="loadCatalog">重试目录</el-button>
@@ -98,19 +102,25 @@ onMounted(() => {
           <strong>{{ catalogLabels.get(row.code)?.displayName }}</strong>
           <span>{{ catalogLabels.get(row.code)?.businessDescription }}</span>
         </template>
-        <span v-else-if="catalogLabels" class="permission-meta">
-          官方目录未收录
-        </span>
-        <code class="permission-meta">{{ row.code }}</code>
-        <span v-if="row.description" class="permission-meta">
-          原描述：{{ row.description }}
-        </span>
+        <span v-else>{{
+          catalogLoading ? "正在读取权限名称…" : "权限名称暂不可用"
+        }}</span>
+        <details class="permission-meta">
+          <summary>技术详情（仅排查用）</summary>
+          <code>{{ row.code }}</code>
+          <p>
+            模块：{{ row.module }} · 动作：{{ row.action }} · 记录类型：{{
+              row.resourceType
+            }}
+          </p>
+          <p v-if="row.description">原描述：{{ row.description }}</p>
+        </details>
       </div>
     </template>
     <template #operation="{ row, size }">
-      <span v-if="row.isSeedPermission === true">内置，只读</span>
+      <span v-if="row.isSeedPermission === true">系统自带，只能查看</span>
       <span v-else-if="row.isSeedPermission !== false"
-        >保护状态未知，暂不可操作</span
+        >暂时无法确认能否修改，请刷新后查看</span
       >
       <el-button
         v-if="canUpdate && row.isSeedPermission === false"

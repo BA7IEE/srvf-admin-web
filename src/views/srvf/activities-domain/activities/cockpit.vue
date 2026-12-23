@@ -183,13 +183,13 @@ function formatTime(value?: string | null) {
 function allocationText(code: string) {
   return Object.hasOwn(ALLOCATION_LABELS, code)
     ? ALLOCATION_LABELS[code]
-    : code;
+    : "录取方式待核对";
 }
 
 function activityTypeText(code: string) {
   const label = dict.label("activity_type", code);
   if (typeof label === "string" && label !== code) return label;
-  return code === "hiking" ? "徒步" : code;
+  return code === "hiking" ? "徒步" : "活动类型待核对";
 }
 
 // 发布/取消/完结按真实 RBAC 码做按钮级显隐（与活动列表 hook 同码门；SUPER_ADMIN 全码故全可见）
@@ -247,13 +247,13 @@ const showComplete = computed(
     detail.value?.phase === "ended"
 );
 
-/** 状态 code → 中文：字典优先，字典没有的（如 terminated）落本地兜底，再没有才回原 code。 */
+/** 状态 code → 中文：字典优先，字典没有的（如 terminated）落本地兜底，仍未知时提示核对。 */
 function statusText(code?: string) {
   const label = dict.label("activity_status", code);
   if (!code || (typeof label === "string" && label !== code)) return label;
   return Object.hasOwn(STATUS_LABEL_FALLBACK, code)
     ? STATUS_LABEL_FALLBACK[code]
-    : code;
+    : "状态待核对";
 }
 function statusType(code: string) {
   return Object.hasOwn(STATUS_TAG_TYPE, code) ? STATUS_TAG_TYPE[code] : "info";

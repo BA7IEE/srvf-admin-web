@@ -85,12 +85,12 @@ export {
 } from "./srvf-team-join";
 
 /**
- * 按 code 查中文，未命中回退原值（保持现有各页 `MAP[v] ?? v` 的回退口径）。
+ * 找不到中文名称时，避免把系统内部取值当作状态说明。
  */
 export function toLabel(
   dict: Record<string, string>,
   value?: string | null
 ): string {
   if (value == null) return "";
-  return dict[value] ?? value;
+  return Object.hasOwn(dict, value) ? dict[value] : "状态待核对";
 }

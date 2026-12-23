@@ -1,4 +1,4 @@
-import { bizErrorMessage } from "@/api/srvf-error";
+import { bizErrorMessage, friendlyText } from "@/api/srvf-error";
 import { h, ref } from "vue";
 import dayjs from "dayjs";
 import { deviceDetection } from "@pureadmin/utils";
@@ -31,16 +31,9 @@ export function useWechatTemplates() {
       slot: "enabled"
     },
     {
-      label: "类型代码",
-      prop: "notificationTypeCode",
-      minWidth: 160,
-      hide: true
-    },
-    {
-      label: "微信模板 ID",
-      prop: "templateId",
-      minWidth: 220,
-      formatter: ({ templateId }) => templateId || "未配置",
+      label: "技术详情",
+      slot: "technical",
+      minWidth: 192,
       hide: true
     },
     {
@@ -66,11 +59,12 @@ export function useWechatTemplates() {
         throw new Error("加载微信模板配置失败");
       dataList.value = data.map(row => ({
         ...row,
-        typeLabel:
-          row.notificationTypeLabel?.trim() ||
-          (row.notificationTypeLabel === null
-            ? `已失效（${row.notificationTypeCode}）`
-            : row.notificationTypeCode)
+        typeLabel: friendlyText(
+          row.notificationTypeLabel,
+          row.notificationTypeLabel === null
+            ? "该通知类型已停用"
+            : "通知类型待核对"
+        )
       }));
     } catch (error: unknown) {
       dataList.value = [];

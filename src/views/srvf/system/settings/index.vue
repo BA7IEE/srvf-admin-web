@@ -85,7 +85,7 @@ function providerOptions(section: keyof typeof services, current?: string) {
   if (current && current !== value) {
     const originalLabel =
       current !== legacy
-        ? `已配置的服务（${current}）`
+        ? "其他已配置的服务"
         : section === "storage"
           ? "本地存储（当前配置）"
           : "模拟服务（当前配置）";
@@ -96,7 +96,7 @@ function providerOptions(section: keyof typeof services, current?: string) {
 
 function credentialLabel(status?: string | null) {
   if (!status) return "未配置";
-  return CREDENTIAL_STATUS_LABEL[status] ?? status;
+  return CREDENTIAL_STATUS_LABEL[status] ?? "待核对";
 }
 
 function credentialTag(status?: string | null) {
@@ -296,7 +296,7 @@ function credentialTag(status?: string | null) {
                   </el-form-item>
                 </re-col>
                 <re-col :value="12" :xs="24">
-                  <el-form-item label="短信应用 ID">
+                  <el-form-item label="短信应用编号">
                     <el-input v-model="smsModel.sdkAppId" />
                   </el-form-item>
                 </re-col>
@@ -306,12 +306,12 @@ function credentialTag(status?: string | null) {
                   </el-form-item>
                 </re-col>
                 <re-col :value="12" :xs="24">
-                  <el-form-item label="验证码模板 ID">
+                  <el-form-item label="验证码模板编号">
                     <el-input v-model="smsModel.templateIdVerifyCode" />
                   </el-form-item>
                 </re-col>
                 <re-col :value="12" :xs="24">
-                  <el-form-item label="生日模板 ID">
+                  <el-form-item label="生日模板编号">
                     <el-input v-model="smsModel.templateIdBirthday" />
                   </el-form-item>
                 </re-col>
@@ -389,7 +389,7 @@ function credentialTag(status?: string | null) {
                   </el-form-item>
                 </re-col>
                 <re-col :value="12" :xs="24">
-                  <el-form-item label="小程序 AppID">
+                  <el-form-item label="小程序编号">
                     <el-input v-model="wechatModel.appId" />
                   </el-form-item>
                 </re-col>

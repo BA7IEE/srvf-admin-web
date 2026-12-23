@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { businessMessage } from "@/api/srvf-error";
 import { computed, ref } from "vue";
 import type { FormRules } from "element-plus";
 import { SrvfRemoteSelect } from "@/srvf-kit";
@@ -87,13 +88,13 @@ const needsScopeResource = computed(() => form.scopeType === "RESOURCE");
 
 const rules: FormRules = {
   principalType: [
-    { required: true, message: "请选择主体类型", trigger: "change" }
+    { required: true, message: "请选择对象类型", trigger: "change" }
   ],
   principalId: [
     {
       validator: (_rule, value, callback) => {
         if (needsPrincipalId.value && !value) {
-          callback(new Error("请选择主体"));
+          callback(new Error("请选择授权对象"));
         } else {
           callback();
         }
@@ -131,7 +132,7 @@ const rules: FormRules = {
     {
       validator: (_rule, value, callback) => {
         if (needsScopeResource.value && !value) {
-          callback(new Error("请选择资源类型"));
+          callback(new Error("请选择记录类型"));
         } else {
           callback();
         }
@@ -143,7 +144,7 @@ const rules: FormRules = {
     {
       validator: (_rule, value, callback) => {
         if (needsScopeResource.value && !value?.trim()) {
-          callback(new Error("请填写资源 id"));
+          callback(new Error("请填写记录编号"));
         } else {
           callback();
         }
@@ -167,12 +168,17 @@ defineExpose({ getRef });
       type="error"
       show-icon
       :closable="false"
-      title="预检未通过，以下问题需先解决"
+      title="暂时不能授权，请先解决以下问题"
     >
       <ul class="conflict-list">
         <li v-for="(c, i) in props.conflicts" :key="i">
-          {{ c.message
-          }}<template v-if="c.bizCode">（{{ c.bizCode }}）</template>
+          {{
+            businessMessage(
+              c.bizCode,
+              c.message,
+              "请核对授权对象、生效范围和任期"
+            )
+          }}
         </li>
       </ul>
     </el-alert>
@@ -181,8 +187,8 @@ defineExpose({ getRef });
         <el-form-item prop="principalType">
           <template #label>
             <FormLabelTip
-              label="主体类型"
-              tip="把角色授予谁：登录账号（用户）、队员，还是某条职务任职（换届撤任职即自动失权）"
+              label="对象类型"
+              tip="可授权给账号、队员或某个职务的任职人。按职务授权时，卸任后权限自动失效。"
             />
           </template>
           <el-select
@@ -199,7 +205,7 @@ defineExpose({ getRef });
         </el-form-item>
       </el-col>
       <el-col v-if="needsPrincipalId" :span="12" :xs="24">
-        <el-form-item label="主体" prop="principalId">
+        <el-form-item label="授权对象" prop="principalId">
           <strong v-if="props.principalLabel">{{
             props.principalLabel
           }}</strong>
@@ -263,7 +269,7 @@ defineExpose({ getRef });
           <template #label>
             <FormLabelTip
               label="生效范围"
-              tip="角色权限在多大范围内生效：全局=全队；指定组织/组织+下级=只管该范围；实际可用范围由后端按操作判定"
+              tip="选择这个角色能管理的范围。只管理一个组织或活动时，请选对应的组织或活动。"
             />
           </template>
           <el-select v-model="form.scopeType" class="w-full">
@@ -271,7 +277,7 @@ defineExpose({ getRef });
             <el-option label="指定组织" value="ORGANIZATION" />
             <el-option label="组织+下级" value="ORGANIZATION_TREE" />
             <el-option label="指定活动" value="ACTIVITY" />
-            <el-option label="指定资源" value="RESOURCE" />
+            <el-option label="指定记录" value="RESOURCE" />
             <el-option label="仅自己" value="SELF" />
           </el-select>
         </el-form-item>
@@ -316,14 +322,14 @@ defineExpose({ getRef });
           <el-form-item prop="scopeResourceType">
             <template #label>
               <FormLabelTip
-                label="资源类型"
-                tip="把权限限定到单个具体对象时填写（少用；一般选组织或活动范围即可）"
+                label="记录类型"
+                tip="只授权一条记录时填写。日常管理一般选组织或活动。"
               />
             </template>
             <el-select
               v-model="form.scopeResourceType"
               filterable
-              placeholder="选择资源类型"
+              placeholder="选择记录类型"
               class="w-full"
             >
               <el-option
@@ -339,14 +345,14 @@ defineExpose({ getRef });
           <el-form-item prop="scopeResourceId">
             <template #label>
               <FormLabelTip
-                label="资源 ID"
-                tip="上面那个具体对象的编号；不确定就不要用资源级范围"
+                label="记录编号"
+                tip="填入要授权的具体记录编号。不确定时请先核对。"
               />
             </template>
             <el-input
               v-model="form.scopeResourceId"
               clearable
-              placeholder="资源主键 id"
+              placeholder="填写指定记录的编号"
             />
           </el-form-item>
         </el-col>

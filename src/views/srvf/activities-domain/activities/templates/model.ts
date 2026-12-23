@@ -157,27 +157,30 @@ export function distinctOptions(options: ActivityOption[]): ActivityOption[] {
   const counts = new Map<string, number>();
   for (const { label } of options)
     counts.set(label, (counts.get(label) ?? 0) + 1);
-  return options.map(item => {
+  return options.map((item, index) => {
     if (counts.get(item.label) === 1) return item;
     const name =
       item.label === "救援" && item.code === "rescue"
         ? "大类"
         : item.label === "救援" && item.code === "rescue_mission"
           ? "具体行动"
-          : item.code;
+          : `选项 ${index + 1}`;
     return { ...item, label: item.label + "（" + name + "）" };
   });
 }
 
-export function templateNumber(row: Pick<TemplateSummary, "family">) {
-  return row.family.id.slice(-8).toUpperCase();
-}
+type NamedTemplate = Pick<TemplateSummary, "family" | "name" | "version">;
 
+// 序号只说明当前列表顺序。同名且同版的模板仍按原有标识选中和提交。
 export function templateLabel(
-  row: Pick<TemplateSummary, "family" | "name" | "version">
+  row: NamedTemplate,
+  rows: readonly NamedTemplate[],
+  offset: number
 ) {
   const prefix = row.family.name === row.name ? "" : row.family.name + " · ";
-  return (
-    prefix + row.name + "（第 " + row.version + " 版） · " + templateNumber(row)
+  const index = rows.findIndex(
+    item => item.family.id === row.family.id && item.version === row.version
   );
+  const order = index < 0 ? "" : `第 ${offset + index + 1} 项 · `;
+  return order + prefix + row.name + "（第 " + row.version + " 版）";
 }

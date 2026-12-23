@@ -287,7 +287,7 @@ defineExpose({ getRef, getStandard: () => selectedStandard.value });
             "
           />
           <div v-if="certNumberLocked" class="cert-field-hint">
-            列表只显示编号掩码，这里看不到明文，因此不允许编辑；保存不会覆盖后端真实编号
+            为保护隐私，证书编号已部分隐藏，暂时不能修改。保存其他信息不会影响原编号。
           </div>
         </el-form-item>
       </re-col>

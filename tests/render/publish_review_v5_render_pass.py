@@ -40,12 +40,16 @@ def main():
         page=context.new_page();page.set_default_timeout(12000)
         page.goto(BASE+'/#/login');page.get_by_placeholder('账号').fill('fixture');page.get_by_placeholder('密码').fill('L'*35+'7!')
         page.get_by_role('button',name='登录',exact=True).click();page.wait_for_url(lambda u:'/login' not in u)
-        page.goto(BASE+'/#'+LIST);page.get_by_role('tab',name='活动发布审核',exact=True).click()
+        page.goto(BASE+'/#'+LIST);page.get_by_role('navigation', name='审批队列').get_by_role('button', name='活动发布审核').click()
+        expect(page).to_have_url(BASE + '/#' + LIST + '?task=publish')
+        expect(page.locator('.queue-nav [aria-current=true]')).to_contain_text('活动发布审核')
+        expect(page.get_by_test_id('publish-review-list').locator('[aria-busy=true]')).to_have_count(0)
         page.get_by_role('button',name='核对申请',exact=True).click()
+        page.wait_for_url('**/publish-reviews/' + f.review['id'])
         expect(page.get_by_role('heading',name='冻结的合成培训',exact=True)).to_be_visible()
         expect(page.get_by_role('button',name='通过并发布',exact=True)).to_be_enabled()
         panel=page.get_by_test_id('referenced-policy-versions')
-        expect(panel.get_by_text('按 60 秒向下取整',exact=True)).to_be_visible()
+        expect(panel.get_by_text('每满 60 秒计一次，不足的部分不计入',exact=True)).to_be_visible()
         expect(panel.get_by_text('3.00',exact=True)).to_be_visible()
         expect(panel.get_by_text('超过 7200 秒，无上限',exact=True)).to_be_visible()
         assert f.policy_reads==1
@@ -99,7 +103,7 @@ def main():
         reset();start();f.mutate_policy_read=lambda p:p['timePolicies'][0]['definition']['rounding'].update(quantumSeconds=120)
         confirm();settled();assert not f.posts and not records()
         expect(page.get_by_role('dialog')).to_have_count(0)
-        expect(panel.get_by_text('按 120 秒向下取整',exact=True)).to_be_visible()
+        expect(panel.get_by_text('每满 120 秒计一次，不足的部分不计入',exact=True)).to_be_visible()
         print('PASS changed policy display facts force reconfirmation before any POST')
 
         reset(lambda f:f.review.update(requestType='change'));settled()
@@ -122,7 +126,7 @@ def main():
         reset(lambda f:setattr(f,'mode','lost'));start();confirm();settled();body=copy.deepcopy(f.posts[0][1]);assert records()[0]['body']==body
         page.reload();expect(page.get_by_test_id('decision-pending')).to_be_visible()
         expect(page.get_by_text('审核已通过',exact=True)).to_be_visible();assert records()[0]['body']==body
-        page.get_by_role('button',name='原样核对上次处理',exact=True).click();settled()
+        page.get_by_role('button',name='核对上次审核结果',exact=True).click();settled()
         assert len(f.posts)==2 and f.posts[1][1]==body and len(f.commands)==1 and not records()
         print('PASS policy reads + approved GET never replace a missing decision receipt; exact body replay only')
 
@@ -139,7 +143,7 @@ def main():
         expect(page.get_by_role('heading',name='冻结的合成培训',exact=True)).to_have_count(0)
         print('PASS late policy response is hidden after identity changes')
         reset();page.set_viewport_size({'width':390,'height':844});settled()
-        expect(panel.get_by_text('按 60 秒向下取整',exact=True)).to_be_visible()
+        expect(panel.get_by_text('每满 60 秒计一次，不足的部分不计入',exact=True)).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
         assert not errors,errors
         assert not f.unexpected,f.unexpected

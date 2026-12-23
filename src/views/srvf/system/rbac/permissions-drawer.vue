@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { bizErrorMessage } from "@/api/srvf-error";
+import { getPermissionCatalogLabels } from "../permissions/utils/catalog";
+import { businessMessage, bizErrorMessage } from "@/api/srvf-error";
 import { ElMessageBox } from "element-plus";
 import { computed, onBeforeUnmount, ref, onMounted } from "vue";
 import { message } from "@/utils/message";
@@ -24,6 +25,7 @@ const loading = ref(false);
 const saving = ref(false);
 const snapshot = ref<RolePermissionSet>();
 const catalogCodes = ref<string[]>();
+const labels = ref<Awaited<ReturnType<typeof getPermissionCatalogLabels>>>();
 const targetKeys = ref<string[]>([]);
 const canReadCatalog = computed(() => hasPerms("rbac.permission.read"));
 const mayEditRole = computed(
@@ -41,12 +43,12 @@ const readOnlyReason = computed(() => {
     snapshot.value?.editPolicy.readOnlyReason ===
     "SYSTEM_ROLE_PERMISSION_SET_RELEASE_MANAGED"
   ) {
-    return "内置角色的权限随版本发布维护，不可在此修改。";
+    return "系统自带的角色权限不能在这里修改。";
   }
-  if (!snapshot.value?.editPolicy.canEdit) return "该角色的权限集只读。";
-  if (!mayEditRole.value) return "修改须同时具备权限点分配和撤销权限。";
-  if (!canReadCatalog.value) return "无权读取权限点目录，仅可查看已分配权限。";
-  return "权限点目录加载失败，仅可查看已分配权限。请重新打开抽屉重试。";
+  if (!snapshot.value?.editPolicy.canEdit) return "该角色的权限只能查看。";
+  if (!mayEditRole.value) return "修改须同时具备授予权限和撤销权限的资格。";
+  if (!canReadCatalog.value) return "无权读取权限清单，仅可查看已分配权限。";
+  return "权限清单加载失败，仅可查看已分配权限。请重新打开抽屉重试。";
 });
 
 const PAGE_SIZE = 100;
@@ -64,7 +66,7 @@ async function fetchCatalogCodes() {
   const codes: string[] = [];
   for (let page = 1; ; page++) {
     const { code, data } = await getPermissions({ page, pageSize: PAGE_SIZE });
-    if (code !== 0) throw new Error("读取权限点目录失败");
+    if (code !== 0) throw new Error("读取权限清单失败");
     codes.push(...data.items.map(item => item.code));
     if (data.items.length < PAGE_SIZE || codes.length >= data.total)
       return codes;
@@ -74,7 +76,7 @@ async function fetchCatalogCodes() {
 async function loadSnapshot() {
   snapshot.value = undefined;
   const result = await getRolePermissionSet(props.role.id);
-  if (result.code !== 0) throw new Error("读取角色权限集失败");
+  if (result.code !== 0) throw new Error("读取角色权限失败");
   snapshot.value = result.data;
   targetKeys.value = [...result.data.permissionCodes];
 }
@@ -83,26 +85,47 @@ async function loadData() {
   loading.value = true;
   try {
     await loadSnapshot();
-    if (mayEditRole.value && canReadCatalog.value) {
-      catalogCodes.value = await fetchCatalogCodes();
+    if (canReadCatalog.value) {
+      // 名称只用于展示。无目录权限时仍可读取既有授权，不改变可编辑范围。
+      const [names, codes] = await Promise.all([
+        getPermissionCatalogLabels().catch(() => undefined),
+        mayEditRole.value ? fetchCatalogCodes() : undefined
+      ]);
+      labels.value = names;
+      catalogCodes.value = codes;
     }
   } catch (error) {
-    message(bizErrorMessage(error, "加载权限点数据失败"), { type: "error" });
+    message(bizErrorMessage(error, "加载权限失败"), { type: "error" });
   } finally {
     loading.value = false;
   }
 }
 
 // 现有权限即使不在目录中也不能被静默丢掉。
+const allCodes = computed(() => [
+  ...new Set([
+    ...(catalogCodes.value ?? []),
+    ...(snapshot.value?.permissionCodes ?? [])
+  ])
+]);
+
+function describe(code: string) {
+  const item = labels.value?.get(code);
+  if (item?.displayName) {
+    return [item.displayName, item.businessDescription]
+      .filter(Boolean)
+      .join("，");
+  }
+  const index = allCodes.value.indexOf(code);
+  return index < 0
+    ? "权限名称暂不可用"
+    : `第 ${index + 1} 项权限（名称暂不可用）`;
+}
+
 const transferData = computed(() =>
-  [
-    ...new Set([
-      ...(catalogCodes.value ?? []),
-      ...(snapshot.value?.permissionCodes ?? [])
-    ])
-  ].map(code => ({
+  allCodes.value.map(code => ({
     key: code,
-    label: code,
+    label: describe(code),
     disabled: loading.value || saving.value
   }))
 );
@@ -111,14 +134,11 @@ async function handleRejection(code: number | undefined, detail: string) {
   if (code === 30111) {
     try {
       await loadSnapshot();
-      message(
-        "权限集发生版本冲突，已读取最新权限。请重新核对并选择后再提交。",
-        {
-          type: "warning"
-        }
-      );
+      message("其他人刚修改了权限，已刷新。请重新核对并选择后再提交。", {
+        type: "warning"
+      });
     } catch {
-      message("权限集发生版本冲突，读取最新权限失败，请关闭抽屉后重新打开。", {
+      message("其他人刚修改了权限，刷新失败，请关闭抽屉后重新打开。", {
         type: "error"
       });
     }
@@ -127,7 +147,7 @@ async function handleRejection(code: number | undefined, detail: string) {
   message(
     code === STEP_UP_INVALID || code === STEP_UP_REQUIRED
       ? "本次身份验证已失效，请重新验证后再保存。"
-      : detail,
+      : businessMessage(code, detail, "无法保存权限，请核对后重试"),
     { type: "error" }
   );
 }
@@ -145,7 +165,7 @@ async function save(): Promise<boolean | undefined> {
   )
     return false;
   if (permissionCodes.length > MAX_TARGET_SIZE) {
-    message("目标权限集最多可包含 100 项，请调整后重试。", { type: "error" });
+    message("最多可以选择 100 项权限，请调整后重试。", { type: "error" });
     return;
   }
 
@@ -207,7 +227,7 @@ async function save(): Promise<boolean | undefined> {
         !proof.data?.stepUpToken ||
         !Number.isFinite(proofExpiresAt)
       ) {
-        message("未取得有效的身份验证凭据，请重新验证。", { type: "error" });
+        message("身份验证没有成功，请重新验证。", { type: "error" });
         return;
       }
       body.stepUpToken = proof.data.stepUpToken;
@@ -226,16 +246,21 @@ async function save(): Promise<boolean | undefined> {
     const { added, removed, impact } = preview.data.outcome;
     const confirmed = await ElMessageBox.confirm(
       [
-        `新增：${added.map(item => item.code).join("、") || "无"}`,
-        `撤销：${removed.map(item => item.code).join("、") || "无"}`,
-        `该角色当前有 ${impact.totalGrantCount} 条有效授予。`
+        `新增：${added.map(item => describe(item.code)).join("\n") || "无"}`,
+        `撤销：${removed.map(item => describe(item.code)).join("\n") || "无"}`,
+        `该角色当前有 ${impact.totalGrantCount} 条生效中的授权记录。`
       ].join("\n"),
       "确认权限变更",
       {
         confirmButtonText: "保存",
         cancelButtonText: "取消",
         type: "warning",
-        customStyle: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" }
+        customStyle: {
+          whiteSpace: "pre-wrap",
+          overflowWrap: "anywhere",
+          maxHeight: "80vh",
+          overflowY: "auto"
+        }
       }
     ).then(
       () => true,
@@ -253,13 +278,13 @@ async function save(): Promise<boolean | undefined> {
       await handleRejection(result.code, result.message);
       return;
     }
-    message("权限点已保存", { type: "success" });
+    message("权限已保存", { type: "success" });
     return true;
   } catch (error) {
     if (stillCurrent()) {
       await handleRejection(
         errorCode(error),
-        roleBizErrorMessage(error, "保存权限点失败")
+        roleBizErrorMessage(error, "保存权限失败")
       );
     }
   } finally {
@@ -292,16 +317,81 @@ onBeforeUnmount(() => {
         :data="transferData"
         :titles="['未分配', '已分配']"
         filterable
-        filter-placeholder="搜索权限标识"
-      />
+        filter-placeholder="搜索权限名称或说明"
+      >
+        <template #default="{ option }"
+          ><span :title="option.label">{{ option.label }}</span></template
+        >
+      </el-transfer>
       <template v-else>
         <ul v-if="snapshot.permissionCodes.length">
           <li v-for="code in snapshot.permissionCodes" :key="code">
-            {{ code }}
+            {{ describe(code) }}
           </li>
         </ul>
-        <p v-else>未分配权限点</p>
+        <p v-else>还没有分配权限</p>
       </template>
+      <details v-if="transferData.length" class="mt-3">
+        <summary>技术详情（仅排查用）</summary>
+        <div v-for="item in transferData" :key="item.key">
+          {{ item.label }} · <code>{{ item.key }}</code>
+        </div>
+      </details>
     </template>
   </div>
 </template>
+
+<style scoped>
+:deep(.el-transfer) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+
+:deep(.el-transfer-panel) {
+  width: 100%;
+}
+
+:deep(.el-transfer__buttons) {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0;
+}
+
+:deep(.el-transfer__buttons .el-button) {
+  margin: 0;
+}
+
+@media (width > 640px) {
+  :deep(.el-transfer) {
+    --el-transfer-panel-body-height: clamp(278px, 60vh, 640px);
+  }
+}
+
+@media (width <= 640px) {
+  :deep(.el-transfer) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :deep(.el-transfer__buttons) {
+    flex-direction: row;
+    justify-content: center;
+  }
+
+  :deep(.el-transfer__buttons .el-icon) {
+    transform: rotate(90deg);
+  }
+}
+
+:deep(.el-transfer-panel__item.el-checkbox) {
+  height: auto;
+  padding-block: 6px;
+}
+
+:deep(.el-transfer-panel__item.el-checkbox .el-checkbox__label) {
+  line-height: 1.5;
+  white-space: normal;
+}
+</style>

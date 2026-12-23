@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { isAxiosError } from "axios";
-import { computed, ref, watch } from "vue";
+import { useOptions } from "./utils/options";
+import { computed, watch } from "vue";
 import { getActivityOptions } from "@/api/srvf-activity";
 import { ACCESS_LEVEL_LABEL } from "@/api/srvf-attachment";
 import type { AttachmentTypeConfig } from "@/api/srvf-attachment-config";
@@ -32,59 +32,6 @@ const ownerSearch = computed(() => {
     return getMemberOptions;
   return undefined;
 });
-
-type Option = { id: string; label: string };
-type OptionSearch = (request: { q: string; limit: number }) => Promise<{
-  code: number;
-  data: { items: Option[] };
-}>;
-
-function useOptions(source: () => OptionSearch | undefined, noMatches: string) {
-  const options = ref<Option[]>([]);
-  const loading = ref(false);
-  const emptyText = ref("输入关键词开始搜索");
-  let version = 0;
-
-  function reset() {
-    version++;
-    options.value = [];
-    loading.value = false;
-    emptyText.value = "输入关键词开始搜索";
-  }
-
-  async function search(text: string) {
-    reset();
-    const fetch = source();
-    const q = text.trim();
-    if (!fetch || !q) return;
-    const requested = version;
-    loading.value = true;
-    try {
-      const { code, data } = await fetch({ q, limit: 20 });
-      if (requested !== version) return;
-      if (code === 0) {
-        options.value = data.items;
-        emptyText.value = noMatches;
-      } else {
-        emptyText.value =
-          code === 30100 ? "没有权限搜索" : "搜索失败，请稍后重试";
-      }
-    } catch (error) {
-      if (requested !== version) return;
-      const response = isAxiosError<{ code?: number }>(error)
-        ? error.response
-        : undefined;
-      emptyText.value =
-        response?.status === 403 || response?.data?.code === 30100
-          ? "没有权限搜索"
-          : "搜索失败，请稍后重试";
-    } finally {
-      if (requested === version) loading.value = false;
-    }
-  }
-
-  return { options, loading, emptyText, reset, search };
-}
 
 const owner = useOptions(() => ownerSearch.value, "未找到匹配记录");
 const uploader = useOptions(
@@ -145,6 +92,14 @@ function reset() {
         :no-match-text="owner.emptyText.value"
       >
         <el-option
+          v-if="
+            model.ownerId &&
+            !owner.options.value.some(o => o.id === model.ownerId)
+          "
+          :value="model.ownerId"
+          label="已选记录"
+        />
+        <el-option
           v-for="option in owner.options.value"
           :key="option.id"
           :value="option.id"
@@ -165,6 +120,14 @@ function reset() {
         :no-data-text="uploader.emptyText.value"
         :no-match-text="uploader.emptyText.value"
       >
+        <el-option
+          v-if="
+            model.uploadedBy &&
+            !uploader.options.value.some(o => o.id === model.uploadedBy)
+          "
+          :value="model.uploadedBy"
+          label="已选账号"
+        />
         <el-option
           v-for="option in uploader.options.value"
           :key="option.id"
@@ -189,22 +152,24 @@ function reset() {
       </el-select>
     </el-form-item>
     <template #advanced>
-      <el-form-item label="归属类型代码">
-        <el-input v-model="model.ownerType" clearable />
-      </el-form-item>
-      <el-form-item label="归属对象编号">
-        <el-input v-model="model.ownerId" clearable />
-      </el-form-item>
-      <el-form-item label="上传账号编号">
-        <el-input v-model="model.uploadedBy" clearable />
-      </el-form-item>
-      <el-form-item label="文件格式">
-        <el-input
-          v-model="model.mime"
-          placeholder="例如 application/pdf"
-          clearable
-        />
-      </el-form-item>
-    </template>
+      <details>
+        <summary class="cursor-pointer">技术详情（仅排查用）</summary>
+        <el-form-item label="归属类型编号">
+          <el-input v-model="model.ownerType" clearable />
+        </el-form-item>
+        <el-form-item label="归属对象编号">
+          <el-input v-model="model.ownerId" clearable />
+        </el-form-item>
+        <el-form-item label="上传账号编号">
+          <el-input v-model="model.uploadedBy" clearable />
+        </el-form-item>
+        <el-form-item label="文件格式">
+          <el-input
+            v-model="model.mime"
+            placeholder="请输入完整的文件格式名称"
+            clearable
+          />
+        </el-form-item></details
+    ></template>
   </SrvfFilterBar>
 </template>

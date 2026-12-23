@@ -65,7 +65,7 @@ defineExpose({ getRef });
   >
     <el-alert
       class="mb-3"
-      title="代报名只适用于旧版报名。新版活动请队员在 H5 报名，再到后台办理录取。"
+      title="仅使用原报名方式的活动支持代报名。其他活动请队员先在手机端报名，再到后台办理录取。"
       type="info"
       show-icon
       :closable="false"

@@ -1,3 +1,4 @@
+import { optionLabel } from "@/srvf-kit/utils/option-label";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { ref, computed, onMounted } from "vue";
 import dayjs, { type Dayjs } from "dayjs";
@@ -144,7 +145,7 @@ export function useWorkbenchDashboard() {
       trendWeeks.value = mondays.map(m => m.format("MM-DD"));
       trendSeries.value = [
         ...topTypes.map((t, i) => ({
-          name: dict.label("activity_type", t),
+          name: optionLabel(dict, "activity_type", t),
           data: seriesMap.get(t) ?? [],
           color: palette[i % palette.length]
         })),

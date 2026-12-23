@@ -1,3 +1,4 @@
+import { bizErrorMessage } from "@/api/srvf-error";
 import { http } from "@/utils/http";
 
 type Envelope<T> = { code: number; message: string; data: T };
@@ -32,7 +33,7 @@ export const PRINCIPAL_TYPE_LABEL: Record<string, string> = {
 
 /** scope 类型 → 中文（契约闭集 enum）。 */
 export const SCOPE_TYPE_LABEL: Record<string, string> = {
-  GLOBAL: "全局",
+  GLOBAL: "全队",
   ORGANIZATION: "指定组织",
   ORGANIZATION_TREE: "组织+下级",
   ACTIVITY: "指定活动",
@@ -333,19 +334,5 @@ export function roleBindingBizErrorMessage(
   error: unknown,
   fallback: string
 ): string {
-  const data = (
-    error as { response?: { data?: { code?: unknown; message?: string } } }
-  )?.response?.data;
-  const code = Number(data?.code);
-  if (code === 30101)
-    return "系统必须保留至少一名在岗的运营管理员（30101）：请先给别人补上这个角色，再来撤销这一条";
-  if (code === 30102)
-    return "无权分配或撤销该角色（30102）：只能操作不高于自己级别的角色，请找更高权限的人处理";
-  if (code === 30103)
-    return "该权限点仅超级管理员可分配（30103）：控制面保留码不开放给普通管理员";
-  if (code === 11001)
-    return "选中的组织节点不存在（11001）：可能刚被删除，请刷新组织树后重选";
-  if (code === 17031)
-    return "该组织节点已停用（17031）：停用的组织不能作为授权范围，请先启用它或改选其它组织";
-  return data?.message ?? fallback;
+  return bizErrorMessage(error, fallback);
 }

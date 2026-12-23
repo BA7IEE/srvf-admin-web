@@ -25,7 +25,7 @@ export default [
           import("@/views/srvf/base-data/dictionaries/index.vue"),
         meta: {
           icon: "ri/book-2-line",
-          title: "字典管理",
+          title: "选项管理",
           showLink: false,
           activePath: "/srvf/settings-center"
         }

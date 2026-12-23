@@ -1,4 +1,4 @@
-import { bizErrorMessage } from "@/api/srvf-error";
+import { bizErrorMessage, businessMessage } from "@/api/srvf-error";
 import dayjs from "dayjs";
 import { h, ref, reactive, computed } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
@@ -277,7 +277,7 @@ export function useRegistrations(externalActivityId: string) {
                 result.failed.map(f =>
                   h(
                     "li",
-                    `${nameById.get(f.id) ?? f.id}：${bulkFailureText(f, action === "通过")}`
+                    `${nameById.get(f.id) ?? "报名人信息暂不可用"}：${bulkFailureText(f, action === "通过")}`
                   )
                 )
               ),
@@ -323,7 +323,7 @@ export function useRegistrations(externalActivityId: string) {
       const r = await ElMessageBox.prompt(
         `确定批量${action}选中的 ${ids.length} 条报名吗？${
           action === "驳回"
-            ? "可填写统一驳回理由（留空后端默认写「批量驳回」）。"
+            ? "可统一填写驳回理由，留空会显示「批量驳回」。"
             : `可填写统一审核备注（可空）。${REGISTRATION_APPROVAL_HINT}`
         }`,
         `批量${action}`,
@@ -579,7 +579,14 @@ export function useRegistrations(externalActivityId: string) {
           }
 
           if (created.code !== 0) {
-            message(created.message || "代报名失败", { type: "error" });
+            message(
+              businessMessage(
+                created.code,
+                created.message,
+                "代报名失败，请核对报名资料"
+              ),
+              { type: "error" }
+            );
             submitting = false;
             closeLoading();
             return;

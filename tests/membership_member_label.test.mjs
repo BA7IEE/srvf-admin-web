@@ -17,6 +17,6 @@ test("uses the member label supplied by the membership API", () => {
   );
 });
 
-test("falls back to the member ID when the expansion is absent", () => {
-  assert.equal(formatMembershipMember({ memberId: "member-1" }), "member-1");
+test("uses a readable fallback without exposing the member ID", () => {
+  assert.equal(formatMembershipMember({ memberId: "member-1" }), "队员信息暂不可用");
 });

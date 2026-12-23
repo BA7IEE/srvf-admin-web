@@ -40,12 +40,12 @@ const configurationKeys: Record<string, string[]> = {
 };
 const labels: Record<string, string> = {
   id: "版本标识",
-  code: "代码",
+  code: "编号",
   version: "版本",
   schemaVersion: "格式版本",
   definitionHash: "内容摘要",
   name: "名称",
-  key: "项目代码",
+  key: "统计项目编号",
   sortOrder: "顺序",
   required: "必填",
   kindCode: "类型",
@@ -56,12 +56,46 @@ const labels: Record<string, string> = {
   maxLength: "最大字数",
   options: "选项",
   label: "选项名称",
-  metricDefinitionId: "指标版本标识",
-  configuration: "指标规则"
+  metricDefinitionId: "统计项目版本编号",
+  configuration: "填写规则"
 };
 function facts(value: Row): FrozenFact[] {
   return Object.entries(value).map(([key, v]) => {
-    const label = labels[key] ?? key;
+    const label = labels[key] ?? "其他设置";
+    if (
+      !Object.hasOwn(labels, key) ||
+      [
+        "id",
+        "code",
+        "schemaVersion",
+        "definitionHash",
+        "key",
+        "metricDefinitionId"
+      ].includes(key)
+    )
+      return {
+        label,
+        technical: true,
+        value: typeof v === "object" ? JSON.stringify(v) : String(v)
+      };
+    if (key === "kindCode") {
+      const types: Record<string, string> = {
+        non_negative_integer: "零或正整数",
+        non_negative_decimal: "零或正数，可填小数",
+        boolean: "是或否",
+        single_choice: "单选",
+        short_text: "简短文字",
+        text: "文字"
+      };
+      return {
+        label,
+        value: Object.hasOwn(types, String(v))
+          ? types[String(v)]
+          : "填写方式待核对",
+        rawValue: String(v)
+      };
+    }
+    if (key === "version") return { label, value: `第 ${String(v)} 版` };
     if (Array.isArray(v))
       return {
         label,

@@ -1,11 +1,9 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
 import { beijingIso, displayTime, timeProblem } from "../simple/state";
+import DictionarySelect from "@/views/srvf/components/dictionary-select.vue";
 import ReCol from "@/components/ReCol";
 import type { FormRules } from "element-plus";
-
-/** 下拉选项（字典共用；为空数组 = 退化为文本输入，不臆造 code） */
-export type ActivityPositionOption = { label: string; value: string };
 
 /**
  * 活动岗位表单模型（字段对齐后端 Create/Update DTO，见 @/api/srvf-activity-position）。
@@ -33,17 +31,11 @@ export type ActivityPositionFormModel = {
 const props = withDefaults(
   defineProps<{
     formInline?: ActivityPositionFormModel;
-    /** 考勤角色字典（type=attendance_role；空 = 退化文本输入） */
-    attendanceRoleOptions?: ActivityPositionOption[];
-    /** 性别限制字典（type=gender_requirement；空 = 退化文本输入） */
-    genderRequirementOptions?: ActivityPositionOption[];
     /** 所属活动的时间窗，用于「岗位时段必须落在活动窗内」的即时提示 */
     activityStartAt?: string;
     activityEndAt?: string;
   }>(),
   {
-    attendanceRoleOptions: () => [],
-    genderRequirementOptions: () => [],
     activityStartAt: "",
     activityEndAt: "",
     formInline: () => ({
@@ -85,16 +77,16 @@ const windowWarning = computed(() => {
   const start = Date.parse(beijingIso(m.startAt));
   const end = Date.parse(beijingIso(m.endAt));
   if (props.activityStartAt && start < Date.parse(props.activityStartAt))
-    return "岗位开始时间早于活动开始时间，后端会拒绝";
+    return "岗位不能早于活动开始，请调整开始时间";
   if (props.activityEndAt && end > Date.parse(props.activityEndAt))
-    return "岗位结束时间晚于活动结束时间，后端会拒绝";
+    return "岗位不能晚于活动结束，请调整结束时间";
   return "";
 });
 
 const rules = computed<FormRules>(() => ({
   name: [{ required: true, message: "请输入岗位名称", trigger: "blur" }],
   attendanceRoleCode: [
-    { required: true, message: "请选择 / 输入考勤角色", trigger: "change" }
+    { required: true, message: "请选择考勤角色", trigger: "change" }
   ],
   capacity: [
     {
@@ -133,27 +125,10 @@ defineExpose({ getRef });
 
       <re-col :value="12">
         <el-form-item label="考勤角色" prop="attendanceRoleCode">
-          <el-select
-            v-if="attendanceRoleOptions.length"
+          <DictionarySelect
             v-model="newFormInline.attendanceRoleCode"
-            class="w-full!"
-            clearable
-            filterable
-            placeholder="选择考勤角色（决定这个岗位怎么算工时与贡献）"
-          >
-            <el-option
-              v-for="opt in attendanceRoleOptions"
-              :key="opt.value"
-              :label="opt.label"
-              :value="opt.value"
-            />
-          </el-select>
-          <el-input
-            v-else
-            v-model="newFormInline.attendanceRoleCode"
-            clearable
-            maxlength="64"
-            placeholder="考勤角色字典 code（type=attendance_role）"
+            type-code="attendance_role"
+            label="考勤角色"
           />
         </el-form-item>
       </re-col>
@@ -228,28 +203,13 @@ defineExpose({ getRef });
 
       <re-col :value="12">
         <el-form-item label="性别限制">
-          <el-select
-            v-if="genderRequirementOptions.length"
+          <DictionarySelect
             v-model="newFormInline.genderRequirementCode"
-            class="w-full!"
-            clearable
-            filterable
-            placeholder="留空 = 不在活动之外额外限制"
-          >
-            <el-option
-              v-for="opt in genderRequirementOptions"
-              :key="opt.value"
-              :label="opt.label"
-              :value="opt.value"
-            />
-          </el-select>
-          <el-input
-            v-else
-            v-model="newFormInline.genderRequirementCode"
-            clearable
-            maxlength="64"
-            placeholder="性别限制字典 code（可空）"
+            type-code="gender_requirement"
+            label="性别限制"
+            optional
           />
+          <p class="text-xs">留空时沿用活动的性别要求。</p>
         </el-form-item>
       </re-col>
 
@@ -273,7 +233,7 @@ defineExpose({ getRef });
             :rows="2"
             maxlength="500"
             show-word-limit
-            placeholder="这个岗位具体做什么、有什么要求（可空）"
+            placeholder="这个岗位具体做什么、有什么要求（选填）"
           />
         </el-form-item>
       </re-col>

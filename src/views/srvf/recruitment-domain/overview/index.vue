@@ -168,7 +168,7 @@ const tjFunnel = computed<FunnelBlock[]>(() => {
   const counts = tjCounts.value;
   if (!counts) return [];
   return TJ_FUNNEL_ORDER.map(code => ({
-    label: TJ_APP_STATUS_LABEL[code] ?? code,
+    label: TJ_APP_STATUS_LABEL[code] ?? "状态待核对",
     status: code,
     value: counts[code]
   }));

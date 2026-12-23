@@ -1,3 +1,4 @@
+import { optionLabel } from "@/srvf-kit/utils/option-label";
 import { isAxiosError } from "axios";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { h, ref } from "vue";
@@ -108,7 +109,7 @@ export function useContents() {
       prop: "contentTypeCode",
       minWidth: 110,
       formatter: ({ contentTypeCode }) =>
-        dict.label("content_type", contentTypeCode)
+        optionLabel(dict, "content_type", contentTypeCode)
     },
     { label: "状态", prop: "statusCode", minWidth: 100, slot: "statusCode" },
     {
@@ -117,7 +118,7 @@ export function useContents() {
       prop: "visibilityCode",
       minWidth: 120,
       formatter: ({ visibilityCode }) =>
-        VISIBILITY_LABEL[visibilityCode] ?? visibilityCode
+        VISIBILITY_LABEL[visibilityCode] ?? "待核对"
     },
     {
       label: "置顶",
@@ -139,7 +140,7 @@ export function useContents() {
 
   function statusMeta(code: string) {
     return {
-      text: CONTENT_STATUS_LABEL[code] ?? code,
+      text: CONTENT_STATUS_LABEL[code] ?? "状态待核对",
       type: CONTENT_STATUS_TAG[code] ?? ("info" as const)
     };
   }

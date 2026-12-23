@@ -48,7 +48,11 @@ export function gradeLabel(grades?: readonly string[]) {
   )
     return "仅正式队员";
   return grades
-    .map(code => gradeOptions.find(item => item.value === code)?.label ?? code)
+    .map(
+      code =>
+        gradeOptions.find(item => item.value === code)?.label ??
+        "队员等级待核对"
+    )
     .join("、");
 }
 

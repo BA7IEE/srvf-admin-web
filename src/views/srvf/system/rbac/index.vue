@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { friendlyText } from "@/api/srvf-error";
 import { computed, onMounted } from "vue";
 import { useRoles } from "./utils/hook";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
@@ -104,12 +105,15 @@ onMounted(() => {
     <template #purpose="{ row }">
       <template v-if="isProtectedRole(row.code)">
         <span>{{ builtInPurpose.get(row.code) || "系统内置角色" }}</span>
-        <details v-if="row.description" class="role-notes">
-          <summary>原始说明</summary>
-          <p>{{ row.description }}</p>
-        </details>
       </template>
-      <span v-else>{{ row.description?.trim() || "该角色未填写说明" }}</span>
+      <span v-else>{{
+        friendlyText(row.description, "该角色暂无中文说明")
+      }}</span>
+      <details class="role-notes">
+        <summary>技术详情（仅排查用）</summary>
+        <p>角色标识：{{ row.code }}</p>
+        <p v-if="row.description">原始说明：{{ row.description }}</p>
+      </details>
     </template>
     <template #operation="{ row, size }">
       <el-button

@@ -83,20 +83,6 @@ export function useAttachments() {
         "其他归属"
     },
     {
-      label: "归属编号",
-      align: "left",
-      minWidth: 180,
-      hide: true,
-      formatter: (row: Attachment) => `${row.ownerType} / ${row.ownerId}`
-    },
-    {
-      label: "文件格式",
-      align: "left",
-      prop: "mime",
-      minWidth: 140,
-      hide: true
-    },
-    {
       label: "大小",
       align: "right",
       minWidth: 90,
@@ -121,13 +107,7 @@ export function useAttachments() {
       minWidth: 100,
       formatter: (row: Attachment) => row.originalUploaderName || "未记录"
     },
-    {
-      label: "上传账号编号",
-      align: "left",
-      prop: "uploadedBy",
-      minWidth: 160,
-      hide: true
-    },
+    { label: "排查信息", slot: "technical", minWidth: 190, hide: true },
     {
       label: "上传时间",
       align: "left",
@@ -141,7 +121,7 @@ export function useAttachments() {
   ];
 
   function accessLevelLabel(level: AttachmentAccessLevel | null) {
-    return level ? ACCESS_LEVEL_LABEL[level] : "—";
+    return level ? (ACCESS_LEVEL_LABEL[level] ?? "其他范围") : "—";
   }
   function accessLevelTag(level: AttachmentAccessLevel | null) {
     return level ? ACCESS_LEVEL_TAG[level] : "info";
@@ -331,7 +311,7 @@ export function useAttachments() {
 
   async function customUpload(opt: { file: File }) {
     if (!uploadForm.ownerType || !uploadForm.ownerId) {
-      message("请先选择归属类型并填写归属对象 id", { type: "warning" });
+      message("请先选择附件类型和所属记录", { type: "warning" });
       return;
     }
     if (!uploadTypes.value.some(type => type.code === uploadForm.ownerType)) {

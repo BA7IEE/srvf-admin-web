@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { optionLabel } from "@/srvf-kit/utils/option-label";
 import { h, ref, watch, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import dayjs from "dayjs";
@@ -314,7 +315,9 @@ function goMemberCertificates() {
 
         <div class="claim-card__body">
           <span class="claim-card__field">
-            申请人选的类别：{{ dict.label("cert_type", row.categoryHintCode) }}
+            申请人选的类别：{{
+              optionLabel(dict, "cert_type", row.categoryHintCode)
+            }}
           </span>
           <span v-if="row.suggestedStandard" class="claim-card__field">
             建议标准：{{ row.suggestedStandard.name }}

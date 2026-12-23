@@ -149,13 +149,13 @@ defineExpose({ getRef });
       type="info"
       show-icon
       :closable="false"
-      title="这三组配置决定「以后建证 / 审核时要填什么」"
-      description="不是记录用的备注：机构策略决定机构字段长什么样，有效期模式决定到期日是必填还是后端算，编号规则决定证书编号必不必填。"
+      title="登记和审核证书时需要填写哪些信息"
+      description="请设置如何填写发证机构、怎样确定到期日，以及是否需要证书编号。"
     />
 
     <el-row :gutter="30">
       <re-col>
-        <el-form-item label="机构策略">
+        <el-form-item label="发证机构">
           <el-radio-group v-model="newFormInline.issuerPolicy">
             <el-radio value="ALLOWLIST">从名单里选</el-radio>
             <el-radio value="FIXED">固定一家</el-radio>
@@ -163,12 +163,12 @@ defineExpose({ getRef });
           </el-radio-group>
           <div class="form-hint">
             <template v-if="isFreeText">
-              建证时由录入人手填机构名称，本规则不维护机构清单。
+              登记证书时手动填写机构名称，无需准备名单。
             </template>
             <template v-else-if="isFixedIssuer">
-              只认这一家机构，建证时不用选，后端自动带上。
+              只认可这一家机构。登记证书时会自动填好机构名称。
             </template>
-            <template v-else> 建证时必须从下面这份名单里选一家。 </template>
+            <template v-else> 登记证书时，须从下面的名单中选择一家。 </template>
           </div>
         </el-form-item>
       </re-col>
@@ -183,7 +183,7 @@ defineExpose({ getRef });
               show-icon
               :closable="false"
               title="保存时整份名单会被替换"
-              description="后端不做逐条合并——这里最终留下的几行就是保存后的完整名单。"
+              description="请确认需要保留的机构都在下方名单里。本次未列出的机构会从名单中移除。"
             />
             <div
               v-for="(_, index) in newFormInline.issuerNames"
@@ -214,8 +214,7 @@ defineExpose({ getRef });
               添加机构
             </el-button>
             <div class="form-hint">
-              这份名单是「<b>这一个标准</b>认可哪些机构签发」，不是「这个大类下所有可能的发证机构」。
-              不同机构发的如果是两种不同的证书（培训内容、有效期不一样），应该建成两个标准、共用一个大类。
+              请只列出<b>这个证书标准</b>认可的机构。若不同机构的培训内容或证书有效期不同，请在同一大类下分开建立标准。
             </div>
           </div>
         </el-form-item>
@@ -226,11 +225,11 @@ defineExpose({ getRef });
           <el-radio-group v-model="newFormInline.validityMode">
             <el-radio value="PERMANENT">终身有效</el-radio>
             <el-radio value="FIXED_MONTHS">固定月数</el-radio>
-            <el-radio value="EXPLICIT_REQUIRED">建证时必填到期日</el-radio>
-            <el-radio value="EXPLICIT_OPTIONAL">建证时可填到期日</el-radio>
+            <el-radio value="EXPLICIT_REQUIRED">登记时必填到期日</el-radio>
+            <el-radio value="EXPLICIT_OPTIONAL">登记时可填到期日</el-radio>
           </el-radio-group>
           <div class="form-hint">
-            「固定月数」由后端按自然月从发证日算出到期日，录入人不用也不能自己填。
+            选择「固定月数」后，系统会从发证日按自然月计算到期日，不能手动修改。
           </div>
         </el-form-item>
       </re-col>

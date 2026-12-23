@@ -154,7 +154,7 @@ def main():
         reset(); start()
         page.evaluate("""()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k.startsWith('srvf:simple-review:'))throw new DOMException('fixture denied','QuotaExceededError');return original.call(this,k,v)}}""")
         submit()
-        expect(card.get_by_text('浏览器未能保存提审恢复记录，未发送提审请求。请检查存储设置后重新核对。',exact=True)).to_be_visible()
+        expect(card.get_by_text('浏览器无法保存这次操作，审核申请尚未提交。请检查可用空间后再试。',exact=True)).to_be_visible()
         assert not f.posts and not records()
         page.reload(); ready(); assert not records()
         start(); submit(); body=copy.deepcopy(f.posts[0]); archived(body)

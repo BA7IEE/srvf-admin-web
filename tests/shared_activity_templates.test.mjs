@@ -95,7 +95,14 @@ test("同名活动类型和同名同版的不同模板可以分辨",()=>{
   assert.deepEqual(duplicated.map(s=>s.label),["救援（大类）","救援（具体行动）","训练"]);
   assert.equal(duplicated[1].code,"rescue_mission");
   const record=row(templateForm(starters[0]));
-  assert.notEqual(templateLabel(record),templateLabel({...record,family:{...record.family,id:"unique-family-b"}}));
+  const other={...record,family:{...record.family,id:"unique-family-b"}};
+  const rows=[record,other];
+  assert.notEqual(templateLabel(record,rows,0),templateLabel(other,rows,0));
+  assert.equal(templateLabel(record,rows,0),"第 1 项 · 队伍训练（第 1 版）");
+  assert.equal(templateLabel(other,rows,20),"第 22 项 · 队伍训练（第 1 版）");
+  const repeated=distinctOptions([{code:"raw_one",label:"训练"},{code:"raw_two",label:"训练"}]);
+  assert.deepEqual(repeated.map(s=>s.label),["训练（选项 1）","训练（选项 2）"]);
+  assert.deepEqual(repeated.map(s=>s.code),["raw_one","raw_two"]);
 });
 test("同账号恢复直接创建的原请求，不混用模板命令，不跨账号",()=>{
   const map=new Map();

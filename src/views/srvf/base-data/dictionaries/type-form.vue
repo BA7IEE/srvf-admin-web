@@ -26,7 +26,7 @@ const newFormInline = ref(props.formInline);
 
 const rules: FormRules = {
   code: [
-    { required: true, message: "请输入系统编码", trigger: "blur" },
+    { required: true, message: "请输入分类编号", trigger: "blur" },
     {
       pattern: /^[a-z][a-z0-9_]*$/,
       message: "小写字母 / 数字 / 下划线，且字母开头",
@@ -52,12 +52,12 @@ defineExpose({ getRef });
   >
     <el-row :gutter="30">
       <re-col>
-        <el-form-item label="系统编码" prop="code">
+        <el-form-item label="分类编号" prop="code">
           <el-input
             v-model="newFormInline.code"
             :disabled="newFormInline.isEdit"
             clearable
-            placeholder="如 activity_type（全局唯一，创建后不可改）"
+            placeholder="请填未使用的英文编号，创建后不能修改"
           />
         </el-form-item>
       </re-col>

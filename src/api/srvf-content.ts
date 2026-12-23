@@ -1,3 +1,4 @@
+import { bizErrorMessage } from "@/api/srvf-error";
 import { http } from "@/utils/http";
 
 type Envelope<T> = { code: number; message: string; data: T };
@@ -273,6 +274,6 @@ export function contentBizErrorMessage(
   )?.response?.data;
   const code = Number(data?.code);
   if (code === 29031)
-    return "这个附件还在被用着（29031）：它是封面图或正文里引用的文件。请先在内容编辑器里把引用去掉，再回来删除附件";
-  return data?.message ?? fallback;
+    return "这个附件还在被用着，它是封面图或正文里引用的文件。请先在内容编辑器里把引用去掉，再回来删除附件";
+  return bizErrorMessage(error, fallback);
 }

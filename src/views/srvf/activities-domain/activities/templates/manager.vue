@@ -18,7 +18,7 @@ import {
 } from "../components/participation-settings";
 import {
   distinctOptions,
-  templateNumber,
+  templateLabel,
   starters,
   templateForm,
   templateDefinition,
@@ -257,11 +257,7 @@ async function changeStatus() {
       message,
       title +
         " · " +
-        source.name +
-        " 第 " +
-        source.version +
-        " 版 · " +
-        templateNumber(source),
+        templateLabel(source, items.value, (page.value - 1) * size),
       { confirmButtonText: title, cancelButtonText: "取消", type: "warning" }
     );
   } catch {
@@ -300,7 +296,7 @@ defineExpose({ canClose });
   <section v-loading="busy" class="template-manager">
     <template v-if="!form && !detail">
       <p>
-        模板启用后，各部门有活动创建权限和发起资格的队员都能选用。手机套用模板还需全局活动创建权限，普通队员可使用快速创建。
+        模板启用后，各部门有活动创建权限和发起资格的队员都能选用。在手机端使用模板还需要全队范围的活动创建权限。普通队员可以使用快速创建。
       </p>
       <div v-if="canManage && !failed && !identityError" class="template-block">
         <h3>新建常用模板</h3>
@@ -353,8 +349,7 @@ defineExpose({ canClose });
       </p>
       <article v-for="row in items" :key="row.id" class="template-row">
         <div>
-          <strong>{{ row.name }}</strong> · 第 {{ row.version }} 版 ·
-          {{ templateNumber(row) }}
+          <strong>{{ templateLabel(row, items, (page - 1) * size) }}</strong>
           <p class="hint">
             {{ label("categories", row.family.categoryCode) }} /
             {{ label("types", row.activityTypeCode) }}
@@ -386,7 +381,6 @@ defineExpose({ canClose });
     <template v-else>
       <h3>
         {{ action === "new" ? "新建模板" : detail?.name }} · 第 {{ version }} 版
-        <small v-if="detail"> · {{ templateNumber(detail) }}</small>
         <el-tag v-if="detail && viewing">{{
           labels[detail.statusCode]
         }}</el-tag>

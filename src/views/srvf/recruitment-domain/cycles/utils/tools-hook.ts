@@ -28,12 +28,12 @@ async function blobErrorMessage(error: any, fallback: string) {
     try {
       const text = await data.text();
       const parsed = JSON.parse(text);
-      return parsed?.message ?? fallback;
+      return bizErrorMessage({ response: { data: parsed } }, fallback);
     } catch {
       return fallback;
     }
   }
-  return data?.message ?? fallback;
+  return bizErrorMessage(error, fallback);
 }
 
 /**
@@ -98,7 +98,7 @@ export function useRecruitmentTools(
 
   function skipReasonLabel(code: string | null) {
     if (!code) return "—";
-    return PROMOTE_SKIP_REASON_LABEL[code] ?? code;
+    return PROMOTE_SKIP_REASON_LABEL[code] ?? "其他原因";
   }
 
   /** 预检确认后才真正发号（复用既有 promoteRecruitmentCycle；由外部传回调刷新轮次/报名列表）。 */

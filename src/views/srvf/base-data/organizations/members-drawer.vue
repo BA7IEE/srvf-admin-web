@@ -68,7 +68,7 @@ let currentRead: MemberRead | undefined;
 let disposed = false;
 
 function typeLabel(code: string) {
-  return MEMBERSHIP_TYPE_LABEL[code] ?? code;
+  return MEMBERSHIP_TYPE_LABEL[code] ?? "名称暂不可用";
 }
 
 async function checkMemberLinks(request: MemberRead, rows: MembershipItem[]) {

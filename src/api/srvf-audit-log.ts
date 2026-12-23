@@ -1,3 +1,4 @@
+import { bizErrorMessage } from "@/api/srvf-error";
 import { http } from "@/utils/http";
 
 type Envelope<T> = { code: number; message: string; data: T };
@@ -75,13 +76,5 @@ export const getAuditLogDetail = (id: string) =>
  * 越范围取详情 → 14101，属于设计内的范围外，不是权限配置漏配。
  */
 export function auditLogErrorMessage(error: unknown, fallback: string): string {
-  const data = (
-    error as { response?: { data?: { code?: unknown; message?: string } } }
-  )?.response?.data;
-  const code = Number(data?.code);
-  if (code === 14101)
-    return "无权查看这条审计记录（14101）：除超级管理员外，只能看自己的操作和普通用户的操作";
-  if (code === 14001)
-    return "这条审计记录不存在（14001），可能列表已过期，请刷新后重试";
-  return data?.message ?? fallback;
+  return bizErrorMessage(error, fallback);
 }

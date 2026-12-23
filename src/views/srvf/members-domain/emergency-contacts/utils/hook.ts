@@ -1,3 +1,4 @@
+import { optionLabel } from "@/srvf-kit/utils/option-label";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { h, ref } from "vue";
 import { ElMessageBox } from "element-plus";
@@ -56,7 +57,7 @@ export function useEmergencyContacts(externalMemberId: string) {
       prop: "relationCode",
       minWidth: 120,
       formatter: ({ relationCode }) =>
-        dict.label("emergency_relation", relationCode)
+        optionLabel(dict, "emergency_relation", relationCode)
     },
     { label: "主电话", prop: "phonePrimary", minWidth: 140 },
     {
@@ -104,7 +105,7 @@ export function useEmergencyContacts(externalMemberId: string) {
 
   /**
    * 懒加载关系字典下拉（emergency_relation）。
-   * 无 dict 读权限 / 查不到 type / 后端不可达 → 静默保持空 → 表单退化为文本输入。
+   * 无 dict 读权限 / 查不到 type / 后端不可达 → 静默保持空 → 提示用户重新加载。
    */
   async function ensureFormOptions() {
     await dict.ensureType("emergency_relation");
@@ -196,7 +197,6 @@ export function useEmergencyContacts(externalMemberId: string) {
           address: row?.address ?? "",
           priority: row?.priority ?? 0
         } as EmergencyContactFormModel,
-        relationOptions: dict.options("emergency_relation"),
         canReadSensitive
       },
       contentRenderer: () => h(EmergencyContactForm, { ref: formRef }),
@@ -238,7 +238,7 @@ export function useEmergencyContacts(externalMemberId: string) {
 
   /** 行主语：姓名 · 关系中文（用于确认弹窗文案） */
   function contactSubject(row: EmergencyContactItem) {
-    return `${row.contactName} · ${dict.label("emergency_relation", row.relationCode)}`;
+    return `${row.contactName} · ${optionLabel(dict, "emergency_relation", row.relationCode)}`;
   }
 
   /** 删除（删前 confirm；后端软删，写 deletedAt 不物理删除） */

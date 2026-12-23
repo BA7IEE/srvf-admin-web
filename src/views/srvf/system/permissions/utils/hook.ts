@@ -6,6 +6,7 @@ import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
 import { useSrvfList } from "@/srvf-kit";
+import { permissionModules, permissionResources } from "./filter-choices";
 import { getPermissionCatalogLabels } from "./catalog";
 import PermissionForm, { type PermissionFormModel } from "../form.vue";
 import {
@@ -60,26 +61,25 @@ export function usePermissions() {
   } = useSrvfList<PermissionListItem, PermissionListQuery>({
     fetch: getPermissions,
     buildParams: () => ({
-      ...(filterForm.module ? { module: filterForm.module } : {}),
+      ...(filterForm.module
+        ? { module: permissionModules.codeFor(filterForm.module) }
+        : {}),
       ...(filterForm.resourceType
-        ? { resourceType: filterForm.resourceType }
+        ? { resourceType: permissionResources.codeFor(filterForm.resourceType) }
         : {})
     }),
-    errorMessage: "加载权限点列表失败",
+    errorMessage: "加载权限列表失败",
     canRead
   });
 
   const columns: TableColumnList = [
     {
-      label: "权限点",
+      label: "权限名称和说明",
       prop: "code",
       minWidth: 232,
       align: "left",
       slot: "permission"
     },
-    { label: "模块", align: "left", prop: "module", minWidth: 100 },
-    { label: "动作", align: "left", prop: "action", minWidth: 100 },
-    { label: "资源类型", align: "left", prop: "resourceType", minWidth: 100 },
     {
       label: "创建时间",
       align: "left",
@@ -114,7 +114,7 @@ export function usePermissions() {
     if (!canUpdate || row.isSeedPermission !== false) return;
     const isEdit = true;
     addDialog({
-      title: "编辑权限点",
+      title: "编辑权限",
       width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
@@ -154,12 +154,12 @@ export function usePermissions() {
     });
   }
 
-  /** 物理删除权限点（不可逆；RolePermission 外键级联清理，见 srvf-permission.ts deletePermission 注释） */
+  /** 物理删除权限（不可逆；RolePermission 外键级联清理，见 srvf-permission.ts deletePermission 注释） */
   function handleDelete(row: PermissionListItem) {
     if (!canDelete || row.isSeedPermission !== false) return;
     ElMessageBox.confirm(
-      `确定删除权限点「${row.code}」吗？此操作不可逆，所有已绑定此权限点的角色将立即失去它。`,
-      "删除权限点",
+      `确定删除「${catalogLabels.value?.get(row.code)?.displayName ?? "所选权限"}」吗？删除后无法恢复，相关角色会立即失去这项权限。`,
+      "删除权限",
       {
         confirmButtonText: "确定删除",
         cancelButtonText: "取消",
@@ -190,6 +190,7 @@ export function usePermissions() {
     pagination,
     filterForm,
     catalogLabels,
+    catalogLoading,
     catalogFailed,
     loadCatalog,
     onSearch,

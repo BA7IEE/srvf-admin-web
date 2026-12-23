@@ -84,7 +84,7 @@ export function useDictTypes() {
         }
       }
     } catch (error: any) {
-      message(bizErrorMessage(error, "加载字典类型失败"), {
+      message(bizErrorMessage(error, "加载选项分类失败"), {
         type: "error"
       });
     } finally {
@@ -101,7 +101,7 @@ export function useDictTypes() {
   function openTypeDialog(title: "新建" | "编辑", row?: DictTypeItem) {
     const isEdit = title === "编辑";
     addDialog({
-      title: `${title}字典类型`,
+      title: `${title}选项分类`,
       width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
@@ -156,7 +156,7 @@ export function useDictTypes() {
     const next = row.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
     const action = next === "ACTIVE" ? "启用" : "停用";
     ElMessageBox.confirm(
-      `确定要${action}字典类型「${row.label}」吗？`,
+      `确定要${action}选项分类「${row.label}」吗？`,
       "系统提示",
       { confirmButtonText: "确定", cancelButtonText: "取消", type: "warning" }
     )
@@ -175,7 +175,7 @@ export function useDictTypes() {
   }
 
   function handleDeleteType(row: DictTypeItem) {
-    ElMessageBox.confirm(`确定要删除字典类型「${row.label}」吗？`, "系统提示", {
+    ElMessageBox.confirm(`确定要删除选项分类「${row.label}」吗？`, "系统提示", {
       confirmButtonText: "确定",
       cancelButtonText: "取消",
       type: "warning"
@@ -207,7 +207,7 @@ export function useDictTypes() {
     // 显示名放第一列以承载树形缩进 + 展开图标，比 code 更适合表达层级；
     // 必须左对齐——align-whole="center" 会跟树形缩进打架，同深度文字对不齐左边线，层级看着乱
     { label: "显示名", prop: "label", minWidth: 160, align: "left" },
-    { label: "条目 code", prop: "code", minWidth: 140 },
+    { label: "排查信息", slot: "technical", minWidth: 190 },
     { label: "排序", prop: "sortOrder", minWidth: 70 },
     { label: "状态", prop: "status", minWidth: 90, slot: "itemStatus" },
     ...(canUpdateItem || canDeleteItem
@@ -234,7 +234,7 @@ export function useDictTypes() {
       });
       if (code === 0) itemTree.value = data;
     } catch (error: any) {
-      message(bizErrorMessage(error, "加载字典条目失败"), {
+      message(bizErrorMessage(error, "加载选项失败"), {
         type: "error"
       });
     } finally {
@@ -247,7 +247,7 @@ export function useDictTypes() {
     const isEdit = title === "编辑";
     const typeId = selectedType.value.id;
     addDialog({
-      title: `${title}字典条目`,
+      title: `${title}选项`,
       width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),

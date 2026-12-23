@@ -1,4 +1,4 @@
-import { bizErrorMessage } from "@/api/srvf-error";
+import { bizErrorMessage, friendlyText } from "@/api/srvf-error";
 import { ref, computed, watch } from "vue";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
@@ -78,15 +78,14 @@ export function useAnnouncementImport() {
   function parsePayload(text: string): AnnouncementImportRequest | null {
     parseError.value = "";
     if (!text) {
-      parseError.value =
-        "请粘贴结构化 JSON（organizations / positions / supervisions）";
+      parseError.value = "请粘贴整理好的组织、任职或分管信息";
       return null;
     }
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
-    } catch (error: any) {
-      parseError.value = `JSON 解析失败：${error?.message ?? "格式错误"}`;
+    } catch {
+      parseError.value = "内容格式有误，请按示例核对括号、引号和逗号。";
       return null;
     }
     if (
@@ -94,8 +93,7 @@ export function useAnnouncementImport() {
       parsed === null ||
       Array.isArray(parsed)
     ) {
-      parseError.value =
-        "JSON 顶层必须是对象（{ organizations, positions, supervisions }）";
+      parseError.value = "请按示例填写组织、任职或分管信息。";
       return null;
     }
     try {
@@ -103,8 +101,10 @@ export function useAnnouncementImport() {
         parsed as AnnouncementImportRequest
       );
     } catch (error: unknown) {
-      parseError.value =
-        error instanceof Error ? error.message : "无法核对姓名字段";
+      parseError.value = friendlyText(
+        error instanceof Error ? error.message : null,
+        "无法核对姓名，请检查导入内容"
+      );
       return null;
     }
   }

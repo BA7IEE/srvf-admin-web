@@ -1,3 +1,4 @@
+import { businessMessage } from "../../../../api/srvf-error";
 import { changeFacts } from "./change-facts";
 import { canonical } from "./metrics";
 import type {
@@ -88,7 +89,7 @@ export function projectReview(
     )
   )
     result.issues.push(
-      "V9 申请必须完整核对时长和贡献政策，不能当作无政策申请通过。"
+      "请先核对这份申请的时长和贡献分规则，确认完整后才能通过。"
     );
   const snapshot = review.snapshot;
   for (const side of [snapshot.base, snapshot]) {
@@ -103,7 +104,7 @@ export function projectReview(
           side.metricSetPointer === null)
       )
     )
-      result.issues.push("指标要求未配置或冻结选择不完整。");
+      result.issues.push("请核对成果填报要求和统计项目。");
   }
   if (review.requestType === "change") {
     if (
@@ -125,7 +126,9 @@ export function projectReview(
     (review.audienceTagCodes?.length ?? 0) ||
     (review.audienceOrganizationIds?.length ?? 0)
   )
-    result.issues.push("申请含受众限定，本页尚未完整展示其影响，不能通过。");
+    result.issues.push(
+      "这份申请限制了可参与人员，目前无法核对全部影响，暂时不能通过。"
+    );
   return result;
 }
 export function canDecide(
@@ -170,7 +173,7 @@ export function decisionBody(
     operationKey.length < 8 ||
     operationKey.length > 128
   )
-    throw Error("操作标识无效，未发送请求。");
+    throw Error("这次操作未能开始，请刷新页面后再试。");
   if (
     typeof reviewNote !== "string" ||
     reviewNote.length > 500 ||
@@ -202,7 +205,7 @@ export function decisionReceipt(
     typeof review.reviewedAt !== "string" ||
     !Number.isFinite(Date.parse(review.reviewedAt))
   )
-    throw Error("处理响应与原请求不匹配，仍保留原操作等待核对。");
+    throw Error("收到的结果与上次操作不一致，已保留记录，请核对。");
   const {
     id,
     activityId,
@@ -247,9 +250,7 @@ export function decisionJournal(
       !["approve", "return"].includes(String(value.action)) ||
       !objectValue(value.body)
     )
-      throw Error(
-        "本机处理记录不可读，请保留现场并联系管理员核对，不能另建决定。"
-      );
+      throw Error("无法读取上次审核记录，请保留页面并联系管理员核对。");
     const body = value.body;
     const expected = decisionBody(
       value.action as ReviewAction,
@@ -267,7 +268,7 @@ export function decisionJournal(
         !expected.operationKey.startsWith(`${value.action}-`)) ||
       canonical(persisted) !== canonical(body)
     )
-      throw Error("本机处理记录不符合原请求，不能替换或自动升级。");
+      throw Error("保存的记录与上次操作不一致，请联系管理员核对。");
     if (value.receipt !== undefined) {
       const r = value.receipt;
       if (
@@ -282,7 +283,7 @@ export function decisionJournal(
         typeof r.reviewedAt !== "string" ||
         !Number.isFinite(Date.parse(r.reviewedAt))
       )
-        throw Error("本机成功回执不匹配，不能结束原处理记录。");
+        throw Error("收到的结果与上次审核不一致，请保留记录并核对。");
     }
     return JSON.parse(JSON.stringify(value)) as PendingDecision;
   }
@@ -312,14 +313,14 @@ export function decisionFailure(error: unknown) {
   const data = response && objectValue(response.data) ? response.data : null;
   const code = typeof data?.code === "number" ? data.code : null;
   const messages: Record<number, string> = {
-    20143: "原操作键与服务器记录冲突，已停止重发，请联系管理员核对。",
-    20144: "冻结基线已变化，需由组织者重新提审；换操作键不能修复这份申请。",
+    20143: "这次操作与上次记录不一致，已停止重试，请联系管理员核对。",
+    20144: "原来的活动安排已变化，请组织者重新提交审核。",
     20146: "不能审核本人提交的申请，请交由其他有权人员处理。",
     20033: "这份申请已不再待审，请刷新查看处理记录。",
     30100: "当前权限或组织范围不允许此操作。",
     40100: "登录已失效，请以原账号重新登录后核对。",
     20004: "审核记录不存在或已不可读取。",
-    20022: "冻结内容无法解析，请联系管理员。",
+    20022: "申请内容无法读取，请联系管理员。",
     20145: "缺少可发布的有效场次，请由组织者修正后重提。"
   };
   return {
@@ -327,10 +328,10 @@ export function decisionFailure(error: unknown) {
     message:
       code && messages[code]
         ? messages[code]
-        : data && typeof data.message === "string"
-          ? data.message
-          : error instanceof Error
-            ? error.message
-            : "未取得可靠处理回执，请稍后原样核对。"
+        : businessMessage(
+            code,
+            data?.message ?? (error instanceof Error ? error.message : null),
+            "暂时无法确认上次审核结果，请稍后核对，避免重复操作。"
+          )
   };
 }

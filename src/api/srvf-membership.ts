@@ -1,3 +1,4 @@
+import { bizErrorMessage } from "@/api/srvf-error";
 import { http } from "@/utils/http";
 
 type Envelope<T> = { code: number; message: string; data: T };
@@ -232,7 +233,7 @@ export const transferMembership = (body: TransferMembershipBody) =>
     data: body
   });
 
-/** 归属相关业务码专用文案；其余码回落后端 message，再回落调用方兜底文案。 */
+/** 归属相关业务码专用文案；其余码使用通用中文提示，再回落调用方兜底文案。 */
 export function membershipBizErrorMessage(
   error: unknown,
   fallback: string,
@@ -246,7 +247,7 @@ export function membershipBizErrorMessage(
     if (addingMembershipType === "PRIMARY")
       return "该队员已有在册主属。需要更换组织时，请到队员档案的「组织归属」办理迁移。";
     if (addingMembershipType) return "该队员在本组织已有该类型的在册归属。";
-    return "目标组织已存在同类型的在册归属，无法迁移（17004）";
+    return "目标组织已存在同类型的在册归属，无法迁移";
   }
-  return data?.message ?? fallback;
+  return bizErrorMessage(error, fallback);
 }

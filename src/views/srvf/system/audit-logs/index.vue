@@ -80,7 +80,7 @@ const {
             placeholder="选择或输入事件"
           />
         </el-form-item>
-        <el-form-item label="资源类型" for="audit-resource-filter">
+        <el-form-item label="记录类型" for="audit-resource-filter">
           <el-autocomplete
             id="audit-resource-filter"
             v-model="filters.resourceType"
@@ -89,16 +89,16 @@ const {
             "
             :debounce="0"
             :maxlength="64"
-            placeholder="选择或输入资源类型"
+            placeholder="选择或输入记录类型"
           />
         </el-form-item>
         <template #advanced>
-          <el-form-item label="资源 ID" for="audit-resource-id">
+          <el-form-item label="记录编号" for="audit-resource-id">
             <el-input
               id="audit-resource-id"
               v-model="filters.resourceId"
               :maxlength="64"
-              placeholder="输入完整资源 ID"
+              placeholder="输入完整记录编号"
               clearable
             />
           </el-form-item>

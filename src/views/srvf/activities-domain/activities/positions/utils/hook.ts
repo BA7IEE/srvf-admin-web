@@ -1,3 +1,4 @@
+import { optionLabel } from "@/srvf-kit/utils/option-label";
 import { h, ref } from "vue";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
@@ -58,7 +59,7 @@ export function useActivityPositions(externalActivityId: string) {
       prop: "attendanceRoleCode",
       minWidth: 130,
       formatter: ({ attendanceRoleCode }) =>
-        dict.label("attendance_role", attendanceRoleCode)
+        optionLabel(dict, "attendance_role", attendanceRoleCode)
     },
     {
       // null 是「不限名额」这个明确语义,不能显示成「—」让人以为没配
@@ -84,7 +85,7 @@ export function useActivityPositions(externalActivityId: string) {
       minWidth: 110,
       formatter: ({ genderRequirementCode }) =>
         genderRequirementCode
-          ? dict.label("gender_requirement", genderRequirementCode)
+          ? optionLabel(dict, "gender_requirement", genderRequirementCode)
           : "不限"
     },
     { label: "排序", prop: "sortOrder", minWidth: 80 },
@@ -174,8 +175,6 @@ export function useActivityPositions(externalActivityId: string) {
           description: row?.description ?? "",
           sortOrder: row?.sortOrder ?? 0
         } as ActivityPositionFormModel,
-        attendanceRoleOptions: dict.options("attendance_role"),
-        genderRequirementOptions: dict.options("gender_requirement"),
         activityStartAt: activityStartAt.value,
         activityEndAt: activityEndAt.value
       },
@@ -219,7 +218,7 @@ export function useActivityPositions(externalActivityId: string) {
   /** 删除岗位（后端软删；该岗位下仍有活跃报名时拒删 → 20031 人话） */
   function handleDelete(row: ActivityPositionItem) {
     ElMessageBox.confirm(
-      `确定删除岗位「${row.name}」吗？该岗位下如果还有待审核、已通过或候补中的报名，后端会拒绝删除。`,
+      `确定删除岗位「${row.name}」吗？如果还有待审核、已通过或候补中的报名，暂时不能删除这个岗位。`,
       "删除活动岗位",
       {
         confirmButtonText: "确定删除",

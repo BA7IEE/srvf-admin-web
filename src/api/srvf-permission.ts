@@ -1,3 +1,4 @@
+import { bizErrorMessage } from "@/api/srvf-error";
 import { http } from "@/utils/http";
 
 type Envelope<T> = { code: number; message: string; data: T };
@@ -78,16 +79,10 @@ export const updatePermission = (id: string, body: UpdatePermissionBody) =>
 export const deletePermission = (id: string) =>
   http.request<Envelope<null>>("delete", `/api/system/v1/permissions/${id}`);
 
-/** 权限点相关业务码专用文案；其余码回落后端 message，再回落调用方兜底文案。 */
+/** 权限点相关业务码专用文案；其余码使用通用中文提示，再回落调用方兜底文案。 */
 export function permissionBizErrorMessage(
   error: unknown,
   fallback: string
 ): string {
-  const data = (
-    error as { response?: { data?: { code?: unknown; message?: string } } }
-  )?.response?.data;
-  const code = Number(data?.code);
-  if (code === 30008)
-    return "权限点编码格式错误：应为 <module>.<action>.<resourceType>[.<scope>]（30008）";
-  return data?.message ?? fallback;
+  return bizErrorMessage(error, fallback);
 }

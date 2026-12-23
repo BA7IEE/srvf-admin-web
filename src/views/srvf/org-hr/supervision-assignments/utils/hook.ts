@@ -143,11 +143,11 @@ export function useSupervisionAssignments() {
   ];
 
   function scopeModeLabel(code: string) {
-    return SCOPE_MODE_LABEL[code] ?? code;
+    return SCOPE_MODE_LABEL[code] ?? "名称暂不可用";
   }
   function statusMeta(code: string) {
     return {
-      text: SUPERVISION_STATUS_LABEL[code] ?? code,
+      text: SUPERVISION_STATUS_LABEL[code] ?? "状态待核对",
       type: SUPERVISION_STATUS_TAG[code] ?? ("info" as const)
     };
   }

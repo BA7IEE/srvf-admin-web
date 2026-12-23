@@ -45,7 +45,7 @@ const formRef = ref();
 const canUpdate = hasPerms("team-join-cycle.update.record");
 
 function cycleStatusText(code?: string) {
-  return (code && TJ_CYCLE_STATUS_LABEL[code]) ?? code ?? "—";
+  return (code && TJ_CYCLE_STATUS_LABEL[code]) ?? "状态待核对";
 }
 
 async function fetchCycle() {

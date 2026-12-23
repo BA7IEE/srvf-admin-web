@@ -229,7 +229,8 @@ def main():
         page.get_by_role("button", name="重试组织加载").click()
         expect(page.get_by_text("当前账号不能发起活动", exact=False)).not_to_be_visible()
         expect(page.get_by_test_id("simple-create")).to_contain_text("测试队 / 测试组织")
-        expect(page.get_by_text("模板服务暂不可用", exact=False)).to_be_visible()
+        expect(page.get_by_text("服务暂时不可用，请稍后再试", exact=True)).to_be_visible()
+        expect(page.get_by_text("模板暂时读不到，可以直接创建。", exact=True)).to_be_visible()
         f.template_mode = "empty"
         page.get_by_role("button", name="重试模板加载").click()
         expect(page.get_by_text("还没有可用模板", exact=False)).to_be_visible()
@@ -250,9 +251,10 @@ def main():
         expect(page.get_by_test_id("simple-create")).to_contain_text("测试队 / 测试组织")
         page.get_by_text("使用模板", exact=True).click()
         page.get_by_test_id("simple-create").locator(".el-pagination .btn-next").click()
-        choose(page, "常用模板", "培训活动 · 常规培训（第 2 版） · URE-0001")
+        choose(page, "常用模板", "第 21 项 · 培训活动 · 常规培训（第 2 版）")
         page.get_by_test_id("simple-create").locator(".el-pagination .btn-prev").click()
-        choose(page, "常用模板", "培训活动 · 常规培训（第 1 版） · URE-0001")
+        choose(page, "常用模板", "第 1 项 · 培训活动 · 常规培训（第 1 版）")
+        assert "URE-0001" not in page.locator("body").inner_text()
         field(page, "活动标题").fill("周末急救培训")
         date_field(page, "开始时间", "2026-12-01 09:00")
         date_field(page, "结束时间", "2026-12-02 11:00")
@@ -349,7 +351,7 @@ def main():
         field(page, "活动标题").fill("没有权限时保留输入")
         f.save_mode = "denied"
         page.get_by_role("button", name="保存草稿", exact=True).click()
-        expect(page.get_by_text("您没有执行此操作的权限", exact=False)).to_be_visible()
+        expect(page.get_by_text("当前账号暂无此操作权限，请联系管理员开通", exact=False)).to_be_visible()
         expect(field(page, "活动标题")).to_have_value("没有权限时保留输入")
         page.get_by_role("button", name="取消编辑并重新读取").click()
         page.get_by_role("button", name="放弃本次编辑", exact=True).click()
@@ -364,11 +366,18 @@ def main():
 
         page.get_by_role("button", name="返回活动列表").click()
         recent = entry.get_by_role("button", name="我的草稿", exact=True)
-        recent.click()
+        def expect_recent_open():
+            page.wait_for_url("**" + LIST)
+            expect(entry.get_by_role("button", name="新建活动", exact=True)).to_be_enabled()
+            expect(recent).to_have_attribute("aria-expanded", "true")
+            expect(entry.locator("#activity-recent-drafts")).to_be_visible()
+        expect_recent_open()
         expect(entry.get_by_role("button", name="读回时已有其他修改", exact=True)).to_be_visible()
         f.get_fail = True
         entry.get_by_role("button", name="刷新草稿").click()
+        expect(entry.get_by_text("没有找到相应记录，请刷新后核对", exact=True)).to_be_visible()
         expect(entry.get_by_role("button", name="读取草稿", exact=True)).to_be_visible()
+        expect(entry.get_by_role("button", name="读取草稿", exact=True)).to_be_enabled()
         assert page.evaluate("Object.keys(localStorage).some(k => k.includes('activity-fixture-0001'))")
         f.get_fail = False
         entry.get_by_role("button", name="读取草稿", exact=True).click()
@@ -376,12 +385,12 @@ def main():
         # Switch actual /me identity; previous account's local IDs must not be read/displayed.
         f.user = "different-user"
         page.reload()
-        recent.click()
+        expect_recent_open()
         expect(entry.get_by_text("还没有草稿。", exact=True)).to_be_visible()
         expect(entry.get_by_role("button", name="读回时已有其他修改", exact=True)).to_have_count(0)
         f.user = "organizer-fixture"
         page.reload()
-        recent.click()
+        expect_recent_open()
         expect(entry.get_by_role("button", name="读回时已有其他修改", exact=True)).to_be_visible()
         entry.get_by_role("button", name="从最近打开中移除").click()
         page.get_by_role("button", name="确定", exact=True).click()
@@ -421,7 +430,7 @@ def main():
         page.wait_for_url("**/" + MULTI + "/simple-draft?edit=1")
         expect(field(page, "活动标题")).to_have_value("第二页的多场草稿")
         page.get_by_role("button", name="返回活动列表", exact=True).click()
-        recent.click()
+        expect_recent_open()
         item = entry.locator("li").filter(has_text="第二页的多场草稿")
         expect(item).to_have_count(1)
         expect(item).to_contain_text("审核已退回")

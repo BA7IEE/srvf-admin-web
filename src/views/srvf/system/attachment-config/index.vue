@@ -108,6 +108,12 @@ const activeTab = ref(
               @page-size-change="typeSizeChange"
               @page-current-change="typeCurrentChange"
             >
+              <template #technical="{ row }"
+                ><details>
+                  <summary class="cursor-pointer">技术详情（仅排查用）</summary>
+                  类型编号：{{ row.code }}，归属：{{ row.ownerTable }}
+                </details></template
+              >
               <template #status="{ row }">
                 <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'">
                   {{ row.status === "ACTIVE" ? "启用" : "停用" }}
@@ -146,10 +152,10 @@ const activeTab = ref(
         </PureTableBar>
       </el-tab-pane>
 
-      <!-- MIME 配置 -->
-      <el-tab-pane v-if="canReadMime" label="MIME 配置" name="mime">
+      <!-- 允许的文件格式 -->
+      <el-tab-pane v-if="canReadMime" label="允许的文件格式" name="mime">
         <PureTableBar
-          title="附件 MIME 配置"
+          title="允许上传的文件格式"
           :columns="mimeColumns"
           @refresh="onSearchMime"
         >
@@ -160,7 +166,7 @@ const activeTab = ref(
               :icon="useRenderIcon(AddFill)"
               @click="openMimeDialog"
             >
-              新建 MIME
+              添加文件格式
             </el-button>
           </template>
           <template v-slot="{ size, dynamicColumns }">
@@ -176,6 +182,12 @@ const activeTab = ref(
               @page-size-change="mimeSizeChange"
               @page-current-change="mimeCurrentChange"
             >
+              <template #technical="{ row }"
+                ><details>
+                  <summary class="cursor-pointer">技术详情（仅排查用）</summary>
+                  格式编号：{{ row.mime }}
+                </details></template
+              >
               <template #status="{ row }">
                 <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'">
                   {{ row.status === "ACTIVE" ? "启用" : "停用" }}

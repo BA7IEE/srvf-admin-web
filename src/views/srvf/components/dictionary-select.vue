@@ -58,7 +58,7 @@ onMounted(load);
     class="w-full mt-1 text-xs/relaxed text-(--el-text-color-secondary)"
   >
     暂无可选{{ label }}，{{
-      optional ? "可先留空" : "请联系管理员检查字典和读取权限"
+      optional ? "可先留空" : "请联系管理员检查可选内容和查看权限"
     }}。
     <el-button link type="primary" @click="load">重新加载</el-button>
   </div>

@@ -62,7 +62,7 @@ defineExpose({ getRef });
           <template #label>
             <FormLabelTip
               label="组织类别"
-              tip="这条规则约束哪一类组织（如中队、职能部门）；类别在「字典管理」的组织节点类别里维护"
+              tip="这条规则约束哪一类组织（如中队、职能部门）；类别在「选项管理」的组织节点类别里维护"
             />
           </template>
           <DictionarySelect

@@ -183,7 +183,7 @@ export function reviewRecoveryStore(
           typeof value.keyConflict !== "boolean")
       )
         throw new Error(
-          "本标签页的提审恢复记录无法读取，请保留页面并联系管理员核对。"
+          "无法读取上次提交的记录，请保留此页面并联系管理员核对。"
         );
       return value;
     },
@@ -191,7 +191,8 @@ export function reviewRecoveryStore(
       session.setItem(key, JSON.stringify(value));
     },
     archiveReceipt(value: PendingReview) {
-      if (!value.receipt) throw new Error("缺少可关联的提审回执。");
+      if (!value.receipt)
+        throw new Error("无法确认这次提交的结果，请刷新核对。");
       const receiptKey = key.replace(
         "srvf:simple-review:",
         "srvf:simple-review-receipt:"

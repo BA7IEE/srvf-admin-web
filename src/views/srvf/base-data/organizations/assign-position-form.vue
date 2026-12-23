@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { businessMessage } from "@/api/srvf-error";
 import { ref, onMounted } from "vue";
 import type { FormRules } from "element-plus";
 import MemberSearchSelect from "@/views/srvf/components/member-search-select.vue";
@@ -120,7 +121,9 @@ defineExpose({ getRef });
     >
       <ul class="violation-list">
         <li v-for="(v, i) in props.violations" :key="i">
-          {{ v.message }}（{{ v.bizCode }}）
+          {{
+            businessMessage(v.bizCode, v.message, "请核对任职人员、职务和任期")
+          }}
         </li>
       </ul>
     </el-alert>

@@ -13,7 +13,7 @@ test('source-shaped V5 non-null policies support approval without catalog permis
   assert.deepEqual(state.projectReview(review,coverage).issues,[]);
   assert(state.canDecide(review,'reviewer',['activity-review.read.request','activity.publish.record'],'approve',coverage));
   assert.equal(coverage.versions.length,2);
-  assert(coverage.versions.every(v=>v.uses.some(s=>s.includes('目标'))&&v.uses.some(s=>s.includes('原基线'))));
+  assert(coverage.versions.every(v=>v.uses.some(s=>s.includes('申请内容'))&&v.uses.some(s=>s.includes('变更前'))));
 });
 function activityContributionOnly() {
   const fixture = data();
@@ -156,7 +156,7 @@ test('审核页准确展示三档活动可见范围，未知代码不能误读�
       continue;
     }
     assert.deepEqual(issues,[]);
-    const activity=sections.find(f=>f.label==='活动事实');
+    const activity=sections.find(f=>f.label==='活动安排');
     assert.equal(activity.children.find(f=>f.label==='活动可见范围').value,label);
   }
 });
@@ -169,18 +169,20 @@ test('V9 renders the full frozen attachment requirement on both sides before all
   const { sections, issues } = state.projectReview(review, coverage);
   assert.deepEqual(issues, []);
   const target = sections.find(fact => fact.label === '报名表单');
-  const base = sections.find(fact => fact.label.includes('冻结原基线'))
+  const base = sections.find(fact => fact.label.includes('提交申请时的原安排'))
     .children.find(fact => fact.label === '报名表单');
   assert.deepEqual(base, target);
-  const fields = target.children.find(fact => fact.label === '报名字段').children;
+  const fields = target.children.find(fact => fact.label === '报名填写项').children;
   assert.equal(fields.length, 1);
+  assert.equal(fields[0].children.find(fact=>fact.label==="填报项编号").technical,true);
+  assert.equal(target.children.find(fact=>fact.label==="报名表内容摘要").technical,true);
   assert.deepEqual(Object.fromEntries(fields[0].children.map(({label, value}) => [label, value])), {
-    字段代码: 'qa_proof', 字段名称: '合成报名附件', 字段类型: '文件附件（file）',
-    填写说明: '未设置', 必填: '是', 答案可见范围: '仅本人（self_only）', 可导出: '否',
+    填报项编号: 'qa_proof', 填报项名称: '合成报名附件', 填写方式: '文件附件',
+    填写说明: '未设置', 必填: '是', 答案可见范围: '仅本人', 可导出: '否',
     排序: '0', 最小值: '未设置', 最大值: '未设置', 最短长度: '未设置', 最长长度: '未设置',
     最多可选项数: '未设置', 选项: '未设置'
   });
-  assert.equal(target.children.find(fact => fact.label === '报名表单校验值').value,
+  assert.equal(target.children.find(fact => fact.label === '报名表内容摘要').value,
     attachmentForm.schemaHash);
   assert(state.canDecide(review, 'reviewer', approver, 'approve', coverage));
   assert(!state.canDecide(review, review.submittedByUserId, approver, 'approve', coverage));
@@ -198,7 +200,7 @@ test('V9 distinguishes null from a missing form and renders different base and t
   await verifyRegistrationForms(review.snapshot);
   const different = state.projectReview(review, binding.bindReferencedPolicies(review, policies));
   assert.deepEqual(different.issues, []);
-  const base = different.sections.find(fact => fact.label.includes('冻结原基线'));
+  const base = different.sections.find(fact => fact.label.includes('提交申请时的原安排'));
   assert.equal(base.children.find(fact => fact.label === '报名表单').value, '未设置');
   assert(different.sections.find(fact => fact.label === '报名表单').children.length);
 });
@@ -308,12 +310,12 @@ test('V9 covers the closed canonical field types and ordinary governance without
   assert.deepEqual(projection.issues, []);
   assert.deepEqual(
     projection.sections.find(fact => fact.label === '报名表单'),
-    projection.sections.find(fact => fact.label.includes('冻结原基线'))
+    projection.sections.find(fact => fact.label.includes('提交申请时的原安排'))
       .children.find(fact => fact.label === '报名表单')
   );
   const rendered = JSON.stringify(projection.sections.find(fact => fact.label === '报名表单'));
-  for (const text of [...Object.keys(variants), '-0.25', '12.345678', '合成填写说明',
-    '活动说明（activity_specific_note）', '活动生命周期（activity_lifecycle）', '甲', '乙']) {
+  for (const text of ['短文本','长文本','数字','日期','单选','多选','文件附件','确认','普通信息','不隐藏','本人和报名工作人员',...Object.keys(variants), '-0.25', '12.345678', '合成填写说明',
+    '活动说明', '在活动存续期间保存', '甲', '乙']) {
     assert(rendered.includes(text), text);
   }
 });
@@ -481,7 +483,7 @@ test('V7 and V8 frozen forms show the verified attachment on both sides and reje
     assert.deepEqual(formIssues(), []);
     const sections = project().sections;
     const proposal = sections.find(section => section.label === '报名表单');
-    const baseline = sections.find(section => section.label.includes('冻结原基线')).children
+    const baseline = sections.find(section => section.label.includes('提交申请时的原安排')).children
       .find(section => section.label === '报名表单');
     assert.deepEqual(proposal, baseline);
     assert(JSON.stringify(proposal).includes('文件附件'));

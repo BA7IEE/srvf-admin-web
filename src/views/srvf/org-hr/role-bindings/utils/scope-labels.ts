@@ -49,7 +49,7 @@ export function useBindingScopeLabels() {
   }
 
   function bindingScopeLabel(row: RoleBindingItem) {
-    const typeLabel = SCOPE_TYPE_LABEL[row.scopeType] ?? row.scopeType;
+    const typeLabel = SCOPE_TYPE_LABEL[row.scopeType] ?? "其他范围";
     const organizationLabel = organizationScopeLabel(
       row.scopeType,
       row.scopeOrgId,

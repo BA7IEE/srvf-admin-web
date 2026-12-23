@@ -95,14 +95,14 @@ export function useMemberMemberships(externalMemberId: string) {
   ];
 
   function orgLabel(organizationId: string) {
-    return orgLabels.value[organizationId] ?? organizationId;
+    return orgLabels.value[organizationId] ?? "组织名称暂不可用";
   }
   function typeLabel(code: string) {
-    return MEMBERSHIP_TYPE_LABEL[code] ?? code;
+    return MEMBERSHIP_TYPE_LABEL[code] ?? "名称暂不可用";
   }
   function statusMeta(code: string) {
     return {
-      text: MEMBERSHIP_STATUS_LABEL[code] ?? code,
+      text: MEMBERSHIP_STATUS_LABEL[code] ?? "状态待核对",
       type: MEMBERSHIP_STATUS_TAG[code] ?? ("info" as const)
     };
   }
@@ -159,7 +159,7 @@ export function useMemberMemberships(externalMemberId: string) {
     return orgOptionsCache.value
       .filter(o => o.id !== excludeId)
       .map(o => ({
-        label: `${o.label}${o.code ? `（${o.code}）` : ""}`,
+        label: o.label,
         value: o.id
       }));
   }

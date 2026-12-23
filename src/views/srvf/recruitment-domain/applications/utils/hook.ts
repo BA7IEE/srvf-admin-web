@@ -225,14 +225,14 @@ export function useRecruitmentApplications(
 
   function statusMeta(code: string) {
     return {
-      text: APP_STATUS_LABEL[code] ?? code,
+      text: APP_STATUS_LABEL[code] ?? "状态待核对",
       type: APP_STATUS_TAG[code] ?? ("info" as const)
     };
   }
 
   /** 行主语:姓名 → 临时编号 → id（列表姓名为掩码,够用于确认文案） */
   function rowSubject(row: RecruitmentApplication) {
-    return row.realName ?? row.tempNo ?? row.id;
+    return row.realName ?? row.tempNo ?? "报名人姓名暂不可用";
   }
 
   /** 行内动作可见性（状态门 + RBAC 码；状态机最终由后端裁决,非法转弹其 message） */
@@ -339,7 +339,7 @@ export function useRecruitmentApplications(
       beforeSure: async (done: () => void) => {
         const body = buildProfilePatch(full, model);
         if (!Object.keys(body).length) {
-          message("没有改动任何字段", { type: "info" });
+          message("填写的内容没有变化", { type: "info" });
           return;
         }
         try {

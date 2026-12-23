@@ -27,7 +27,7 @@ test("仅组织标识缺失或名称读取中阻止操作，名称不可读时�
     for (const missing of [null, "", " "]) {
       assert.match(
         organizationScopeActionBlockReason(scope, missing, false),
-        /缺少组织标识.*不可操作/
+        /缺少组织信息.*不可操作/
       );
     }
     for (const unknown of ["deleted", "not-authorized"]) {
@@ -37,7 +37,7 @@ test("仅组织标识缺失或名称读取中阻止操作，名称不可读时�
       );
       assert.match(
         organizationScopeNotice(scope, unknown, false, names),
-        /核对完整组织标识/
+        /展开技术详情核对组织编号/
       );
     }
     assert.equal(
@@ -65,11 +65,11 @@ test("组织范围显示真实树内名称，不受前 100 个选项限制", () 
   ]);
   assert.equal(
     organizationScopeLabel("ORGANIZATION", "org-119", false, names),
-    "指定组织：总队 / 组织119（组织标识：org-119）"
+    "指定组织：总队 / 组织119"
   );
   assert.equal(
     organizationScopeLabel("ORGANIZATION_TREE", "root", false, names),
-    "组织+下级：总队（组织标识：root）"
+    "组织+下级：总队"
   );
 });
 
@@ -81,7 +81,7 @@ test("组织不可读取或无名称时明确提示，不冒用其他组织", ()
   );
   assert.equal(
     organizationScopeLabel("ORGANIZATION", "unknown", false, names),
-    "指定组织：组织名称不可用（组织标识：unknown）"
+    "指定组织：组织名称暂不可用"
   );
   assert.equal(
     organizationScopeLabel("ORGANIZATION", null, false, names),
@@ -90,7 +90,7 @@ test("组织不可读取或无名称时明确提示，不冒用其他组织", ()
   assert.equal(organizationScopeLabel("ACTIVITY", "org-1", false, names), null);
 });
 
-test("同名组织保留完整层级和不可混淆的组织标识", () => {
+test("同名组织保留完整层级和可区分的中文序号", () => {
   const names = collectOrganizationNames([
     {
       id: "root",
@@ -103,29 +103,29 @@ test("同名组织保留完整层级和不可混淆的组织标识", () => {
   ]);
   assert.equal(
     organizationScopeLabel("ORGANIZATION", "a", false, names),
-    "指定组织：总队 / 一队（组织标识：a）"
+    "指定组织：总队 / 一队（同名组织 1）"
   );
   assert.equal(
     organizationScopeLabel("ORGANIZATION", "b", false, names),
-    "指定组织：总队 / 一队（组织标识：b）"
+    "指定组织：总队 / 一队（同名组织 2）"
   );
 });
 
-test("组织选择项按真实层级和唯一标识区分同名，缺树时不猜层级", () => {
+test("组织选择项按真实层级和序号区分同名，缺树时不猜层级", () => {
   const names = new Map([
     ["a", "总队 / 合成队"],
     ["b", "总队 / 合成队"]
   ]);
   assert.equal(
     organizationOptionLabel("a", "合成队", names),
-    "总队 / 合成队（组织标识：a）"
+    "总队 / 合成队（同名组织 1）"
   );
   assert.equal(
     organizationOptionLabel("b", "合成队", names),
-    "总队 / 合成队（组织标识：b）"
+    "总队 / 合成队（同名组织 2）"
   );
   assert.equal(
     organizationOptionLabel("c", "合成队", names),
-    "合成队（组织标识：c）"
+    "合成队"
   );
 });

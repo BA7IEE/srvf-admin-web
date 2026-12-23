@@ -117,11 +117,12 @@ function compare(
     const operation = !prior ? "新增" : cancellation ? "取消" : "更新";
     const label = kind === "session" ? "场次" : "岗位";
     facts.push({
-      label: `${operation}${label}：${next.fields.name}（${next.fields.code}）`,
+      label: `${operation}${label}：${next.fields.name}`,
+      rawValue: String(next.fields.code),
       children: [
         prior
           ? {
-              label: "原值",
+              label: "变更前",
               children: structureFields(
                 kind,
                 cancellation
@@ -131,9 +132,9 @@ function compare(
                 !cancellation
               )
             }
-          : { label: "原值", value: "不存在" },
+          : { label: "变更前", value: "不存在" },
         {
-          label: "提议值",
+          label: "变更后",
           children: structureFields(
             kind,
             cancellation ? next.fields : delta,

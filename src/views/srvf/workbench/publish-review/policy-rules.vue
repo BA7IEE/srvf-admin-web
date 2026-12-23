@@ -17,10 +17,10 @@ const presentation = computed(() => {
           : contributionPolicyFacts(props.definition),
       error: ""
     };
-  } catch (error: unknown) {
+  } catch {
     return {
       facts: [],
-      error: error instanceof Error ? error.message : "政策规则尚未完整支持。"
+      error: "部分规则暂时无法显示，请联系管理员核对。"
     };
   }
 });
@@ -28,7 +28,7 @@ const presentation = computed(() => {
 
 <template>
   <section class="policy-rules" :data-testid="`${kind}-policy-rules`">
-    <h4>{{ kind === "time" ? "时长认定规则" : "贡献积分规则" }}</h4>
+    <h4>{{ kind === "time" ? "时长认定规则" : "贡献分规则" }}</h4>
     <el-alert
       v-if="presentation.error"
       type="warning"

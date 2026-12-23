@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { friendlyText } from "@/api/srvf-error";
 import "vditor/dist/index.css";
 import Vditor from "vditor";
 import { version } from "vditor/package.json";
@@ -139,7 +140,10 @@ onMounted(async () => {
             flushBody();
             return null;
           } catch (error) {
-            const msg = error instanceof Error ? error.message : "图片上传失败";
+            const msg = friendlyText(
+              error instanceof Error ? error.message : undefined,
+              "图片上传失败"
+            );
             message(msg, { type: "warning" });
             return msg;
           }
@@ -149,7 +153,7 @@ onMounted(async () => {
           try {
             contentId = await props.ensureUploadContentId();
           } catch (error: any) {
-            const msg = error?.message ?? missingDraftHint;
+            const msg = friendlyText(error?.message, missingDraftHint);
             message(msg, { type: "warning" });
             return msg;
           }
@@ -177,7 +181,9 @@ onMounted(async () => {
           }
           return null;
         } catch (error: any) {
-          message(error?.message ?? "图片上传失败", { type: "error" });
+          message(friendlyText(error?.message, "图片上传失败"), {
+            type: "error"
+          });
           return "图片上传失败";
         }
       }
@@ -231,10 +237,10 @@ onUnmounted(() => {
       @focusout="flushBody"
     />
     <template v-if="useSource">
-      <p>编辑器未就绪。可直接编辑 Markdown 正文，原格式会保留。</p>
+      <p>编辑器暂时无法使用。可以直接修改正文，原格式会保留。</p>
       <el-input
         :model-value="modelValue"
-        :aria-label="label || '正文（Markdown）'"
+        :aria-label="label || '正文'"
         :disabled="disabled"
         :maxlength="label ? 50000 : undefined"
         type="textarea"

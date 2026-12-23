@@ -90,12 +90,12 @@ def main():
         print('PASS save final facts are displayed before confirmation; POST binds draftHash, never definitionHash')
 
         reset(); f.post_mode='professional'; start(); original=copy.deepcopy(f.draft); confirm()
-        expect(card.get_by_text('需要专业流程核对',exact=True)).to_be_visible()
+        expect(card.get_by_text('请负责人核对完整的活动设置',exact=True)).to_be_visible()
         assert f.draft==original and not f.reviews and records()[0]['body']==f.posts[0]
         expect(card.get_by_role('button',name='确认核对上次提审',exact=True)).to_be_disabled()
         card.get_by_role('button',name='暂时关闭，稍后核对',exact=True).click()
         card.get_by_role('button',name='刷新审核状态',exact=True).click(); settle()
-        expect(card.get_by_text('需要专业流程核对',exact=True)).to_be_visible()
+        expect(card.get_by_text('请负责人核对完整的活动设置',exact=True)).to_be_visible()
         assert len(f.posts)==1 and records()[0]['body']==f.posts[0]
         print('PASS editable GET does not bypass 20256; all configuration remains intact and refresh does not auto-retry')
 
@@ -104,7 +104,7 @@ def main():
         f.post_mode='professional-rules'
         page.reload(); card.get_by_role('button',name='继续核对上次提审',exact=True).click()
         expect(card.get_by_role('checkbox')).to_be_enabled(); confirm()
-        expect(card.get_by_text('其他发送可能尚未结束',exact=False)).to_be_visible()
+        expect(card.get_by_text('之前的提交可能还在处理',exact=False)).to_be_visible()
         assert len(f.posts)==2 and f.posts[1]==original and records()[0]['body']==original and not f.reviews
         card.get_by_role('button',name='暂时关闭，稍后核对',exact=True).click()
         card.get_by_role('button',name='刷新审核状态',exact=True).click(); settle()
@@ -127,7 +127,7 @@ def main():
         legacy={'body':{'operationKey':'legacy-unknown-fixture','confirmation':True}}
         page.evaluate("([id, record])=>sessionStorage.setItem('srvf:simple-review:v1:'+encodeURIComponent(location.origin)+':admin-v1:organizer-fixture:'+encodeURIComponent(id),JSON.stringify(record))",[ID,legacy])
         page.reload()
-        expect(card.get_by_text('旧版提审结果尚未确认，仅支持读取核对',exact=True)).to_be_visible()
+        expect(card.get_by_text('上次的申请需要核对，暂时不能再次提交',exact=True)).to_be_visible()
         expect(card.get_by_role('button',name='继续核对上次提审',exact=True)).to_have_count(0)
         card.get_by_role('button',name='刷新审核状态',exact=True).click(); settle()
         assert not f.posts and records()==[legacy]
@@ -136,7 +136,9 @@ def main():
 
         reset(); f.post_mode='old-backend'; start(); confirm()
         assert len(f.posts)==1 and not f.reviews and 'expectedDraftHash' in f.posts[0]
-        expect(card.get_by_text('property expectedDraftHash should not exist',exact=False)).to_be_visible()
+        expect(card.get_by_text('填写的内容有误，请检查后再提交',exact=False)).to_be_visible()
+        assert 'expectedDraftHash' not in card.inner_text()
+        assert 'should not exist' not in card.inner_text()
         confirm(); assert len(f.posts)==2 and f.posts[0]==f.posts[1] and records()[0]['body']==f.posts[0]
         assert all(set(p)=={'operationKey','confirmation','expectedDraftHash'} for p in f.posts)
         print('PASS old backend 400 never triggers a fallback without the version')
@@ -150,7 +152,8 @@ def main():
         print('PASS wrong-activity and malformed-version reads cannot become confirmation inputs')
 
         reset(); f.hold_get=True
-        card.get_by_role('button',name='核对并提交审核',exact=True).click()
+        with page.expect_request(lambda req: req.method == 'GET' and urlsplit(req.url).path == f'/api/admin/v1/activities/{ID}/simple-draft'):
+            card.get_by_role('button',name='核对并提交审核',exact=True).click()
         expect(card.locator('.el-button.is-loading').first).to_be_visible()
         expect(page.get_by_role('button',name='编辑活动',exact=True)).to_be_disabled()
         expect(card.get_by_role('button',name='取消，返回草稿',exact=True)).to_be_disabled()

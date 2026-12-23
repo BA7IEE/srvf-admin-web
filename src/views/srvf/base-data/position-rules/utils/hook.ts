@@ -1,3 +1,4 @@
+import { optionLabel } from "@/srvf-kit/utils/option-label";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { h, ref } from "vue";
 import { ElMessageBox } from "element-plus";
@@ -104,7 +105,8 @@ export function usePositionRules() {
       align: "left",
       prop: "nodeTypeCode",
       minWidth: 150,
-      formatter: ({ nodeTypeCode }) => dict.label("node_type", nodeTypeCode)
+      formatter: ({ nodeTypeCode }) =>
+        optionLabel(dict, "node_type", nodeTypeCode)
     },
     {
       label: "职务",
@@ -222,7 +224,7 @@ export function usePositionRules() {
     const next: PolicyStatus = row.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
     const action = next === "ACTIVE" ? "启用" : "停用";
     ElMessageBox.confirm(
-      `确定${action}「${dict.label("node_type", row.nodeTypeCode)} / ${positionLabel(row.positionId)}」规则吗？`,
+      `确定${action}「${optionLabel(dict, "node_type", row.nodeTypeCode)} / ${positionLabel(row.positionId)}」规则吗？`,
       "系统提示",
       {
         confirmButtonText: "确定",
@@ -246,7 +248,7 @@ export function usePositionRules() {
 
   function handleDelete(row: PositionRuleItem) {
     ElMessageBox.confirm(
-      `确定删除「${dict.label("node_type", row.nodeTypeCode)} / ${positionLabel(row.positionId)}」规则吗？`,
+      `确定删除「${optionLabel(dict, "node_type", row.nodeTypeCode)} / ${positionLabel(row.positionId)}」规则吗？`,
       "删除职务规则",
       {
         confirmButtonText: "确定删除",

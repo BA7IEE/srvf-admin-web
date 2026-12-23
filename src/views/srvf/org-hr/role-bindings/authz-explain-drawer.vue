@@ -49,34 +49,44 @@ const form = reactive<{
 
 const rules: FormRules = {
   userId: [
-    { required: true, message: "请输入或选择目标用户 id", trigger: "change" }
+    { required: true, message: "请选择要查询的账号", trigger: "change" }
   ],
   action: [
     {
       required: true,
-      message: "请输入权限标识（如 activity.publish.record）",
+      message: "请选择要检查的操作",
       trigger: "blur"
     }
   ]
 };
 
 const resourceTypeOptions = Object.entries(RESOURCE_TYPE_LABEL).map(
-  ([value, label]) => ({ value, label: `${label} ${value}` })
+  ([value, label]) => ({ value, label })
 );
 
-/** 常见 action 候选（可 allow-create 手填，不限于此列表）。 */
-const actionOptions = [
-  "activity.update.record",
-  "activity.publish.record",
-  "activity.cancel.record",
-  "activity.delete.record",
-  "activity-registration.read.record",
-  "activity-registration.create.record",
-  "activity-registration.approve.record",
-  "activity-registration.reject.record",
-  "activity-registration.cancel.record",
-  "attendance.read.sheet"
-];
+const currentUserId = ref("");
+const actions = new Map([
+  ["activity.update.record", "修改活动"],
+  ["activity.publish.record", "发布活动"],
+  ["activity.cancel.record", "取消活动"],
+  ["activity.delete.record", "删除活动"],
+  ["activity-registration.read.record", "查看活动报名"],
+  ["activity-registration.create.record", "新增活动报名"],
+  ["activity-registration.approve.record", "通过活动报名"],
+  ["activity-registration.reject.record", "拒绝活动报名"],
+  ["activity-registration.cancel.record", "取消活动报名"],
+  ["attendance.read.sheet", "查看考勤表"]
+]);
+
+function accountName(id: string) {
+  const user = userOptions.value.find(item => item.id === id);
+  if (user) return userLabel(user);
+  return id === currentUserId.value && id ? "当前登录账号" : "指定账号";
+}
+
+function operationName(code: string) {
+  return actions.get(code) ?? "其他操作";
+}
 
 const decisionTagType = computed(() =>
   result.value?.decision.allow ? "success" : "danger"
@@ -86,7 +96,7 @@ const decisionText = computed(() =>
 );
 const reasonLabel = computed(() => {
   const r = result.value?.decision.reason;
-  return r ? (AUTHZ_REASON_LABEL[r] ?? r) : "—";
+  return r ? (AUTHZ_REASON_LABEL[r] ?? "具体原因请查看诊断详情") : "—";
 });
 
 function userLabel(user: UserOptionItem) {
@@ -103,7 +113,10 @@ async function fillCurrentUserIfNeeded() {
   if (form.userId) return;
   try {
     const { code, data } = await getAdminMe();
-    if (code === 0) form.userId = data.userId;
+    if (code === 0) {
+      currentUserId.value = data.userId;
+      form.userId = data.userId;
+    }
   } catch {
     // 当前身份获取失败时保留手填，不阻塞抽屉使用
   }
@@ -137,7 +150,7 @@ function submit() {
     const hasResourceType = Boolean(form.resourceType);
     const hasResourceId = Boolean(form.resourceId.trim());
     if (hasResourceType !== hasResourceId) {
-      message("资源类型和资源 id 需要同时填写，或同时留空。", {
+      message("记录类型和编号请同时填写，或同时留空。", {
         type: "warning"
       });
       return;
@@ -219,7 +232,7 @@ function parseBatchInput(): ExplainBatchItem[] {
 async function submitBatch() {
   const items = parseBatchInput();
   if (!items.length) {
-    message("没有解析出可诊断的行，请检查格式", { type: "warning" });
+    message("没有可查询的记录，请检查填写格式", { type: "warning" });
     return;
   }
   if (items.length > BATCH_LIMIT) {
@@ -247,12 +260,12 @@ function resetBatch() {
   batchSkipped.value = [];
 }
 
-/** 批量结果行的原因中文（未知 code 原样回显，不吞） */
+/** 批量结果行的原因中文（未知项可在诊断详情核对） */
 function batchReasonLabel(row: ExplainBatchResultItem) {
-  return AUTHZ_REASON_LABEL[row.decision.reason] ?? row.decision.reason;
+  return AUTHZ_REASON_LABEL[row.decision.reason] ?? "具体原因请查看诊断详情";
 }
 
-/** 当前模式：单条精查 / 批量粗筛 */
+/** 当前模式：查一个账号 / 批量查询 */
 const mode = ref<"single" | "batch">("single");
 
 onMounted(async () => {
@@ -270,7 +283,7 @@ onMounted(async () => {
       show-icon
       :closable="false"
       title="诊断说明"
-      description="这是排查工具：查得出「拒绝」也算查询成功，不是报错。用来回答「这个人为什么做不了某件事」。"
+      description="查看某个账号能否执行指定操作，以及允许或拒绝的原因。"
     />
 
     <!--
@@ -283,53 +296,59 @@ onMounted(async () => {
       type="warning"
       show-icon
       :closable="false"
-      title="这里只看「有没有权限」，不看「现在能不能做」"
-      description="资源当前状态允不允许这个动作，不在本页的判断范围内。所以可能出现这里显示「允许」、但页面上按钮仍是灰的——那是状态机拦的，不是权限问题。"
+      title="有权限时，操作按钮也可能暂时不能用"
+      description="这里仅检查账号权限。活动已取消或审核已结束时，即使有权限，也可能无法继续操作。"
     />
 
     <el-tabs v-model="mode" class="mb-2">
-      <el-tab-pane label="单条精查" name="single" />
-      <el-tab-pane label="批量粗筛" name="batch" />
+      <el-tab-pane label="查一个账号" name="single" />
+      <el-tab-pane label="批量查询" name="batch" />
     </el-tabs>
 
     <template v-if="mode === 'batch'">
-      <el-alert
-        class="mb-3"
-        type="info"
-        show-icon
-        :closable="false"
-        title="一次查一批"
-        :description="`每行一条：用户ID 动作码，后面可选再跟 资源类型 资源ID。逗号、空格或制表符分隔都行。一次最多 ${BATCH_LIMIT} 条，逐条独立判定、互不影响。`"
-      />
-      <el-input
-        v-model="batchRawText"
-        type="textarea"
-        :rows="8"
-        placeholder="示例：&#10;cmxxx001 activity.publish.record&#10;cmxxx002 activity.update.record activity cmyyy001"
-      />
-      <div class="mt-2">
-        <el-button type="primary" :loading="batchLoading" @click="submitBatch">
-          批量诊断
-        </el-button>
-        <el-button @click="resetBatch">清空</el-button>
-      </div>
-
-      <el-alert
-        v-if="batchSkipped.length"
-        class="mt-3"
-        type="warning"
-        show-icon
-        :closable="false"
-        :title="`有 ${batchSkipped.length} 行没能解析，已跳过`"
-      >
-        <div class="text-xs">
-          <div v-for="sk in batchSkipped" :key="sk.line">
-            第 {{ sk.line }} 行：{{ sk.raw }}
-          </div>
-          <div class="mt-1">每行至少要有「用户ID 动作码」两段。</div>
+      <details>
+        <summary>诊断详情（批量填写）</summary>
+        <el-alert
+          class="mb-3"
+          type="info"
+          show-icon
+          :closable="false"
+          title="一次查一批"
+          :description="`每行填写账号编号、操作标识，也可再填记录类型和编号。用逗号、空格或制表符分隔。一次最多 ${BATCH_LIMIT} 条。`"
+        />
+        <el-input
+          v-model="batchRawText"
+          type="textarea"
+          :rows="8"
+          placeholder="每行输入一条要核对的记录"
+        />
+        <div class="mt-2">
+          <el-button
+            type="primary"
+            :loading="batchLoading"
+            @click="submitBatch"
+          >
+            批量诊断
+          </el-button>
+          <el-button @click="resetBatch">清空</el-button>
         </div>
-      </el-alert>
 
+        <el-alert
+          v-if="batchSkipped.length"
+          class="mt-3"
+          type="warning"
+          show-icon
+          :closable="false"
+          :title="`有 ${batchSkipped.length} 行没能解析，已跳过`"
+        >
+          <div class="text-xs">
+            <div v-for="sk in batchSkipped" :key="sk.line">
+              第 {{ sk.line }} 行：{{ sk.raw }}
+            </div>
+            <div class="mt-1">每行至少要写账号编号和操作标识。</div>
+          </div>
+        </el-alert>
+      </details>
       <el-table
         v-if="batchResults.length"
         :data="batchResults"
@@ -338,8 +357,15 @@ onMounted(async () => {
         class="mt-3"
         max-height="420"
       >
-        <el-table-column label="用户" prop="userId" min-width="180" />
-        <el-table-column label="动作" prop="action" min-width="220" />
+        <el-table-column type="index" label="序号" width="64" />
+        <el-table-column label="账号" min-width="160">
+          <template #default="{ row }">{{ accountName(row.userId) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" min-width="160">
+          <template #default="{ row }">{{
+            operationName(row.action)
+          }}</template>
+        </el-table-column>
         <el-table-column label="结论" min-width="90">
           <template #default="{ row }">
             <el-tag
@@ -353,6 +379,15 @@ onMounted(async () => {
         <el-table-column label="原因" min-width="200">
           <template #default="{ row }">{{ batchReasonLabel(row) }}</template>
         </el-table-column>
+        <el-table-column label="排查" min-width="160">
+          <template #default="{ row }">
+            <details>
+              <summary>诊断详情</summary>
+              <p>{{ row.userId }} · {{ row.action }}</p>
+              <p>{{ row.decision.reason }}</p>
+            </details>
+          </template>
+        </el-table-column>
       </el-table>
     </template>
 
@@ -363,18 +398,22 @@ onMounted(async () => {
       :rules="rules"
       label-width="96px"
     >
-      <el-form-item label="目标用户" prop="userId">
+      <el-form-item label="查询账号" prop="userId">
         <el-select
-          v-if="canReadUsers"
           v-model="form.userId"
           filterable
-          allow-create
-          default-first-option
           clearable
           :loading="usersLoading"
-          placeholder="选择用户或直接粘贴 userId"
+          placeholder="请选择账号"
           class="w-full"
         >
+          <el-option
+            v-if="
+              form.userId && !userOptions.some(user => user.id === form.userId)
+            "
+            :label="accountName(form.userId)"
+            :value="form.userId"
+          />
           <el-option
             v-for="user in userOptions"
             :key="user.id"
@@ -382,58 +421,68 @@ onMounted(async () => {
             :value="user.id"
           />
         </el-select>
-        <el-input
-          v-else
-          v-model="form.userId"
-          clearable
-          placeholder="目标用户 userId"
-        />
       </el-form-item>
-
-      <el-form-item label="Action" prop="action">
+      <el-form-item label="检查操作" prop="action">
         <el-select
           v-model="form.action"
           filterable
-          allow-create
-          default-first-option
           clearable
-          placeholder="如 activity.publish.record"
+          placeholder="请选择要检查的操作"
           class="w-full"
         >
           <el-option
-            v-for="action in actionOptions"
-            :key="action"
-            :label="action"
-            :value="action"
+            v-if="form.action && !actions.has(form.action)"
+            label="其他操作"
+            :value="form.action"
           />
-        </el-select>
-      </el-form-item>
-
-      <el-form-item label="资源类型">
-        <el-select
-          v-model="form.resourceType"
-          clearable
-          filterable
-          placeholder="不填 = 全局退化路径"
-          class="w-full"
-        >
           <el-option
-            v-for="item in resourceTypeOptions"
-            :key="item.value"
-            :label="item.label"
-            :value="item.value"
+            v-for="[value, label] in actions"
+            :key="value"
+            :label="label"
+            :value="value"
           />
         </el-select>
       </el-form-item>
-
-      <el-form-item label="资源 ID">
-        <el-input
-          v-model="form.resourceId"
-          clearable
-          placeholder="resourceRef.id；和资源类型同时填写或同时留空"
-        />
-      </el-form-item>
-
+      <details class="mb-3">
+        <summary>诊断详情（手动填写或指定记录）</summary>
+        <el-form-item label="账号编号">
+          <el-input
+            v-model="form.userId"
+            clearable
+            placeholder="可直接填写账号编号"
+          />
+        </el-form-item>
+        <el-form-item label="操作标识">
+          <el-input
+            v-model="form.action"
+            clearable
+            placeholder="可直接填写其他操作标识"
+          />
+        </el-form-item>
+        <el-form-item label="记录类型">
+          <el-select
+            v-model="form.resourceType"
+            clearable
+            filterable
+            placeholder="留空时检查全队范围的权限"
+            class="w-full"
+          >
+            <el-option
+              v-for="item in resourceTypeOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="记录编号">
+          <el-input
+            v-model="form.resourceId"
+            clearable
+            placeholder="选择记录类型后填写对应编号"
+          />
+        </el-form-item>
+      </details>
       <el-form-item>
         <el-button type="primary" :loading="loading" @click="submit">
           开始诊断
@@ -452,66 +501,81 @@ onMounted(async () => {
 
       <el-descriptions :column="1" border>
         <el-descriptions-item label="目标用户">
-          {{ result.targetUser.username }} / {{ result.targetUser.role }} /
-          {{ result.targetUser.status }}
+          {{ result.targetUser.username }}
         </el-descriptions-item>
         <el-descriptions-item label="判定原因">
           <el-tag :type="decisionTagType">{{ reasonLabel }}</el-tag>
-          <span class="reason-raw">（{{ result.decision.reason }}）</span>
-        </el-descriptions-item>
-        <el-descriptions-item label="命中来源">
-          <template v-if="result.decision.matchedGrant">
-            <div>source：{{ result.decision.matchedGrant.source }}</div>
-            <div v-if="result.decision.matchedGrant.roleCode">
-              roleCode：{{ result.decision.matchedGrant.roleCode }}
-            </div>
-            <div>scopeType：{{ result.decision.matchedGrant.scopeType }}</div>
-            <div v-if="result.decision.matchedGrant.scopeId">
-              scopeId：{{ result.decision.matchedGrant.scopeId }}
-            </div>
-            <div v-if="result.decision.matchedGrant.bindingId">
-              bindingId：{{ result.decision.matchedGrant.bindingId }}
-            </div>
-            <div v-if="result.decision.matchedGrant.positionAssignmentId">
-              positionAssignmentId：{{
-                result.decision.matchedGrant.positionAssignmentId
-              }}
-            </div>
-            <div v-if="result.decision.matchedGrant.supervisionAssignmentId">
-              supervisionAssignmentId：{{
-                result.decision.matchedGrant.supervisionAssignmentId
-              }}
-            </div>
-          </template>
-          <span v-else>—</span>
-        </el-descriptions-item>
-        <el-descriptions-item label="资源解析">
-          <template v-if="result.decision.resource">
-            <div>
-              resource：{{ result.decision.resource.resourceType }} /
-              {{ result.decision.resource.resourceId }}
-            </div>
-            <div>
-              organizationId：{{
-                result.decision.resource.organizationId ?? "—"
-              }}
-            </div>
-            <div>
-              activityId：{{ result.decision.resource.activityId ?? "—" }}
-            </div>
-            <div>
-              ownerMemberId：{{ result.decision.resource.ownerMemberId ?? "—" }}
-            </div>
-            <div>
-              ownerUserId：{{ result.decision.resource.ownerUserId ?? "—" }}
-            </div>
-            <div>
-              statusCode：{{ result.decision.resource.statusCode ?? "—" }}
-            </div>
-          </template>
-          <span v-else>—</span>
         </el-descriptions-item>
       </el-descriptions>
+      <details class="mt-3">
+        <summary>诊断详情</summary>
+        <el-descriptions :column="1" border>
+          <el-descriptions-item label="账号编号">{{
+            result.targetUser.id
+          }}</el-descriptions-item>
+          <el-descriptions-item label="角色与状态"
+            >{{ result.targetUser.role }} /
+            {{ result.targetUser.status }}</el-descriptions-item
+          >
+          <el-descriptions-item label="判定依据">
+            {{ result.decision.reason }}
+          </el-descriptions-item>
+          <el-descriptions-item label="命中来源">
+            <template v-if="result.decision.matchedGrant">
+              <div>source：{{ result.decision.matchedGrant.source }}</div>
+              <div v-if="result.decision.matchedGrant.roleCode">
+                roleCode：{{ result.decision.matchedGrant.roleCode }}
+              </div>
+              <div>scopeType：{{ result.decision.matchedGrant.scopeType }}</div>
+              <div v-if="result.decision.matchedGrant.scopeId">
+                scopeId：{{ result.decision.matchedGrant.scopeId }}
+              </div>
+              <div v-if="result.decision.matchedGrant.bindingId">
+                bindingId：{{ result.decision.matchedGrant.bindingId }}
+              </div>
+              <div v-if="result.decision.matchedGrant.positionAssignmentId">
+                positionAssignmentId：{{
+                  result.decision.matchedGrant.positionAssignmentId
+                }}
+              </div>
+              <div v-if="result.decision.matchedGrant.supervisionAssignmentId">
+                supervisionAssignmentId：{{
+                  result.decision.matchedGrant.supervisionAssignmentId
+                }}
+              </div>
+            </template>
+            <span v-else>—</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="资源解析">
+            <template v-if="result.decision.resource">
+              <div>
+                resource：{{ result.decision.resource.resourceType }} /
+                {{ result.decision.resource.resourceId }}
+              </div>
+              <div>
+                organizationId：{{
+                  result.decision.resource.organizationId ?? "—"
+                }}
+              </div>
+              <div>
+                activityId：{{ result.decision.resource.activityId ?? "—" }}
+              </div>
+              <div>
+                ownerMemberId：{{
+                  result.decision.resource.ownerMemberId ?? "—"
+                }}
+              </div>
+              <div>
+                ownerUserId：{{ result.decision.resource.ownerUserId ?? "—" }}
+              </div>
+              <div>
+                statusCode：{{ result.decision.resource.statusCode ?? "—" }}
+              </div>
+            </template>
+            <span v-else>—</span>
+          </el-descriptions-item>
+        </el-descriptions>
+      </details>
     </el-card>
   </template>
 

@@ -1,3 +1,4 @@
+import { bizErrorMessage } from "@/api/srvf-error";
 import { http } from "@/utils/http";
 import type { MemberInsuranceWorkbenchItemDto } from "../../.generated/admin/types";
 
@@ -192,5 +193,5 @@ export function memberInsuranceBizErrorMessage(
   const code = Number(data?.code);
   if (code === 26011) return "这份保单已更新，请核对后再决定";
   if (code === 26012) return "这份保单已审核，请查看最新结论";
-  return data?.message ?? fallback;
+  return bizErrorMessage(error, fallback);
 }

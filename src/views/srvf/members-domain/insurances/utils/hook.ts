@@ -56,7 +56,7 @@ export function useMemberInsurances(externalMemberId: string) {
   /** 日期状态展示元数据：**直接用后端派生的 dateStatus**，前端不拿到期日自算。 */
   function dateStatusMeta(code: InsuranceDateStatus) {
     return {
-      text: INSURANCE_DATE_STATUS_LABEL[code] ?? code,
+      text: INSURANCE_DATE_STATUS_LABEL[code] ?? "状态待核对",
       type: INSURANCE_DATE_STATUS_TAG[code] ?? ("info" as const)
     };
   }
@@ -64,7 +64,7 @@ export function useMemberInsurances(externalMemberId: string) {
   /** 审核状态展示元数据（契约三态闭集）。 */
   function reviewStatusMeta(code: string) {
     return {
-      text: INSURANCE_REVIEW_STATUS_LABEL[code] ?? code,
+      text: INSURANCE_REVIEW_STATUS_LABEL[code] ?? "状态待核对",
       type: INSURANCE_REVIEW_STATUS_TAG[code] ?? ("info" as const)
     };
   }

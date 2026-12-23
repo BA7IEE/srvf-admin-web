@@ -36,6 +36,7 @@ class ReviewerFixture(Fixture):
         self.held = []
         self.gets = 0
         self.mutate_on_next_get = None
+        self.next_after_success = None
 
     def accept(self, route, action, body):
         def ok(data):
@@ -68,7 +69,10 @@ class ReviewerFixture(Fixture):
         if path == root:
             query = parse_qs(urlsplit(route.request.url).query)
             assert query.get('status') == ['pending']
-            return ok({'items': [self.review] if self.review['status'] == 'pending' else [], 'total': int(self.review['status'] == 'pending'), 'page': 1, 'pageSize': 20})
+            items = [self.review] if self.review['status'] == 'pending' else []
+            if not items and self.next_after_success:
+                items.append(self.next_after_success)
+            return ok({'items': items, 'total': len(items), 'page': 1, 'pageSize': 20})
         if path == root + '/' + self.review['id']:
             self.gets += 1
             if self.mutate_on_next_get:
@@ -84,10 +88,12 @@ class ReviewerFixture(Fixture):
             action = path.rsplit('/', 1)[-1]
             assert action in ('approve', 'return') and route.request.method == 'POST'
             body = copy.deepcopy(route.request.post_data_json)
-            assert set(body) <= ({'operationKey', 'reviewNote', 'requiresInsuranceConfirmed'} if action == 'approve' else {'operationKey', 'reviewNote'})
-            assert 8 <= len(body['operationKey']) <= 128
-            if action == 'approve': assert body['requiresInsuranceConfirmed'] is True
-            else: assert body['reviewNote'].strip() and len(body['reviewNote']) <= 500
+            # Match decisionBody and the current API. The old insurance flag is ignored by the server.
+            assert set(body) == ({'operationKey', 'reviewNote'} if body.get('reviewNote') else {'operationKey'})
+            assert body['operationKey'].startswith(action + '-') and 8 <= len(body['operationKey']) <= 128
+            assert 'requiresInsuranceConfirmed' not in body
+            if 'reviewNote' in body: assert isinstance(body['reviewNote'], str) and len(body['reviewNote']) <= 500
+            if action == 'return': assert body['reviewNote'].strip()
             self.posts.append((action, body))
             if self.mode == 'hold':
                 self.held.append((route, action, body)); return
@@ -110,8 +116,12 @@ def main():
         page.get_by_role('button', name='登录', exact=True).click()
         page.wait_for_url(lambda url: '/login' not in url)
         page.goto(BASE + '/#' + LIST)
-        page.get_by_role('tab', name='活动发布审核', exact=True).click()
+        page.get_by_role('navigation', name='审批队列').get_by_role('button', name='活动发布审核').click()
+        expect(page).to_have_url(BASE + '/#' + LIST + '?task=publish')
+        expect(page.locator('.queue-nav [aria-current=true]')).to_contain_text('活动发布审核')
+        expect(page.get_by_test_id('publish-review-list').locator('[aria-busy=true]')).to_have_count(0)
         page.get_by_role('button', name='核对申请', exact=True).click()
+        page.wait_for_url('**/publish-reviews/' + f.review['id'])
         expect(page.get_by_role('heading', name='冻结的合成培训', exact=True)).to_be_visible()
         if os.environ.get('RP_RED_ONLY'):
             print('PASS reviewer task entry')
@@ -149,7 +159,15 @@ def main():
 
         # Actual frozen content is expanded, and the current title remains explicitly separate.
         expect(page.get_by_text('带水',exact=True).first).to_be_visible()
-        expect(page.get_by_text('先到先得（first_come）',exact=True).first).to_be_visible()
+        expect(page.get_by_text('先到先得',exact=True).first).to_be_visible()
+        assert 'first_come' not in page.locator('body').inner_text()
+        raw = page.get_by_text('first_come', exact=True).first
+        expect(raw).to_have_count(1)
+        expect(raw).to_be_hidden()
+        toggle = raw.locator('xpath=ancestor::details[1]/summary')
+        toggle.click()
+        expect(raw).to_be_visible()
+        toggle.click()
         start(); expect(page.get_by_role('button',name='确认通过并发布',exact=True)).to_be_disabled()
         page.get_by_role('dialog').get_by_role('button',name='取消',exact=True).click()
         assert not f.posts and not records()
@@ -159,8 +177,13 @@ def main():
         page.get_by_role('dialog').get_by_role('button',name='取消',exact=True).click()
         print('PASS frozen facts, explicit confirmation, cancel and reopen')
 
+        # The current workbench leaves an empty queue automatically. Keep a second item
+        # available while observing the success notice and the saved decision.
+        f.next_after_success = dict(copy.deepcopy(f.review), id='another-review-0002')
         start(); confirm(note='合成审核通过'); settled()
-        expect(page.get_by_text('已取得本次处理的成功回执',exact=True)).to_be_visible()
+        expect(page.get_by_role('button', name='下一条待审', exact=True)).to_be_visible()
+        f.next_after_success = None
+        expect(page.get_by_text('已确认审核成功',exact=True)).to_be_visible()
         assert len(f.posts)==len(f.commands)==1 and not records()
         assert archived()[0]['body']==f.posts[0][1]
         expect(page.get_by_text('审核已通过',exact=True)).to_be_visible()
@@ -168,11 +191,13 @@ def main():
         page.reload(); expect(page.get_by_text('审核已通过',exact=True)).to_be_visible()
         assert len(f.posts)==1
         page.get_by_role('button',name='返回发布审核工作台',exact=True).click()
-        expect(page.get_by_role('tab',name='活动发布审核',exact=True)).to_have_attribute('aria-selected','true')
+        expect(page.get_by_role('navigation', name='审批队列').get_by_role('button', name='活动发布审核')).to_have_attribute('aria-current','true')
         expect(page.get_by_text('当前可见组织范围内没有待审申请',exact=True)).to_be_visible()
         print('PASS approve publishes in one command, history is not current activity status, return to queue')
 
-        reset(); start('return'); confirm('return',note='   '); settled()
+        reset()
+        f.next_after_success = dict(copy.deepcopy(f.review), id='another-review-0003')
+        start('return'); confirm('return',note='   '); settled()
         assert not f.posts and not records()
         page.get_by_role('dialog').get_by_role('textbox').fill('  请修正活动时间  ')
         page.get_by_role('button',name='确认退回修改',exact=True).click(); settled()
@@ -194,12 +219,14 @@ def main():
         expect(page.get_by_role('button',name='通过并发布',exact=True)).to_be_disabled()
         expect(page.get_by_role('button',name='退回修改',exact=True)).to_be_enabled()
         reset(lambda f:setattr(f,'permissions',[]),wait=False)
-        expect(page.get_by_text('您没有查看活动发布审核的权限',exact=True)).to_be_visible()
+        expect(page.get_by_text('当前账号暂无此操作权限，请联系管理员开通',exact=True)).to_be_visible()
+        expect(page.get_by_text('需要的操作：查看活动发布审核',exact=True)).to_be_visible()
+        assert READ not in page.locator('body').inner_text()
         assert f.gets==0 and not f.posts
         print('PASS independent permissions and submittedBy self-review restriction')
 
         reset(lambda f:f.review['snapshot'].update(timePolicyPointers={'unexpanded':'policy'}))
-        expect(page.get_by_text('本页尚未完整支持这份申请，不能通过',exact=True)).to_be_visible()
+        expect(page.get_by_text('部分内容无法核对，暂时不能通过',exact=True)).to_be_visible()
         expect(page.get_by_role('button',name='通过并发布',exact=True)).to_be_disabled()
         expect(page.get_by_role('button',name='退回修改',exact=True)).to_be_enabled()
         reset(lambda f:f.review.update(requestType='change'))
@@ -216,7 +243,7 @@ def main():
         reset(); start()
         page.evaluate('''()=>{const orig=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k.startsWith('srvf:publish-decision:'))throw new DOMException('synthetic quota','QuotaExceededError');return orig.call(this,k,v)}}''')
         confirm();settled();assert not f.posts and not records()
-        expect(page.get_by_text('浏览器未能保存恢复记录，未发送处理请求。请检查存储后重新核对。',exact=True).first).to_be_visible()
+        expect(page.get_by_text('浏览器无法保存这次操作，审核尚未提交。请检查可用空间后再试。',exact=True).first).to_be_visible()
         print('PASS storage failure prevents sending')
 
         reset(lambda f:setattr(f,'mode','hold'));start();confirm(double=True)
@@ -237,7 +264,7 @@ def main():
             page.reload();expect(page.get_by_test_id('decision-pending')).to_be_visible()
             page.get_by_role('button',name='刷新申请记录',exact=True).click();settled();retained(body)
             if code==20143:
-                expect(page.get_by_role('button',name='原样核对上次处理',exact=True)).to_be_disabled()
+                expect(page.get_by_role('button',name='核对上次审核结果',exact=True)).to_be_disabled()
             assert len(f.posts)==1
         print('PASS 20144/20033/self-review/403/404/20143 retain original intent across refresh')
 
@@ -246,7 +273,7 @@ def main():
         page.reload();expect(page.get_by_test_id('decision-pending')).to_be_visible()
         # GET reports returned, but cannot associate it with this operation key.
         assert records()[0]['body']==body
-        page.get_by_role('button',name='原样核对上次处理',exact=True).click();settled()
+        page.get_by_role('button',name='核对上次审核结果',exact=True).click();settled()
         assert len(f.posts)==2 and f.posts[1][1]==body and len(f.commands)==1 and not records()
         print('PASS lost response + returned GET cannot unlock; exact original replay archives receipt')
 

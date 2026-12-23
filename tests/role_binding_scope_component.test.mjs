@@ -275,23 +275,32 @@ const row = {
   status: "ACTIVE"
 };
 
-test("组件：无组织读取时仍按操作权限开放，并在确认中重显完整范围标识", async () => {
+function verifyScopeDetails(message) {
+  const [description, details] = message.children;
+  assert.match(description.children, /组织名称暂不可用/);
+  assert.doesNotMatch(description.children, /full-organization-id|binding-1/);
+  assert.equal(details.type, "details");
+  assert.ok(!details.props?.open);
+  assert.equal(details.children[0].children, "技术详情（仅排查用）");
+  assert.ok(details.children.some(node => node.children === "组织标识：full-organization-id"));
+}
+test("组件：组织名称不可读时保留操作权限，完整编号只在折叠详情", async () => {
   const f = fixture(row);
   await tick();
   assert.match(
     text(f.root),
-    /组织名称不可用（组织标识：full-organization-id）/
+    /组织名称暂不可用/
   );
   for (const name of ["备注", "暂停", "收回"])
     assert.equal(f.button(name).props.disabled, false);
-  assert.match(text(f.root), /核对完整组织标识/);
+  assert.match(text(f.root), /展开技术详情核对组织编号/);
   f.button("备注").props.onClick();
   f.button("暂停").props.onClick();
   f.button("收回").props.onClick();
   await tick();
   assert.equal(f.messages.length, 3);
   for (const message of f.messages)
-    assert.match(message, /组织标识：full-organization-id/);
+    verifyScopeDetails(message);
   assert.deepEqual(
     f.writes.map(x => x[0]),
     ["update", "update", "delete"]
@@ -330,7 +339,7 @@ test("组件：已失效组织仍可按原权限收回，但暂停状态不能�
   assert.equal(f.button("收回").props.disabled, false);
   f.button("收回").props.onClick();
   await tick();
-  assert.match(f.messages[0], /组织标识：full-organization-id/);
+  verifyScopeDetails(f.messages[0]);
   assert.deepEqual(
     f.writes.map(x => x[0]),
     ["delete"]
@@ -342,6 +351,7 @@ test("已启用的绑定不等于当前生效，任期外与失效组织分别�
   const binding = {};
   const code = compile(file("../src/api/srvf-role-binding.ts"));
   new Function("exports", "require", code)(binding, name => {
+    if (name === "@/api/srvf-error") return { bizErrorMessage: () => "授权失败" };
     assert.equal(name, "@/utils/http");
     return {};
   });
@@ -413,7 +423,7 @@ test("新建绑定不预填会推迟生效的日期，留空由服务端按创�
   });
   try {
     await tick();
-    await f.button("新建范围绑定").props.onClick();
+    await f.button("新增授权").props.onClick();
     await tick();
     assert.equal(f.dialogs.length, 1);
     const form = f.dialogs[0].props.formInline;

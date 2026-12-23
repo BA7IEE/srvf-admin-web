@@ -301,7 +301,6 @@ const advancedCount = computed(
 
     <template #standard="{ row }">
       <div>{{ row.standard.name }}</div>
-      <div class="cell-sub">{{ row.standard.code }}</div>
     </template>
 
     <template #status="{ row }">

@@ -1,3 +1,4 @@
+import { bizErrorMessage } from "@/api/srvf-error";
 import { http } from "@/utils/http";
 
 type Envelope<T> = { code: number; message: string; data: T };
@@ -222,6 +223,6 @@ export function attachmentBizErrorMessage(
   )?.response?.data;
   const code = Number(data?.code);
   if (code === 13016)
-    return "文件内容与它的格式对不上（13016）：常见于把文件改了扩展名再上传。请用原始文件重新选择，别只改后缀";
-  return data?.message ?? fallback;
+    return "文件内容与它的格式对不上，常见于把文件改了扩展名再上传。请用原始文件重新选择，别只改后缀";
+  return bizErrorMessage(error, fallback);
 }

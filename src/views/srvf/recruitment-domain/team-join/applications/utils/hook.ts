@@ -89,8 +89,8 @@ export function useTeamJoinApplications(cycleId: string) {
       label: "队员",
       prop: "memberDisplayName",
       minWidth: 140,
-      formatter: ({ memberDisplayName, memberNo, memberId }) =>
-        memberDisplayName ?? memberNo ?? memberId
+      formatter: ({ memberDisplayName, memberNo }) =>
+        memberDisplayName ?? memberNo ?? "队员信息暂不可用"
     },
     {
       label: "队员编号",
@@ -124,13 +124,13 @@ export function useTeamJoinApplications(cycleId: string) {
 
   function statusMeta(code: string) {
     return {
-      text: TJ_APP_STATUS_LABEL[code] ?? code,
+      text: TJ_APP_STATUS_LABEL[code] ?? "状态待核对",
       type: TJ_APP_STATUS_TAG[code] ?? ("info" as const)
     };
   }
 
   function rowSubject(row: TeamJoinApplication) {
-    return row.memberDisplayName ?? row.memberNo ?? row.memberId;
+    return row.memberDisplayName ?? row.memberNo ?? "队员信息暂不可用";
   }
 
   function canDoGate(row: TeamJoinApplication) {

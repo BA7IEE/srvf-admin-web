@@ -91,12 +91,17 @@ export function useMemberProfile(
     v ? dayjs(v).format("YYYY-MM-DD") : "—";
   const datetime = (v: string | null | undefined) =>
     v ? dayjs(v).format("YYYY-MM-DD HH:mm") : "—";
-  /** 单选字典 code → 中文（空 → 「—」；查不到 → 原 code） */
-  const d = (type: string, code: string | null | undefined) =>
-    dict.label(type, code);
+  /** 单选字典 code → 中文（空 → 「—」；缺少中文名称时不展示内部编号） */
+  const d = (type: string, code: string | null | undefined) => {
+    const name = dict.label(type, code);
+    if (type === "gender" && code === "male") return "男";
+    if (type === "gender" && code === "female") return "女";
+    if (name !== code || /[\p{Script=Han}]/u.test(name)) return name;
+    return "选项名称暂不可用";
+  };
   /** 多选字典 codes → 中文，顿号连接（空数组 → 「—」） */
   const dArr = (type: string, codes: string[] | null | undefined) => {
-    const list = (codes ?? []).map(c => dict.label(type, c));
+    const list = (codes ?? []).map(c => d(type, c));
     return list.length ? list.join("、") : "—";
   };
 
@@ -142,8 +147,8 @@ export function useMemberProfile(
       { label: "QQ", value: txt(p.qq) },
       { label: "微信", value: txt(p.wechat) },
       // 身体（高敏感医疗）
-      { label: "身高", value: num(p.heightCm, "cm") },
-      { label: "体重", value: num(p.weightKg, "kg") },
+      { label: "身高", value: num(p.heightCm, "厘米") },
+      { label: "体重", value: num(p.weightKg, "公斤") },
       { label: "血型", value: d("blood_type", p.bloodTypeCode) },
       { label: "视力", value: txt(p.eyesight) },
       // 车辆

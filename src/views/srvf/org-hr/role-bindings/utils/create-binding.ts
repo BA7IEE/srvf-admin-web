@@ -130,7 +130,7 @@ export function useBindingCreation(
                 positionAssignmentOptions.value = data.items.map(
                   (it: PositionAssignmentItem) => ({
                     id: it.id,
-                    label: `${formatVisibleMember(it.member)} · ${it.position?.name ?? it.positionId} @ ${it.organization?.name ?? it.organizationId}`
+                    label: `${formatVisibleMember(it.member)} · ${it.position?.name ?? "职务名称暂不可用"} · ${it.organization?.name ?? "组织名称暂不可用"}`
                   })
                 );
               }
@@ -144,9 +144,12 @@ export function useBindingCreation(
             const tree = await getOrgTreeOptions();
             if (tree.code === 0) names = collectOrganizationNames(tree.data);
           } catch {
-            // 目录读取失败时保留既有选项名称及唯一标识，不猜测层级。
+            // 目录读取失败时只使用选项本身的名称，不猜测层级。
           }
           if (!isCurrentSession()) return;
+          for (const item of data.items) {
+            if (!names.has(item.id)) names.set(item.id, item.label);
+          }
           orgOptions.value = data.items.map(item => ({
             ...item,
             label: organizationOptionLabel(item.id, item.label, names)
@@ -198,7 +201,7 @@ export function useBindingCreation(
       note: ""
     };
     const dialogOptions: DialogOptions = {
-      title: target ? "授予指定范围角色" : "新建角色绑定",
+      title: target ? "授予指定范围角色" : "新增角色授权",
       width: "800px",
       top: "5vh",
       class: "srvf-form-dialog",
@@ -243,10 +246,10 @@ export function useBindingCreation(
           const preview = await previewRoleBinding(body);
           if (!active()) return;
           if (preview.code !== 0 || !preview.data)
-            throw Error("未取得授权预检结果");
+            throw Error("暂时无法确认能否授权");
           if (preview.data.valid !== true) {
             options.props.conflicts = preview.data.conflicts;
-            message("授权预检未通过，请核对范围和任期", { type: "warning" });
+            message("暂时无法授权，请核对范围和任期", { type: "warning" });
             return;
           }
           if (

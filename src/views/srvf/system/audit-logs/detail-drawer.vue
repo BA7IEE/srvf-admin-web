@@ -46,8 +46,7 @@ function summaryTime(timestamp: string | null | undefined) {
 
 function summaryRole(role: string | null | undefined) {
   if (!role?.trim()) return "未记录";
-  const label = auditActorLabel(role);
-  return label === "未识别角色" ? "未知角色" : label;
+  return auditActorLabel(role);
 }
 
 /** 打码后的 before/after 快照与 extra 元数据都是任意结构，统一走 JSON 缩进展示，不臆造字段级 diff。 */
@@ -135,7 +134,7 @@ onBeforeUnmount(() => {
             summaryLabel(
               detail.event,
               code => auditEvents.get(code),
-              "未知事件"
+              "其他操作"
             )
           }}
         </el-descriptions-item>
@@ -153,12 +152,12 @@ onBeforeUnmount(() => {
             {{ detail.success == null ? "未记录" : "未知结果" }}
           </template>
         </el-descriptions-item>
-        <el-descriptions-item label="资源种类">
+        <el-descriptions-item label="记录类型">
           {{
             summaryLabel(
               detail.resourceType,
               code => auditResources.get(code),
-              "未知资源"
+              "其他记录"
             )
           }}
         </el-descriptions-item>
@@ -168,7 +167,7 @@ onBeforeUnmount(() => {
       </el-descriptions>
 
       <details class="audit-diagnostics">
-        <summary>排查信息</summary>
+        <summary>技术详情（仅排查用）</summary>
         <el-descriptions :column="1" border>
           <el-descriptions-item label="事件原码">
             <code>{{ detail.event || "—" }}</code>
@@ -194,11 +193,11 @@ onBeforeUnmount(() => {
         </el-descriptions>
 
         <template v-if="pretty(detail.context.before)">
-          <div class="section-title">操作前快照（打码后）</div>
+          <div class="section-title">修改前内容</div>
           <pre class="json-block">{{ pretty(detail.context.before) }}</pre>
         </template>
         <template v-if="pretty(detail.context.after)">
-          <div class="section-title">操作后快照（打码后）</div>
+          <div class="section-title">修改后内容</div>
           <pre class="json-block">{{ pretty(detail.context.after) }}</pre>
         </template>
         <template v-if="pretty(detail.context.extra)">

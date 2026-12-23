@@ -1,3 +1,4 @@
+import { optionLabel } from "@/srvf-kit/utils/option-label";
 import { recoverEmptyPage } from "@/srvf-kit/utils/page-reads";
 import { registrationMemberName } from "@/srvf-kit/utils/member-label";
 import { bizErrorMessage } from "@/api/srvf-error";
@@ -86,7 +87,7 @@ export function useApprovalRegistrations(
     queueStatusMeta(
       REG_STATUSES,
       code,
-      dict.label("registration_status", code)
+      optionLabel(dict, "registration_status", code)
     );
 
   const statusOptions = computed(() => [
@@ -204,7 +205,7 @@ export function useApprovalRegistrations(
   /** 审核通过（pending → pass；reviewNote 可空；写操作用每行 activityId；后端拒绝/名额满弹其 message） */
   function handleApprove(row: AdminRegistrationItem) {
     ElMessageBox.prompt(
-      `确定通过「${registrationMemberName(row)}」在「${row.activityTitle ?? row.activityId}」的报名吗？可填写审核备注（可空）。${REGISTRATION_APPROVAL_HINT}`,
+      `确定通过「${registrationMemberName(row)}」在「${row.activityTitle ?? "活动名称暂不可用"}」的报名吗？可填写审核备注（可空）。${REGISTRATION_APPROVAL_HINT}`,
       "审核通过",
       {
         confirmButtonText: "确定通过",
@@ -241,7 +242,7 @@ export function useApprovalRegistrations(
   /** 审核拒绝（pending|waitlisted → reject；reviewNote 必填；后端拒绝弹其 message） */
   function handleReject(row: AdminRegistrationItem) {
     ElMessageBox.prompt(
-      `确定拒绝「${registrationMemberName(row)}」在「${row.activityTitle ?? row.activityId}」的报名吗？请填写拒绝理由。`,
+      `确定拒绝「${registrationMemberName(row)}」在「${row.activityTitle ?? "活动名称暂不可用"}」的报名吗？请填写拒绝理由。`,
       "审核拒绝",
       {
         confirmButtonText: "确定拒绝",
@@ -277,7 +278,7 @@ export function useApprovalRegistrations(
   /** 代取消（pending|pass|waitlisted → cancelled；cancelReason 可空；后端拒绝弹其 message） */
   function handleCancel(row: AdminRegistrationItem) {
     ElMessageBox.prompt(
-      `确定把「${registrationMemberName(row)}」在「${row.activityTitle ?? row.activityId}」的报名改为已取消吗？`,
+      `确定把「${registrationMemberName(row)}」在「${row.activityTitle ?? "活动名称暂不可用"}」的报名改为已取消吗？`,
       "代取消报名",
       {
         confirmButtonText: "确定取消",
@@ -317,7 +318,7 @@ export function useApprovalRegistrations(
       path: "/srvf/activities-domain/activities/:id",
       name: "SrvfActivityCockpit",
       params: { id: row.activityId },
-      meta: { title: `活动 · ${row.activityTitle ?? row.activityId}` }
+      meta: { title: `活动 · ${row.activityTitle ?? "活动名称暂不可用"}` }
     });
     router.push(`/srvf/activities-domain/activities/${row.activityId}`);
   }

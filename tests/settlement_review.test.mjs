@@ -150,7 +150,7 @@ test("same-drawer approval receipt follows the authoritative posting batch", () 
   const pending = { effective: false, statusCode: "preparing" };
   assert.equal(
     settlementReviewReceipt(finalApproval, pending, ""),
-    "终审通过，正在等待账本处理。"
+    "终审通过，正在等待时长入账。"
   );
   assert.equal(
     settlementReviewReceipt(
@@ -166,7 +166,7 @@ test("same-drawer approval receipt follows the authoritative posting batch", () 
       { effective: false, statusCode: "failed" },
       ""
     ),
-    "终审通过，本次账本入账失败。"
+    "终审通过，本次时长入账失败。"
   );
   assert.equal(
     settlementReviewReceipt(
@@ -174,11 +174,11 @@ test("same-drawer approval receipt follows the authoritative posting batch", () 
       { effective: false, statusCode: "voided" },
       ""
     ),
-    "终审通过，入账批次已作废。"
+    "终审通过，本次入账已作废。"
   );
   assert.equal(
     settlementReviewReceipt(finalApproval, pending, "读取失败"),
-    "终审通过，暂时无法确认账本状态。"
+    "终审通过，暂时无法确认时长是否已入账。"
   );
   assert.equal(
     settlementReviewReceipt({ stage: "first", decision: "approve" }, null, ""),

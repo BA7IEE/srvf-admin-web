@@ -1,3 +1,4 @@
+import { bizErrorMessage } from "@/api/srvf-error";
 import { http } from "@/utils/http";
 import type { AccountStatus } from "@/api/srvf-user";
 
@@ -309,9 +310,9 @@ export const getMemberOffboardImpact = (id: string) =>
  */
 const OFFBOARD_BLOCKING_REASON_TEXT: Record<string, string> = {
   "draft-initiator-handoff-required":
-    "还有由 TA 发起、仍是草稿的活动——请先把这些活动改由他人发起，或直接删除草稿。",
+    "这名队员还有活动草稿。请先更换发起人，或删除不再需要的草稿。",
   "active-owner-handoff-required":
-    "还有由 TA 负责的活动尚未结束——请先在活动里把负责人换成别人。",
+    "这名队员负责的活动还没结束，请先在活动中更换负责人。",
   "registration-cleanup-required":
     "还有当前或未来活动的报名——请先取消这些报名，或等活动结束后再办离队。"
 };
@@ -393,10 +394,10 @@ export function memberOffboardBizErrorMessage(
   )?.response?.data;
   const code = Number(data?.code);
   if (code === 15036)
-    return "这个队员绑的登录账号不是普通用户（15036）：管理员账号要到「系统管理 → 用户账号」里处理，离队流程不动它";
+    return "这个队员绑的登录账号不是普通用户，管理员账号要到「系统管理 → 用户账号」里处理，离队流程不动它";
   if (code === 15037)
-    return "该队员还有未移交的活动责任（15037）：请先把他负责或协办的活动移交给别人，再来办离队";
+    return "该队员还有未移交的活动责任，请先把他负责或协办的活动移交给别人，再来办离队";
   if (code === 15038)
-    return "该队员还有当前或未来的活动报名（15038）：请先取消这些报名，再来办离队";
-  return data?.message ?? fallback;
+    return "该队员还有当前或未来的活动报名，请先取消这些报名，再来办离队";
+  return bizErrorMessage(error, fallback);
 }

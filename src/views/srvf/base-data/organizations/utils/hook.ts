@@ -388,7 +388,7 @@ export function useOrganizations() {
       sureBtnLoading: true,
       props: {
         formInline: {
-          currentLabel: `${row.name}${row.code ? `（${row.code}）` : ""}`,
+          currentLabel: row.name,
           parentId: ""
         } as MoveFormModel,
         treeOptions: treeOptionsCache.value

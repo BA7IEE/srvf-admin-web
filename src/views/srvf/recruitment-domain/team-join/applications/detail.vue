@@ -23,7 +23,7 @@ function fmtDt(t?: string | null) {
   <div v-if="app" class="tj-detail">
     <el-descriptions title="申请信息" :column="2" border size="small">
       <el-descriptions-item label="队员">
-        {{ app.memberDisplayName ?? app.memberNo ?? app.memberId }}
+        {{ app.memberDisplayName ?? app.memberNo ?? "队员信息暂不可用" }}
       </el-descriptions-item>
       <el-descriptions-item label="状态">
         <span :title="app.statusCode">
@@ -48,7 +48,14 @@ function fmtDt(t?: string | null) {
         {{ app.targetOrganizationIds.length }}
       </el-descriptions-item>
       <el-descriptions-item label="选定部门">
-        {{ app.selectedOrganizationId ?? "—" }}
+        <span v-if="!app.selectedOrganizationId">未选定</span>
+        <template v-else
+          >已选定，部门名称暂不可用
+          <details>
+            <summary>技术详情（仅排查用）</summary>
+            {{ app.selectedOrganizationId }}
+          </details>
+        </template>
       </el-descriptions-item>
       <el-descriptions-item label="综合评估">
         {{ fmtDt(app.evaluatedAt) }}
@@ -65,12 +72,12 @@ function fmtDt(t?: string | null) {
     </el-descriptions>
 
     <div class="tj-detail__gates-title">
-      考核 gate 实况（{{ app.gates.length }} 项）
+      考核进度（{{ app.gates.length }} 项）
     </div>
     <el-table :data="app.gates" border size="small" row-key="code">
       <el-table-column label="考核项" min-width="140">
         <template #default="{ row }">
-          {{ GATE_LABEL[row.code] ?? row.code }}
+          {{ GATE_LABEL[row.code] ?? "其他考核项" }}
         </template>
       </el-table-column>
       <el-table-column label="类别" min-width="90">

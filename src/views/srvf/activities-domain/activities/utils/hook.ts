@@ -1,3 +1,4 @@
+import { optionLabel } from "@/srvf-kit/utils/option-label";
 import { computed, h, ref, watch, onScopeDispose } from "vue";
 import { pendingActivities } from "./closeout";
 import { useActivityProgress } from "./progress";
@@ -307,7 +308,7 @@ export function useActivities() {
       minWidth: 130,
       align: "left",
       formatter: ({ activityTypeCode }) =>
-        dict.label("activity_type", activityTypeCode)
+        optionLabel(dict, "activity_type", activityTypeCode)
     },
     { label: "地点", prop: "location", minWidth: 140, align: "left" },
     {
@@ -338,7 +339,7 @@ export function useActivities() {
 
   /**
    * 状态 code → 展示元数据：文案优先查 activity_status 字典，字典没有的（如 terminated）
-   * 落 `STATUS_LABEL_FALLBACK`，再没有才回原 code；颜色按 code 给展示色（未知 → info 灰）。
+   * 落 `STATUS_LABEL_FALLBACK`，仍未知时提示核对；颜色按 code 给展示色（未知 → info 灰）。
    */
   function statusMeta(code: string) {
     const fromDict = dict.label("activity_status", code);
@@ -348,7 +349,7 @@ export function useActivities() {
           ? fromDict
           : Object.hasOwn(STATUS_LABEL_FALLBACK, code)
             ? STATUS_LABEL_FALLBACK[code]
-            : code,
+            : "状态待核对",
       type: Object.hasOwn(STATUS_TAG_TYPE, code)
         ? STATUS_TAG_TYPE[code]
         : ("info" as const)
@@ -514,7 +515,7 @@ export function useActivities() {
               // 终态被拒时给准确成因,别让人以为是自己填错了哪一项
               if (isTerminal && Number(err?.response?.data?.code) === 20030) {
                 message(
-                  "已完结 / 已取消 / 已终止的活动不能再修改（20030）：如果确实需要更正，请联系后端管理员",
+                  "活动已完结、取消或终止，不能再修改。如需更正，请联系管理员。",
                   { type: "error", duration: 6000 }
                 );
                 closeLoading();

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { friendlyText } from "@/api/srvf-error";
 import { nextTick, onBeforeUnmount, ref } from "vue";
 import {
   mapConfigured,
@@ -65,7 +66,11 @@ async function start() {
     map = instance;
     ready.value = true;
   } catch (error) {
-    if (request === generation) notice.value = (error as Error).message;
+    if (request === generation)
+      notice.value = friendlyText(
+        (error as Error)?.message,
+        "暂时无法读取地图信息，请稍后再试。"
+      );
   }
 }
 
@@ -84,7 +89,11 @@ async function search() {
         ? "请选择搜索结果"
         : "没有找到这个地点，请换个关键词";
   } catch (error) {
-    if (request === searchGeneration) notice.value = (error as Error).message;
+    if (request === searchGeneration)
+      notice.value = friendlyText(
+        (error as Error)?.message,
+        "暂时无法读取地图信息，请稍后再试。"
+      );
   } finally {
     if (request === searchGeneration) searching.value = false;
   }

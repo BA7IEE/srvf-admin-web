@@ -5,13 +5,13 @@ defineOptions({
 
 /**
  * 权限空态（区别于「暂无数据」空态）：人话主文案 + 联系管理员指引，
- * RBAC 码弱化为小字备查（给管理员排查用，不再当主文案直出）。
+ * 保留原组件参数，页面不展示内部权限标识。
  */
 withDefaults(
   defineProps<{
     /** 被拦下的动作描述，如「查看队员」→ 渲染为「您没有查看队员的权限」 */
     action: string;
-    /** 相关 RBAC 码（原样展示备查；可含多个，如 "a.b.c / .d"） */
+    /** 调用方传入的权限标识 */
     code?: string;
   }>(),
   { code: "" }
@@ -21,9 +21,8 @@ withDefaults(
 <template>
   <el-empty :image-size="80">
     <template #description>
-      <p class="perm-empty-main">您没有{{ action }}的权限</p>
-      <p class="perm-empty-sub">如需使用此功能，请联系管理员开通</p>
-      <p v-if="code" class="perm-empty-code">权限标识：{{ code }}</p>
+      <p class="perm-empty-main">当前账号暂无此操作权限，请联系管理员开通</p>
+      <p class="perm-empty-sub">需要的操作：{{ action }}</p>
     </template>
   </el-empty>
 </template>
@@ -38,12 +37,5 @@ withDefaults(
   margin-top: 4px;
   font-size: 12px;
   color: var(--el-text-color-secondary);
-}
-
-.perm-empty-code {
-  margin-top: 8px;
-  font-family: var(--el-font-family-mono, monospace);
-  font-size: 11px;
-  color: var(--el-text-color-placeholder);
 }
 </style>
