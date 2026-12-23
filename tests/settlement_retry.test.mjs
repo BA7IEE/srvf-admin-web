@@ -29,6 +29,8 @@ function mount(stage, outcome) {
   const calls = [];
   const row = {
     settlementVersionId: "v1",
+    activityId: "event",
+    version: 1,
     reviewStage: stage,
     statusCode: "submitted",
     submittedBy: { id: "organizer" }
@@ -62,15 +64,24 @@ function mount(stage, outcome) {
       return {
         code: 0,
         data: {
-          settlementVersionId: "v1",
+          replayed: outcome === "already-approved",
+          activityId: "event",
+          settlementVersion: data.contributionChanges ? 2 : 1,
+          runStatusAfter:
+            outcome !== "already-approved" && stage === "first"
+              ? "pending_final_review"
+              : "approved",
+          settlementVersionId: data.contributionChanges ? "v2" : "v1",
           stageCode: stage,
           actionCode: action,
           versionStatusAfter:
-            action === "return"
-              ? "returned"
-              : stage === "first"
-                ? "submitted"
-                : "approved"
+            outcome === "already-approved"
+              ? "approved"
+              : action === "return"
+                ? "returned"
+                : stage === "first"
+                  ? "submitted"
+                  : "approved"
         }
       };
     }
@@ -81,7 +92,7 @@ function mount(stage, outcome) {
   });
   const setup = sfc.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
   const exposed =
-    "reviewerId,selected,detail,drawerOpen,dialogOpen,note,pending,decisionError,startDecision,decide,receipt,rows";
+    "reviewerId,selected,detail,drawerOpen,dialogOpen,note,pending,decisionError,startDecision,decide,receipt,rows,editContribution,edits,invalidEdits,openDetail";
   const vm = execute(setup + "\nexport {" + exposed + "};", {
     vue: { ...vue, onMounted: () => {} },
     "element-plus": {},
@@ -170,4 +181,93 @@ test("提示清楚区分只读刷新和重试审核", () => {
   assert.match(sfc, /关闭并刷新列表/);
   assert.match(sfc, /重试退回/);
   assert.match(sfc, /重试通过/);
+});
+
+const person = {
+  participationIdentityId: "person",
+  resultCode: "present",
+  member: { label: "队员甲" },
+  session: { name: "上午" },
+  submittedContributionPoints: "1.00",
+  contributionResultState: "ready",
+  nativeRecognizedContributionPoints: "1.00"
+};
+test("首审调整必须有效并说明理由，重试保持原内容，成功后打开新版本", async () => {
+  const { vm, calls } = mount("first", "503");
+  vm.editContribution(person);
+  const edit = vm.edits.value.get("person");
+  for (const points of ["1.00", "", "1.123", "-1", "1000", "1e2", "0"]) {
+    edit.points = points;
+    edit.reason = points === "0" ? "   " : "复核";
+    vm.startDecision("approve");
+    assert.equal(vm.dialogOpen.value, false);
+  }
+  edit.reason = " 核对纸质表 ";
+  vm.editContribution({
+    ...person,
+    participationIdentityId: "afternoon",
+    contributionResultState: "legacy"
+  });
+  Object.assign(vm.edits.value.get("afternoon"), {
+    points: "0.75",
+    reason: "下午场复核"
+  });
+  vm.startDecision("approve");
+  assert.equal(vm.dialogOpen.value, true);
+  await vm.decide();
+  assert.deepEqual(calls[0].data.contributionChanges, [
+    {
+      participationIdentityId: "person",
+      recognizedContributionPoints: 0,
+      reason: "核对纸质表"
+    },
+    {
+      participationIdentityId: "afternoon",
+      recognizedContributionPoints: 0.75,
+      reason: "下午场复核"
+    }
+  ]);
+  edit.points = "2";
+  await vm.decide();
+  assert.deepEqual(calls[1], calls[0]);
+  assert.equal(vm.selected.value.settlementVersionId, "v2");
+  assert.equal(vm.edits.value.size, 0);
+  assert.match(calls[2].path, /v2\/review-detail$/);
+});
+test("终审只对照原值、调整值与理由；缺席、待核算和退回均不发送改分", async () => {
+  const final = mount("final", "503");
+  final.vm.editContribution(person);
+  assert.equal(final.vm.edits.value.size, 0);
+  assert.match(
+    sfc.replace(/\s+/g, " "),
+    /原提交 {{ row.submittedContributionPoints }} → 一审 {{ row.firstReviewContributionPoints }}/
+  );
+  assert.match(
+    sfc.replace(/\s+/g, " "),
+    /一审修改理由 · {{ row.firstReviewAdjustmentReason }}/
+  );
+  const { vm, calls } = mount("first", "503");
+  vm.editContribution({ ...person, resultCode: "absent" });
+  vm.editContribution({ ...person, contributionResultState: "pending" });
+  assert.equal(vm.edits.value.size, 0);
+  vm.editContribution(person);
+  vm.startDecision("return");
+  vm.note.value = "请核实";
+  await vm.decide();
+  assert.equal("contributionChanges" in calls[0].data, false);
+});
+test("一审改分回执丢失，重试时终审已通过，刷新新版本而不重复审核", async () => {
+  const { vm, calls } = mount("first", "already-approved");
+  vm.editContribution(person);
+  Object.assign(vm.edits.value.get("person"), {
+    points: "1.25",
+    reason: "复核"
+  });
+  vm.startDecision("approve");
+  await vm.decide();
+  await vm.decide();
+  assert.deepEqual(calls[1], calls[0]);
+  assert.equal(vm.pending.value, null);
+  assert.equal(vm.selected.value.statusCode, "approved");
+  assert.equal(vm.selected.value.reviewStage, null);
 });
