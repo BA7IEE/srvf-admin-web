@@ -4,6 +4,10 @@ import type { AxiosError } from "axios";
 import { dayjs } from "element-plus";
 import { bizErrorMessage } from "@/api/srvf-error";
 import {
+  canEditContribution,
+  contributionChanges,
+  contributionError,
+  type ContributionEdit,
   settlementDecisionMayHaveSucceeded,
   settlementReviewClient as api
 } from "@/api/srvf-settlement-review";
@@ -12,7 +16,8 @@ import { hasPerms } from "@/utils/auth";
 import type {
   AdminAttendanceSettlementListItemDto,
   AdminParticipationLedgerEntryDto,
-  AdminSettlementApproveCommandDto,
+  AdminSettlementFirstApproveCommandDto,
+  AdminSettlementFrozenResultDto,
   AdminSettlementPostingBatchDto,
   AdminSettlementReviewDetailDto
 } from "../../../../../.generated/admin/types";
@@ -36,7 +41,7 @@ type PendingReview = {
   versionId: string;
   stage: SettlementStage;
   decision: SettlementDecision;
-  command: AdminSettlementApproveCommandDto;
+  command: AdminSettlementFirstApproveCommandDto;
 };
 
 const pageSize = 20;
@@ -116,6 +121,30 @@ const receiptMessage = computed(() =>
   settlementReviewReceipt(receipt.value, batch.value, batchError.value)
 );
 const pending = shallowRef<PendingReview | null>(null);
+// Edits span all result pages of one frozen version. Retries use only the captured request.
+const edits = ref(new Map<string, ContributionEdit>());
+const invalidEdits = computed(() =>
+  Array.from(edits.value.values()).filter(edit => contributionError(edit))
+);
+function editContribution(row: AdminSettlementFrozenResultDto) {
+  if (
+    stage.value !== "first" ||
+    busy.value ||
+    pending.value ||
+    detailLoading.value ||
+    !canEditContribution(row) ||
+    edits.value.has(row.participationIdentityId)
+  )
+    return;
+  edits.value.set(row.participationIdentityId, {
+    original: row.submittedContributionPoints,
+    label: [row.member?.label || "队员", row.session?.name]
+      .filter(Boolean)
+      .join(" · "),
+    points: row.submittedContributionPoints,
+    reason: ""
+  });
+}
 const dialogOpen = computed({
   get: () => dialog.value !== null,
   set: open => {
@@ -127,6 +156,7 @@ const dialogOpen = computed({
     decisionError.value = "";
     note.value = "";
     drawerOpen.value = false;
+    edits.value.clear();
     selected.value = null;
     detail.value = null;
     detailRequest++;
@@ -268,6 +298,7 @@ watch(
 );
 
 function openDetail(row: ReviewRow) {
+  edits.value.clear();
   selected.value = row;
   drawerOpen.value = true;
   detail.value = null;
@@ -317,6 +348,9 @@ function startDecision(decision: SettlementDecision) {
     dialog.value ||
     busy.value ||
     !stage.value ||
+    (decision === "approve" &&
+      stage.value === "first" &&
+      invalidEdits.value.length) ||
     detailLoading.value ||
     !detail.value
   )
@@ -349,11 +383,19 @@ async function decide() {
       (decision === "return" && !trimmedNote)
     )
       return;
+    const revise =
+      stageValue === "first" && decision === "approve" && edits.value.size > 0;
+    if (revise && invalidEdits.value.length) return;
     request = {
       versionId: value.settlementVersionId,
       decision,
       stage: stageValue,
-      command: reviewCommand(frozen, crypto.randomUUID(), trimmedNote)
+      command: {
+        ...reviewCommand(frozen, crypto.randomUUID(), trimmedNote),
+        ...(revise
+          ? { contributionChanges: contributionChanges(edits.value) }
+          : {})
+      }
     };
     pending.value = request;
   }
@@ -389,7 +431,16 @@ async function decide() {
       return;
     }
     if (
-      result.data?.settlementVersionId !== versionId ||
+      !result.data ||
+      (command.contributionChanges?.length
+        ? !result.data.settlementVersionId ||
+          result.data.settlementVersionId === versionId ||
+          result.data.activityId !== value.activityId ||
+          result.data.settlementVersion !== value.version + 1 ||
+          (!result.data.replayed &&
+            (result.data.versionStatusAfter !== "submitted" ||
+              result.data.runStatusAfter !== "pending_final_review"))
+        : result.data.settlementVersionId !== versionId) ||
       result.data.stageCode !== stage ||
       result.data.actionCode !== decision
     ) {
@@ -398,11 +449,19 @@ async function decide() {
     }
     pending.value = null;
     dialog.value = null;
+    edits.value.clear();
     receipt.value = { stage, decision };
     const updated: ReviewRow = {
       ...value,
+      settlementVersionId: result.data.settlementVersionId,
+      version: result.data.settlementVersion,
       statusCode: result.data.versionStatusAfter,
-      reviewStage: decision === "approve" && stage === "first" ? "final" : null,
+      reviewStage:
+        decision === "approve" &&
+        stage === "first" &&
+        result.data.versionStatusAfter === "submitted"
+          ? "final"
+          : null,
       postingBatchStatusCode: result.data.ledgerPostingBatchStatus
     };
     selected.value = updated;
@@ -628,10 +687,22 @@ onMounted(() => {
                 <span v-else>来源尚未准备</span>
               </template>
             </el-table-column>
-            <el-table-column label="认定贡献" min-width="144">
+            <el-table-column label="认定贡献" min-width="224">
               <template #default="{ row }">
                 <div
-                  v-if="
+                  v-if="row.firstReviewContributionPoints != null"
+                  class="rounded bg-amber-50 p-2 text-amber-950"
+                >
+                  <strong
+                    >原提交 {{ row.submittedContributionPoints }} → 一审
+                    {{ row.firstReviewContributionPoints }} 分</strong
+                  >
+                  <div class="mt-1 whitespace-pre-wrap wrap-break-word">
+                    一审修改理由 · {{ row.firstReviewAdjustmentReason }}
+                  </div>
+                </div>
+                <div
+                  v-else-if="
                     row.contributionResultState === 'legacy' ||
                     (row.contributionResultState === 'ready' &&
                       row.nativeRecognizedContributionPoints !== null)
@@ -652,6 +723,55 @@ onMounted(() => {
                   </div>
                 </div>
                 <span v-else>来源尚未准备</span>
+                <template v-if="stage === 'first' && canEditContribution(row)">
+                  <el-button
+                    v-if="!edits.has(row.participationIdentityId)"
+                    link
+                    type="primary"
+                    :disabled="detailLoading || busy || !!pending"
+                    @click="editContribution(row)"
+                    >调整贡献值</el-button
+                  >
+                  <div v-else class="mt-2">
+                    <el-input
+                      v-model="edits.get(row.participationIdentityId)!.points"
+                      aria-label="调整后贡献值"
+                      inputmode="decimal"
+                      :disabled="busy || !!pending"
+                      ><template #append>分</template></el-input
+                    >
+                    <el-input
+                      v-model="edits.get(row.participationIdentityId)!.reason"
+                      class="mt-2"
+                      aria-label="一审修改理由"
+                      type="textarea"
+                      :rows="2"
+                      maxlength="500"
+                      placeholder="填写修改理由（必填）"
+                      :disabled="busy || !!pending"
+                    />
+                    <div
+                      v-if="
+                        contributionError(
+                          edits.get(row.participationIdentityId)!
+                        )
+                      "
+                      class="mt-1 text-xs text-red-600"
+                    >
+                      {{
+                        contributionError(
+                          edits.get(row.participationIdentityId)!
+                        )
+                      }}
+                    </div>
+                    <el-button
+                      link
+                      :disabled="busy || !!pending"
+                      @click="edits.delete(row.participationIdentityId)"
+                      >取消调整</el-button
+                    >
+                  </div>
+                </template>
               </template>
             </el-table-column>
             <el-table-column label="时长来源" min-width="156">
@@ -710,13 +830,23 @@ onMounted(() => {
             }}
           </p>
           <div v-if="stage" class="mt-4">
+            <p v-if="stage === 'first' && edits.size" class="mb-2">
+              共调整 {{ edits.size }} 项，通过后会生成新版本交终审。
+              <span v-if="invalidEdits.length" class="text-red-600"
+                >请补齐
+                {{ invalidEdits.map(edit => edit.label).join("、") }}
+                的分值和理由。</span
+              >
+            </p>
             <el-button
               :disabled="detailLoading"
               @click="startDecision('return')"
               >{{ stageName(stage) }}退回</el-button
             >
             <el-button
-              :disabled="detailLoading"
+              :disabled="
+                detailLoading || (stage === 'first' && invalidEdits.length > 0)
+              "
               type="primary"
               @click="startDecision('approve')"
               >{{ stageName(stage) }}通过</el-button
@@ -821,6 +951,24 @@ onMounted(() => {
               : "终审通过后会进入账本处理。"
         }}
       </p>
+      <div v-if="stage === 'first' && edits.size" class="mb-3">
+        <p v-if="dialog === 'return'">
+          退回不会保存这 {{ edits.size }} 项调整。
+        </p>
+        <template v-else>
+          <strong>以下 {{ edits.size }} 项调整将生成新版本</strong>
+          <ul class="max-h-56 overflow-auto">
+            <li
+              v-for="[id, edit] in edits"
+              :key="id"
+              class="mt-2 wrap-break-word"
+            >
+              {{ edit.label }} · {{ edit.original }} → {{ edit.points }} 分
+              <div class="text-xs">{{ edit.reason }}</div>
+            </li>
+          </ul>
+        </template>
+      </div>
       <el-form-item
         :label="dialog === 'return' ? '退回原因' : '审核备注（选填）'"
       >
