@@ -3,8 +3,8 @@ import OrganizationIcon from "~icons/ri/community-line";
 const Layout = () => import("@/layout/index.vue");
 
 /**
- * 组织与人事（IA v2 新支柱,蓝图 §5;P1-A 先落组织架构迁入 + 会籍只读两页,
- * 后续 P1-B/C/D 的职务/任职/督导/角色绑定按蓝图逐步补入本组或系统管理组）。
+ * 组织与人事包含组织架构、归属总表、任命记录和分管总表。
+ * 部门归属冲突检查从归属总表进入。
  * meta.auths 为细权限码门控意图标注（fork 范式）;实际守卫在页面级 canRead + 空态。
  */
 export default [

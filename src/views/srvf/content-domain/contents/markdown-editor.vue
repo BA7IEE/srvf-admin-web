@@ -9,7 +9,7 @@ import { message } from "@/utils/message";
 import { uploadContentAttachment } from "@/api/srvf-content";
 
 /**
- * 内容正文 Markdown 编辑器（Vditor 封装,镜像完整版 src/views/markdown/components/Vditor.vue）。
+ * 使用 Vditor 编辑 Markdown 正文，保存时将图片预览地址还原为附件标识。
  * 正文插图走 uploadContentAttachment(signed-URL 三步)。
  * 新建内容尚无草稿 id 时，先走 ensureUploadContentId 自动创建/保存草稿，再继续上传。
  */

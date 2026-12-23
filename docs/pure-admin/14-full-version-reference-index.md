@@ -1,7 +1,7 @@
 # 14 · 完整版参考索引 · vue-pure-admin 演示页 / 组件 / 能力范式 可检索全量枚举
 
 > 本文是本地 **vue-pure-admin 完整版**（开源 60+ 演示页）的 **可检索全量索引**。
-> 用作交互示例，参考边界见 §0。本仓业务页约定见 `src/views/srvf/CLAUDE.md`。
+> 用作交互示例，参考边界见 §0。本仓业务页约定见 `src/views/srvf/AGENTS.md`。
 
 ## 本文适用任务
 
@@ -306,7 +306,7 @@
 
 ## §4 重依赖清单（抄前必看：需人类单独 PR 加依赖）
 
-> ⛔ AI **不得自行** `pnpm add`（`02-ai-rules.md` §13.2.1 / `CLAUDE.md` §4）。下表把「演示页 → 通常依赖的库」对应起来，方便在 PR 描述里向人类提出。
+> ⛔ AI **不得自行** `pnpm add`（`02-ai-rules.md` §13.2.1 / `AGENTS.md` §1）。下表把「演示页 → 通常依赖的库」对应起来，方便在 PR 描述里向人类提出。
 > ⚠️ **库名仅为常识性提示**：抄某页前，让**人类**对照 `<完整版>/package.json` 确认**确切包名与版本**，再由人类执行 `pnpm add`，并走 §13.2.2 单独 PR。本仓**已内置 ECharts**（`main.ts` 默认注释，见 `07` §9.7），用图表通常**无需新增**。
 
 | 演示页 / 组件                                     | 通常依赖（待人类对照 package.json 确认确切包名） |
@@ -340,10 +340,10 @@
 
 ## §5 红线复述（检索到范式后，动手前最后一道闸）
 
-抄完整版**任何**东西时，下面四类一律**只看 UI、不进代码**（详见 `07` §12.4.3 表 + `CLAUDE.md` §9「Forbidden use」）：
+抄完整版**任何**东西时，下面四类一律**只看 UI、不进代码**（见 `AGENTS.md` §1 和 `src/views/srvf/AGENTS.md` 的使用边界）：
 
 1. **接口 / Mock**：完整版 `src/api/*`、`mock/*` 全是演示，**不可作后端契约**。字段真相 = 后端 live `/api/docs-json`（红线 1）。
-2. **动态路由**：`asyncRoutes` / `getMenuList` / `MenuData` 实现**不可抄**、第一阶段**永远禁用**（裁决 2，`src/router/modules/CLAUDE.md`）。
+2. **动态路由**：`asyncRoutes` / `getMenuList` / `MenuData` 实现**不可抄**、第一阶段**永远禁用**（裁决 2，`src/router/modules/AGENTS.md`）。
 3. **多租户**：`tenant` / `package` / `package-menu` 模型**不可抄**（红线 3）。
 4. **RBAC / 业务字段**：`system/*` 的角色/权限 code 体系、`dict/dept/activity` 字段命名**不可抄**（红线 1/4、裁决 3）。
 

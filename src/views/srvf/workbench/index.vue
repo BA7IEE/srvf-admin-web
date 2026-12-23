@@ -30,8 +30,7 @@ defineOptions({
   name: "SrvfWorkbench"
 });
 
-// 与 src/views/schedule/index.vue 同一处理：el-calendar 内部用 dayjs 的 locale 周起点，
-// 全局设为周一开始（幂等调用，和既有 schedule 页不冲突）。
+// el-calendar 沿用 dayjs 的区域设置，将中文日历的每周起始日设为周一。
 // https://github.com/element-plus/element-plus/issues/8007#issuecomment-2229946178
 dayjs.locale("zh-cn", { weekStart: 1 });
 

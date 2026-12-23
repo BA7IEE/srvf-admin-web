@@ -79,7 +79,7 @@ export const useUserStore = defineStore("pure-user", {
     },
     /**
      * 登入（NestJS 真实后端：登录 + 身份 + 权限「三段式」组合）
-     * 见 docs/srvf-api-integration-guide.md §4。
+     * 三段式登录的历史说明见 `docs/archive/srvf-api-integration-guide.md` §4。
      */
     async loginByUsername(data): Promise<LoginResult> {
       suspendRecentSession();
