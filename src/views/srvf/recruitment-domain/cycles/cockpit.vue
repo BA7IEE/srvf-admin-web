@@ -350,9 +350,7 @@ const matchDescriptions = new Map([
       @back="returnFromCockpit"
     >
       <template #title>
-        <h1 class="cockpit-header__name">
-          {{ cycle.year }} · {{ cycle.name }}
-        </h1>
+        <h1 class="srvf-page-title">{{ cycle.year }} · {{ cycle.name }}</h1>
         <el-tag :type="cycle.statusCode === 'open' ? 'success' : 'info'">
           {{ cycleStatusText(cycle.statusCode) }}
         </el-tag>
@@ -500,12 +498,15 @@ const matchDescriptions = new Map([
             </div>
           </details>
         </template>
-        <p v-else-if="!statsLoading" class="m-0 text-sm">
-          暂未取得轮次统计
+        <el-empty
+          v-else-if="!statsLoading"
+          class="srvf-empty-compact"
+          description="暂未取得轮次统计"
+        >
           <el-button link type="primary" @click="loadStats"
             >重新读取统计</el-button
           >
-        </p>
+        </el-empty>
       </el-card>
 
       <template v-if="appCanRead">
@@ -1044,14 +1045,9 @@ const matchDescriptions = new Map([
   margin: 24px 24px 0 !important;
 }
 
-.cockpit-header__name {
-  font-size: 18px;
-  font-weight: 600;
-}
-
 .publicity-summary {
   margin-bottom: 12px;
-  font-size: 13px;
+  font-size: var(--srvf-text-body);
   color: var(--el-text-color-secondary);
 }
 
@@ -1088,7 +1084,7 @@ const matchDescriptions = new Map([
 
   &__title {
     margin-bottom: 6px;
-    font-size: 13px;
+    font-size: var(--srvf-text-body);
     font-weight: 600;
     color: var(--el-text-color-primary);
   }

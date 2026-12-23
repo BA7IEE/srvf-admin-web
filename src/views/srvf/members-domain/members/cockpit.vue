@@ -777,7 +777,7 @@ onMounted(() => {
       @back="returnFromCockpit"
     >
       <template #title>
-        <h1 class="cockpit-header__name">{{ formatVisibleMember(detail) }}</h1>
+        <h1 class="srvf-page-title">{{ formatVisibleMember(detail) }}</h1>
         <el-tag :type="detail.status === 'ACTIVE' ? 'success' : 'info'">
           {{ detail.status === "ACTIVE" ? "在队" : "离队" }}
         </el-tag>
@@ -1722,7 +1722,12 @@ onMounted(() => {
               <p class="contribution-scope">
                 这里显示该队员截至目前的累计数据，不限活动或日期。贡献值按已生效的计分记录和适用规则统计。
               </p>
-              <p v-if="contribEmpty" role="status">暂无已生效的参与记录</p>
+              <el-empty
+                v-if="contribEmpty"
+                role="status"
+                class="srvf-empty-compact"
+                description="暂无已生效的参与记录"
+              />
               <div
                 v-else-if="contribPoints !== null || contribParticipation"
                 class="participation-summary"
@@ -1977,11 +1982,6 @@ onMounted(() => {
   margin-top: 8px;
 }
 
-.cockpit-header__name {
-  font-size: 18px;
-  font-weight: 600;
-}
-
 @media (width <= 640px) {
   :deep(.cockpit-header__title) {
     flex-wrap: wrap;
@@ -2039,7 +2039,7 @@ onMounted(() => {
 
 .account-hint {
   margin-top: 12px;
-  font-size: 13px;
+  font-size: var(--srvf-text-help);
   color: var(--el-text-color-secondary);
 }
 
@@ -2051,13 +2051,13 @@ onMounted(() => {
 
 .contribution-hint {
   margin-top: 12px;
-  font-size: 13px;
+  font-size: var(--srvf-text-help);
   color: var(--el-text-color-secondary);
 }
 
 .contribution-scope {
   margin: 0 0 16px;
-  font-size: 13px;
+  font-size: var(--srvf-text-help);
   color: var(--el-text-color-secondary);
 }
 

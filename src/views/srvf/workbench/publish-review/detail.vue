@@ -12,7 +12,7 @@ import {
   useRoute,
   useRouter
 } from "vue-router";
-import { SrvfDetailShell, SrvfPermEmpty } from "@/srvf-kit";
+import { SrvfDetailShell, SrvfPermEmpty, SrvfStatusTag } from "@/srvf-kit";
 import { getAdminMe, getMyPermissions } from "@/api/user";
 import { useUserStoreHook } from "@/store/modules/user";
 import {
@@ -531,31 +531,57 @@ onBeforeUnmount(() => {
       :found="!!review"
       :not-found-text="error || '未找到该申请或当前不可读取'"
       back-text="返回发布审核工作台"
+      compact
       wrap
       @back="back"
     >
-      <template #title
-        ><h2>{{ title }}</h2>
-        <el-tag v-if="review">{{
-          statusLabels[review.status]
-        }}</el-tag></template
-      >
+      <template #title>
+        <h1 class="srvf-page-title">{{ title }}</h1>
+        <SrvfStatusTag
+          v-if="review"
+          :value="review.status"
+          :label-dict="statusLabels"
+          :tag-dict="{
+            pending: 'warning',
+            approved: 'success',
+            returned: 'danger'
+          }"
+        />
+      </template>
+      <template #actions>
+        <el-button
+          v-if="review"
+          plain
+          :disabled="busy"
+          @click="
+            router.push({
+              name: 'SrvfActivityCockpit',
+              params: { id: review.activityId }
+            })
+          "
+          >查看活动</el-button
+        >
+        <template v-if="review?.status === 'pending'">
+          <el-button
+            type="primary"
+            :disabled="!canApprove"
+            @click="open('approve')"
+          >
+            {{
+              review.requestType === "change" ? "通过活动变更" : "通过并发布"
+            }}
+          </el-button>
+          <el-button :disabled="!canReturn" @click="open('return')"
+            >退回修改</el-button
+          >
+        </template>
+      </template>
       <template #overview>
         <template v-if="review">
           <ReviewSummary :review="review" :changes="changes" />
-          <el-button
-            link
-            type="primary"
-            :disabled="busy"
-            @click="
-              router.push({
-                name: 'SrvfActivityCockpit',
-                params: { id: review.activityId }
-              })
-            "
-            >查看活动</el-button
+          <small class="text-(--el-text-color-secondary)"
+            >这里显示提交审核时的版本。</small
           >
-          <p>这是提交审核时的版本，不是当前草稿。</p>
           <p class="review-outcome">{{ outcome }}</p>
           <div v-if="lastReceipt?.receipt && !pending" class="decision-buttons">
             <el-button
@@ -579,30 +605,12 @@ onBeforeUnmount(() => {
             </el-button>
             <el-button :disabled="busy" @click="back">回列表</el-button>
           </div>
-          <template v-if="review.status === 'pending'">
-            <p
-              v-if="decisionRestriction"
-              :data-testid="selfReview ? 'self-review' : undefined"
-            >
-              {{ decisionRestriction }}
-            </p>
-            <div class="decision-buttons">
-              <el-button
-                type="primary"
-                :disabled="!canApprove"
-                @click="open('approve')"
-              >
-                {{
-                  review.requestType === "change"
-                    ? "通过活动变更"
-                    : "通过并发布"
-                }}
-              </el-button>
-              <el-button :disabled="!canReturn" @click="open('return')"
-                >退回修改</el-button
-              >
-            </div>
-          </template>
+          <p
+            v-if="review.status === 'pending' && decisionRestriction"
+            :data-testid="selfReview ? 'self-review' : undefined"
+          >
+            {{ decisionRestriction }}
+          </p>
         </template>
       </template>
     </SrvfDetailShell>
@@ -645,10 +653,10 @@ onBeforeUnmount(() => {
     <el-card
       v-if="pending"
       shadow="never"
-      class="review-block"
+      class="srvf-panel review-block"
       data-testid="decision-pending"
     >
-      <h3>
+      <h3 class="srvf-subtitle">
         {{
           pending.receipt
             ? "审核已成功，请保存处理结果"
@@ -681,8 +689,10 @@ onBeforeUnmount(() => {
       </p>
     </el-card>
     <template v-if="review">
-      <el-card shadow="never" class="review-block">
-        <h3>申请明细</h3>
+      <el-card shadow="never" class="srvf-panel review-block">
+        <template #header
+          ><h2 class="srvf-section-title">申请明细</h2></template
+        >
         <p v-if="review.affectedMemberCount !== undefined">
           目前受影响的人数：{{
             review.affectedMemberCount
@@ -722,7 +732,7 @@ onBeforeUnmount(() => {
         </el-collapse>
       </el-card>
       <PolicyVersions v-if="boundPolicies" :coverage="boundPolicies" />
-      <el-card shadow="never" class="review-block">
+      <el-card shadow="never" class="srvf-panel review-block">
         <details class="review-record">
           <summary>技术详情（仅排查用）</summary>
           <p

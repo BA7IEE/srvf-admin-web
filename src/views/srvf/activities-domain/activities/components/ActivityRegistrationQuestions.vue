@@ -174,7 +174,11 @@ async function save() {
       >编辑报名表题目</el-button
     >
     <template v-else>
-      <p v-if="!questions.length" class="mb-3 text-sm">还没有自定义题目。</p>
+      <el-empty
+        v-if="!questions.length"
+        class="srvf-empty-compact"
+        description="还没有自定义题目。"
+      />
       <fieldset
         v-for="(question, index) in questions"
         :key="question.fieldCode"

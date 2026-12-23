@@ -18,6 +18,8 @@ withDefaults(
     backText: string;
     /** 头部标题行/操作按钮行是否允许换行（操作按钮较多的页面传 true） */
     wrap?: boolean;
+    /** 宽屏下将返回、标题和操作收进同一行。 */
+    compact?: boolean;
   }>(),
   { wrap: false }
 );
@@ -29,17 +31,21 @@ const emit = defineEmits<{
 
 <template>
   <div>
-    <el-card v-loading="loading" shadow="never" class="mb-2">
-      <el-button
-        link
-        class="mb-2!"
-        :icon="useRenderIcon(ArrowLeftLine)"
-        @click="emit('back')"
-      >
-        {{ backText }}
-      </el-button>
-      <template v-if="found">
-        <div class="cockpit-header" :class="{ 'is-wrap': wrap }">
+    <el-card
+      v-loading="loading"
+      shadow="never"
+      :class="compact ? 'detail-compact' : 'mb-2'"
+    >
+      <div class="detail-toolbar">
+        <el-button
+          link
+          class="detail-back"
+          :icon="useRenderIcon(ArrowLeftLine)"
+          @click="emit('back')"
+        >
+          {{ backText }}
+        </el-button>
+        <div v-if="found" class="cockpit-header" :class="{ 'is-wrap': wrap }">
           <div class="cockpit-header__title">
             <slot name="title" />
           </div>
@@ -47,8 +53,8 @@ const emit = defineEmits<{
             <slot name="actions" />
           </div>
         </div>
-        <slot name="overview" />
-      </template>
+      </div>
+      <slot v-if="found" name="overview" />
       <el-empty v-else-if="!loading" :description="notFoundText" />
     </el-card>
     <slot />
@@ -56,6 +62,48 @@ const emit = defineEmits<{
 </template>
 
 <style scoped lang="scss">
+.detail-toolbar .detail-back {
+  margin-bottom: 8px;
+}
+
+.detail-compact {
+  --el-card-padding: 16px;
+
+  margin-bottom: 12px;
+
+  @media (width > 760px) {
+    .detail-toolbar {
+      display: flex;
+      align-items: center;
+    }
+
+    .detail-back {
+      padding-right: 16px;
+      margin: 0 16px 0 0;
+      border-right: 1px solid var(--el-border-color);
+      border-radius: 0;
+    }
+  }
+
+  .cockpit-header {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .cockpit-header__title {
+    min-width: 0;
+  }
+
+  .cockpit-header__actions {
+    align-items: center;
+    margin-left: auto;
+
+    :deep(.el-button + .el-button) {
+      margin-left: 0;
+    }
+  }
+}
+
 .cockpit-header {
   display: flex;
   align-items: center;

@@ -36,7 +36,7 @@ function open(reviewId: string) {
     aria-label="待审发布申请"
   >
     <div class="list-heading">
-      <h3>待审发布申请</h3>
+      <h2 class="srvf-section-title">待审发布申请</h2>
       <el-button size="small" :disabled="loading" @click="reload">{{
         error ? "重试" : "刷新"
       }}</el-button>
@@ -52,7 +52,7 @@ function open(reviewId: string) {
       <ul v-if="rows.length" class="review-list">
         <li v-for="row in rows" :key="row.id">
           <div class="list-heading">
-            <h4>{{ frozenTitle(row.snapshot) }}</h4>
+            <h3 class="srvf-subtitle">{{ frozenTitle(row.snapshot) }}</h3>
             <el-button link type="primary" @click="open(row.id)"
               >核对申请</el-button
             >
@@ -100,11 +100,6 @@ function open(reviewId: string) {
   align-items: baseline;
   justify-content: space-between;
   overflow-wrap: anywhere;
-}
-
-.list-heading h4 {
-  font-size: 16px;
-  font-weight: 600;
 }
 
 .review-list {

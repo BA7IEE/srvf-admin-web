@@ -241,7 +241,7 @@ onMounted(load);
 
 <template>
   <div class="access-panel">
-    <h2>{{ subject.label }}</h2>
+    <h2 class="srvf-section-title">{{ subject.label }}</h2>
     <div class="flex flex-wrap items-center gap-2">
       <el-button
         v-if="hasPerms('position-assignment.create.record')"
@@ -309,15 +309,19 @@ onMounted(load);
     />
     <div v-loading="loading">
       <section>
-        <h3>当前任职</h3>
-        <p v-if="!canReadPositions">没有查看任职的权限</p>
-        <p
+        <h3 class="srvf-subtitle">当前任职</h3>
+        <el-empty
+          v-if="!canReadPositions"
+          class="srvf-empty-compact"
+          description="没有查看任职的权限"
+        />
+        <el-empty
           v-else-if="
             !positions.length && !failed.includes('在任职务') && !loading
           "
-        >
-          暂无在任职务
-        </p>
+          class="srvf-empty-compact"
+          description="暂无在任职务"
+        />
         <div v-for="row in positions" :key="row.id" class="access-row">
           <strong>{{ row.position?.name || "职务名称不可用" }}</strong>
           <span>{{ row.organization?.name || "组织名称不可用" }}</span>
@@ -325,15 +329,19 @@ onMounted(load);
         </div>
       </section>
       <section>
-        <h3>已授业务角色</h3>
-        <p v-if="!canReadBindings && !canReadGlobal">没有查看角色的权限</p>
-        <p
+        <h3 class="srvf-subtitle">已授业务角色</h3>
+        <el-empty
+          v-if="!canReadBindings && !canReadGlobal"
+          class="srvf-empty-compact"
+          description="没有查看角色的权限"
+        />
+        <el-empty
           v-else-if="
             !roles.length && !extraRoles.length && !failed.length && !loading
           "
-        >
-          暂无可见业务角色
-        </p>
+          class="srvf-empty-compact"
+          description="暂无可见业务角色"
+        />
         <div v-for="row in roles" :key="row.id" class="access-row">
           <strong>{{ row.roleDisplayName }}</strong
           ><span>账号 · 全队</span>
@@ -370,14 +378,14 @@ onMounted(load);
       <span>队务设置 · 角色绑定</span>
       <RouterLink
         v-if="subject.userId"
-        class="text-(--srvf-navy)! dark:text-(--el-color-primary-light-3)! hover:underline"
+        class="srvf-list-link"
         :to="scopedLink('USER', subject.userId)"
         @click="emit('dismiss')"
         >账号授权范围</RouterLink
       >
       <RouterLink
         v-if="subject.memberId"
-        class="text-(--srvf-navy)! dark:text-(--el-color-primary-light-3)! hover:underline"
+        class="srvf-list-link"
         :to="scopedLink('MEMBER', subject.memberId)"
         @click="emit('dismiss')"
         >队员授权范围</RouterLink
@@ -392,15 +400,8 @@ onMounted(load);
   gap: 16px;
 }
 
-.access-panel h2 {
-  font-size: 18px;
-  font-weight: 600;
-}
-
 .access-panel h3 {
   margin-bottom: 8px;
-  font-size: 15px;
-  font-weight: 600;
 }
 
 .access-panel section {

@@ -117,11 +117,18 @@ export function useRegistrations(externalActivityId: string) {
       minWidth: 120,
       formatter: ({ activityPosition }) => activityPosition?.name ?? "—"
     },
-    { label: "状态", prop: "statusCode", minWidth: 110, slot: "statusCode" },
+    {
+      label: "状态",
+      prop: "statusCode",
+      align: "center",
+      minWidth: 110,
+      slot: "statusCode"
+    },
     {
       // 候补位次只有候补态才有;其余状态后端返 null,显示破折号
       label: "候补位次",
       prop: "waitlistPosition",
+      align: "right",
       minWidth: 100,
       formatter: ({ waitlistPosition }) =>
         waitlistPosition == null ? "—" : `第 ${waitlistPosition} 位`
@@ -153,6 +160,7 @@ export function useRegistrations(externalActivityId: string) {
             label: "操作",
             fixed: "right" as const,
             width: 290,
+            align: "right" as const,
             slot: "operation"
           }
         ]

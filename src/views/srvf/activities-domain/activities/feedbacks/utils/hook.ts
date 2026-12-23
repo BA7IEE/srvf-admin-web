@@ -70,7 +70,13 @@ export function useActivityFeedbacks(externalActivityId: string) {
       prop: "label",
       minWidth: 160
     },
-    { label: "星级", prop: "rating", minWidth: 140, slot: "rating" },
+    {
+      label: "星级",
+      prop: "rating",
+      align: "center",
+      minWidth: 140,
+      slot: "rating"
+    },
     {
       label: "评语",
       prop: "comment",

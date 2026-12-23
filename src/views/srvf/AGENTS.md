@@ -1,11 +1,19 @@
 # src/views/srvf — local rules (loaded on demand)
 
+跨仓业务入口见[父目录业务地图](../../../../_cross-repo/README.md)。
+
 本目录是 SRVF 业务页。登录、接口字段和权限以根 `AGENTS.md` §2、§4 的契约和后端 handoff 为准。组件索引见 `docs/pure-admin/14-full-version-reference-index.md`。
 
 ## 优先复用 `src/srvf-kit/`
 
 - [证书工作台](members-domain/certificates-workbench/index.vue)用 `SrvfListPage`、`SrvfFilterBar` 和 `SrvfStatusTag` 组合列表。分页和加载复用 `useSrvfList`，见[列表逻辑](members-domain/certificates-workbench/utils/hook.ts)。
 - 详情页优先使用 `SrvfDetailShell`，见[活动详情](activities-domain/activities/cockpit.vue)。接口报错用 [`bizErrorMessage(error, fallback)`](../../api/srvf-error.ts)。
+
+## UI 铁律
+
+- 优先复用 PureAdmin 的 `PureTableBar`、`pure-table`、`addDialog`、`addDrawer` 和仓内封装。详情用 Element Plus `el-card` 收拢页签，摘要头放状态与右侧操作，字段用带轻边框的 `el-descriptions`，空状态用 `el-empty`。
+- 禁止裸标题、裸段落空状态和硬编码颜色。主按钮与链接跟随主题红，盾蓝只用于图表等辅助视觉。字号只用 18px 页面标题、16px 区块标题、14px 正文及加粗小标题、12px 辅助说明。
+- 筛选用 `SrvfFilterBar` 或紧凑 inline 表单，常规桌面保持单行，标签左置，查询和重置紧跟字段，低频条件折入更多筛选。表格文字默认左对齐。
 
 ## 两种被许可的页面范式（不要为每张表发明第三种）
 

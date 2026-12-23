@@ -302,7 +302,11 @@ async function save() {
           {{ status === "draft" ? "保存本场地点" : "提交本场地点变更审核" }}
         </el-button>
       </div>
-      <p v-if="!rows.length">暂无场次。</p>
+      <el-empty
+        v-if="!rows.length"
+        class="srvf-empty-compact"
+        description="暂无场次。"
+      />
       <el-button class="mt-2" :disabled="busy" @click="open = false"
         >关闭</el-button
       >

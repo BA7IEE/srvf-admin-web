@@ -14,7 +14,11 @@ defineEmits<{ retry: [] }>();
     {{ errorText }}
     <el-button link type="primary" @click="$emit('retry')">重试</el-button>
   </p>
-  <p v-else-if="!loading" class="activity-read-state">{{ emptyText }}</p>
+  <el-empty
+    v-else-if="!loading"
+    class="srvf-empty-compact"
+    :description="emptyText"
+  />
 </template>
 
 <style scoped>

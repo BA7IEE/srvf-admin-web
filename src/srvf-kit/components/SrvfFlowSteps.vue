@@ -13,6 +13,7 @@ withDefaults(
     steps: Array<{ title: string; description?: string }>;
     /** 当前进行到的步骤下标（el-steps 语义:该下标之前的步骤为完成态;传 steps.length 表示全部完成） */
     active: number;
+    simple?: boolean;
     /** 当前步骤的状态:process=进行中(默认) / error=驳回、取消等分支态 */
     processStatus?: "wait" | "process" | "finish" | "error" | "success";
   }>(),
@@ -22,6 +23,7 @@ withDefaults(
 
 <template>
   <el-steps
+    :simple="simple"
     :active="active"
     :process-status="processStatus"
     finish-status="success"
@@ -40,6 +42,17 @@ withDefaults(
 <style scoped lang="scss">
 .srvf-flow-steps {
   padding: 8px 0 4px;
+
+  &.el-steps--simple {
+    padding: 0;
+    background: transparent;
+
+    :deep(.el-step__title) {
+      max-width: none;
+      font-size: var(--srvf-text-body);
+      white-space: nowrap;
+    }
+  }
 
   :deep(.el-step__description) {
     font-size: 12px;

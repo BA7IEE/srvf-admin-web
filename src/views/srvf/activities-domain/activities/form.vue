@@ -574,7 +574,7 @@ defineExpose({ getRef });
 <style scoped>
 .form-section {
   margin: 4px 0 12px;
-  font-size: 13px;
+  font-size: var(--srvf-text-body);
   font-weight: 600;
 }
 

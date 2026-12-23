@@ -157,7 +157,11 @@ function select(value: LocationSelection, note = "") {
         </div>
         <p v-if="error" role="alert" class="text-red-600">{{ error }}</p>
         <div v-if="open" class="place-options">
-          <p v-if="!list.length">还没有常用地点。地图选点后可保存。</p>
+          <el-empty
+            v-if="!list.length"
+            class="srvf-empty-compact"
+            description="还没有常用地点。地图选点后可保存。"
+          />
           <div
             v-for="item in list"
             :key="item.id"

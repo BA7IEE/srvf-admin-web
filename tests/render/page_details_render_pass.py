@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Page detail fixes render pass (local fixtures only).
 
-  * activities list: 状态 column sits directly after 标题 (not hidden under the 操作 column at 1070px)
+  * activities list: 状态与进度 column sits directly after 标题 (not hidden under the 操作 column at 1070px)
   * system settings: 凭证状态 tag shows 已配置 for credentialStatus "configured"
   * settings center: first card is reachable with Tab and Enter navigates to it
 
@@ -82,8 +82,8 @@ def main():
         headers = page.locator(".el-table th").all_inner_texts()
         headers = [h.strip() for h in headers if h.strip()]
         try:
-            assert headers[:2] == ["标题", "状态"], f"first headers {headers[:3]}"
-            print("PASS activities: 标题 then 状态 are the first two columns")
+            assert headers[:2] == ["标题", "状态与进度"], f"first headers {headers[:3]}"
+            print("PASS activities: 标题 then 状态与进度 are the first two columns")
         except AssertionError as err:
             failures.append(f"activities header order: {err}")
             print(f"FAIL activities header order: {err}")

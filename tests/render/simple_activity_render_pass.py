@@ -294,7 +294,11 @@ def main():
         # Independent editable-draft fixture for the remaining save scenarios.
         f.draft.update(statusCode="draft", editable=True, review=None)
         page.reload()
-        expect(page.get_by_text("测试队 / 测试组织 · 尚未提交审核", exact=True)).to_be_visible()
+        summary = page.get_by_test_id("simple-draft").locator(".detail-compact .el-descriptions")
+        for label, value in [("承办组织", "测试队 / 测试组织"), ("发布审核", "尚未提交审核")]:
+            cell = summary.get_by_text(label, exact=True).locator("xpath=following-sibling::td[1]")
+            expect(cell).to_be_visible()
+            expect(cell).to_have_text(value)
         expect(page.get_by_test_id("simple-next-step")).to_contain_text("下方提交发布审核")
         assert not any(path == f"/api/admin/v1/activities/{ID}" for _, path in f.reads)
         for heading in ("基本信息", "报名", "签到与考勤", "收尾"):

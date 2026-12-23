@@ -218,7 +218,7 @@ async function submit() {
 </script>
 <template>
   <el-card v-if="allowed || notice" shadow="never">
-    <h3>发布后变更</h3>
+    <h3 class="srvf-subtitle">发布后变更</h3>
     <template v-if="allowed">
       <p>当前标题：{{ draft.title }}</p>
       <el-input

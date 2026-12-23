@@ -538,7 +538,7 @@ function credentialTag(status?: string | null) {
 }
 
 .settings-status-label {
-  font-size: var(--el-font-size-small);
+  font-size: var(--srvf-text-help);
   font-weight: 500;
   color: var(--el-text-color-regular);
 }

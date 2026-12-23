@@ -72,6 +72,7 @@ async function fixture({
   const ctx = { userId: "u", memberId: "m", draft: structuredClone(data) };
   const ok = value => ({ code: 0, data: value });
   const modules = {
+    "@vueuse/core": { useMediaQuery: () => vue.ref(false) },
     vue: {
       ...vue,
       onBeforeUnmount: () => {},

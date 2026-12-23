@@ -57,7 +57,12 @@ function reset() {
 </script>
 
 <template>
-  <SrvfFilterBar @apply="emit('search')" @reset="reset">
+  <SrvfFilterBar
+    :secondary-active="!!(model.uploadedBy || model.accessLevel)"
+    :advanced-label="model.mime ? '更多筛选（已选）' : undefined"
+    @apply="emit('search')"
+    @reset="reset"
+  >
     <el-form-item label="归属类型">
       <el-select
         v-model="model.ownerType"
@@ -107,69 +112,72 @@ function reset() {
         />
       </el-select>
     </el-form-item>
-    <el-form-item v-if="canSearchUsers" label="上传人">
-      <el-select
-        v-model="model.uploadedBy"
-        placeholder="输入账号名或昵称"
-        remote
-        filterable
-        clearable
-        value-on-clear=""
-        :remote-method="uploader.search"
-        :loading="uploader.loading.value"
-        :no-data-text="uploader.emptyText.value"
-        :no-match-text="uploader.emptyText.value"
-      >
-        <el-option
-          v-if="
-            model.uploadedBy &&
-            !uploader.options.value.some(o => o.id === model.uploadedBy)
-          "
-          :value="model.uploadedBy"
-          label="已选账号"
-        />
-        <el-option
-          v-for="option in uploader.options.value"
-          :key="option.id"
-          :value="option.id"
-          :label="option.label"
-        />
-      </el-select>
-    </el-form-item>
-    <el-form-item label="访问范围">
-      <el-select
-        v-model="model.accessLevel"
-        placeholder="全部访问范围"
-        clearable
-        value-on-clear=""
-      >
-        <el-option
-          v-for="[value, label] in accessOptions"
-          :key="value"
-          :value="value"
-          :label="label"
-        />
-      </el-select>
-    </el-form-item>
-    <template #advanced>
-      <details>
-        <summary class="cursor-pointer">技术详情（仅排查用）</summary>
-        <el-form-item label="归属类型编号">
-          <el-input v-model="model.ownerType" clearable />
-        </el-form-item>
-        <el-form-item label="归属对象编号">
-          <el-input v-model="model.ownerId" clearable />
-        </el-form-item>
-        <el-form-item label="上传账号编号">
-          <el-input v-model="model.uploadedBy" clearable />
-        </el-form-item>
-        <el-form-item label="文件格式">
-          <el-input
-            v-model="model.mime"
-            placeholder="请输入完整的文件格式名称"
-            clearable
+    <template #secondary>
+      <el-form-item v-if="canSearchUsers" label="上传人">
+        <el-select
+          v-model="model.uploadedBy"
+          placeholder="输入账号名或昵称"
+          remote
+          filterable
+          clearable
+          value-on-clear=""
+          :remote-method="uploader.search"
+          :loading="uploader.loading.value"
+          :no-data-text="uploader.emptyText.value"
+          :no-match-text="uploader.emptyText.value"
+        >
+          <el-option
+            v-if="
+              model.uploadedBy &&
+              !uploader.options.value.some(o => o.id === model.uploadedBy)
+            "
+            :value="model.uploadedBy"
+            label="已选账号"
           />
-        </el-form-item></details
-    ></template>
+          <el-option
+            v-for="option in uploader.options.value"
+            :key="option.id"
+            :value="option.id"
+            :label="option.label"
+          />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="访问范围">
+        <el-select
+          v-model="model.accessLevel"
+          placeholder="全部访问范围"
+          clearable
+          value-on-clear=""
+        >
+          <el-option
+            v-for="[value, label] in accessOptions"
+            :key="value"
+            :value="value"
+            :label="label"
+          />
+        </el-select>
+      </el-form-item>
+    </template>
+    <template #advanced>
+      <small class="text-(--el-text-color-secondary)"
+        >技术详情（仅排查用）</small
+      >
+      <el-form-item label="归属类型编号">
+        <el-input v-model="model.ownerType" clearable />
+      </el-form-item>
+      <el-form-item label="归属对象编号">
+        <el-input v-model="model.ownerId" clearable />
+      </el-form-item>
+      <el-form-item label="上传账号编号">
+        <el-input v-model="model.uploadedBy" clearable />
+      </el-form-item>
+      <el-form-item label="文件格式">
+        <el-input
+          v-model="model.mime"
+          placeholder="请输入完整的文件格式名称"
+          clearable
+        />
+      </el-form-item>
+    </template>
   </SrvfFilterBar>
 </template>

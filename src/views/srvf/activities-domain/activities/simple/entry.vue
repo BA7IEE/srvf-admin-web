@@ -6,6 +6,8 @@ import { useRouter } from "vue-router";
 import { addDialog, closeDialog } from "@/components/ReDialog";
 import { hasPerms } from "@/utils/auth";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
+import ArrowDown from "~icons/ep/arrow-down";
+import AddFill from "~icons/ri/add-circle-line";
 import RefreshIcon from "~icons/ri/refresh-line";
 import { getAdminMe } from "@/api/user";
 import {
@@ -69,6 +71,18 @@ const recent = computed(() => {
   const listed = new Set(managedDrafts.value.map(row => row.activityId));
   return rows.value.filter(row => row.local && !listed.has(row.id));
 });
+// 空草稿只占工具栏一行。保持展开状态，继续沿用原有的加载和轮询条件。
+const draftsEmpty = computed(
+  () =>
+    !loading.value &&
+    !error.value &&
+    !recent.value.length &&
+    (!hasMember.value ||
+      (!managedLoading.value &&
+        !managedError.value &&
+        !managedTotal.value &&
+        !managedDrafts.value.length))
+);
 const canCreate = computed(() => hasPerms("activity.create.record"));
 const store = () =>
   recoveryStore(localStorage, sessionStorage, location.origin, userId.value);
@@ -329,29 +343,59 @@ defineExpose({ openCreate });
 </script>
 
 <template>
-  <div class="mb-3" data-testid="simple-entry">
-    <div class="flex flex-wrap items-center gap-2">
-      <el-button
-        v-if="canCreate"
-        type="primary"
-        :disabled="loading || !userId || !!error"
-        @click="openCreate"
-      >
-        {{ pending ? "继续上次创建" : "新建活动" }}
-      </el-button>
-      <el-button
-        v-if="hasPerms('activity-template.read.catalog')"
-        :disabled="loading || !userId"
-        @click="openTemplateManager(userId)"
-        >管理常用模板</el-button
-      >
-      <el-button
-        aria-controls="activity-recent-drafts"
-        :aria-expanded="recentOpen"
-        @click="toggleRecent"
-      >
-        我的草稿
-      </el-button>
+  <el-card class="draft-card mb-3" shadow="never" data-testid="simple-entry">
+    <div class="draft-toolbar">
+      <div class="draft-heading">
+        <h2 class="srvf-subtitle">
+          <el-button
+            link
+            class="draft-toggle"
+            aria-controls="activity-recent-drafts"
+            :aria-expanded="recentOpen"
+            @click="toggleRecent"
+          >
+            我的草稿
+            <el-icon class="ml-1" :class="{ 'rotate-180': recentOpen }"
+              ><ArrowDown
+            /></el-icon>
+          </el-button>
+        </h2>
+        <el-empty
+          v-if="draftsEmpty"
+          v-show="recentOpen"
+          id="activity-recent-drafts"
+          class="srvf-empty-compact"
+          :image-size="24"
+          role="status"
+          description="还没有草稿。"
+        />
+        <el-button
+          v-if="recentOpen && !error"
+          link
+          :loading="loading"
+          :icon="useRenderIcon(RefreshIcon)"
+          aria-label="刷新草稿"
+          title="刷新草稿"
+          @click="load"
+        />
+      </div>
+      <el-space wrap>
+        <el-button
+          v-if="hasPerms('activity-template.read.catalog')"
+          :disabled="loading || !userId"
+          @click="openTemplateManager(userId)"
+          >管理常用模板</el-button
+        >
+        <el-button
+          v-if="canCreate"
+          type="primary"
+          :icon="useRenderIcon(AddFill)"
+          :disabled="loading || !userId || !!error"
+          @click="openCreate"
+        >
+          {{ pending ? "继续上次创建" : "新建活动" }}
+        </el-button>
+      </el-space>
     </div>
     <div v-if="error" class="mt-2 flex flex-wrap items-center gap-2">
       <p class="text-sm text-(--el-color-danger)" role="alert">
@@ -367,12 +411,12 @@ defineExpose({ openCreate });
       title="上次创建的结果还没确认，请点「继续上次创建」，避免重复提交。"
     />
     <div
+      v-if="!draftsEmpty"
       v-show="recentOpen"
       id="activity-recent-drafts"
-      class="mt-2 rounded border border-(--el-border-color-lighter) p-3"
+      class="draft-list"
     >
-      <section v-if="hasMember" class="mb-3 space-y-2">
-        <h3 class="font-medium">我的草稿</h3>
+      <section v-if="hasMember" class="space-y-2">
         <span
           v-if="rows.some(row => row.inReview)"
           class="text-sm text-(--el-text-color-secondary)"
@@ -385,11 +429,11 @@ defineExpose({ openCreate });
           >
         </div>
         <p v-else-if="managedLoading" role="status">正在读取本人草稿…</p>
-        <p v-else-if="!managedDrafts.length && !recent.length">
-          {{
-            managedTotal ? "这页没有你发起的草稿，试试翻页。" : "还没有草稿。"
-          }}
-        </p>
+        <el-empty
+          v-else-if="!managedDrafts.length && !recent.length"
+          class="srvf-empty-compact"
+          description="这页没有你发起的草稿，试试翻页。"
+        />
         <ul v-if="managedDrafts.length" class="space-y-1">
           <li v-for="row in managedDrafts" :key="row.activityId">
             <RouterLink
@@ -437,32 +481,8 @@ defineExpose({ openCreate });
           @current-change="loadManagedDrafts"
         />
       </section>
-      <div class="flex-bc flex-wrap gap-2">
-        <p class="text-sm text-(--el-text-color-secondary)">
-          <span v-if="recent.length">最近打开</span>
-        </p>
-        <el-button
-          v-if="!error"
-          link
-          type="primary"
-          :loading="loading"
-          :icon="useRenderIcon(RefreshIcon)"
-          @click="load"
-          >刷新草稿</el-button
-        >
-      </div>
-      <template v-if="!error">
-        <p v-if="loading" class="mt-2 text-sm" role="status">
-          正在读取草稿记录…
-        </p>
-        <p
-          v-else-if="!recent.length && !hasMember"
-          class="mt-2 text-sm"
-          role="status"
-        >
-          还没有草稿。
-        </p>
-      </template>
+      <p v-if="!error && loading" role="status">正在读取草稿记录…</p>
+      <h3 v-if="recent.length" class="srvf-subtitle">最近打开</h3>
       <ul v-if="recent.length" class="mt-2 space-y-3">
         <li
           v-for="row in recent"
@@ -477,7 +497,10 @@ defineExpose({ openCreate });
             >
               {{ row.draft.title }}
             </el-button>
-            <el-tag>{{ statusLabel(row.draft.statusCode) }}</el-tag>
+            <el-tag
+              :type="row.draft.statusCode === 'published' ? 'success' : 'info'"
+              >{{ statusLabel(row.draft.statusCode) }}</el-tag
+            >
             <span>{{ reviewLabel(row.draft.review) }}</span>
           </template>
           <template v-else-if="row.managedTitle">
@@ -507,5 +530,52 @@ defineExpose({ openCreate });
         </li>
       </ul>
     </div>
-  </div>
+  </el-card>
 </template>
+
+<style scoped>
+.draft-card :deep(.el-card__body) {
+  padding: 12px 16px;
+}
+
+.draft-toolbar,
+.draft-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.draft-toolbar {
+  justify-content: space-between;
+}
+
+.draft-toggle.el-button {
+  font-size: inherit;
+  font-weight: inherit;
+  color: var(--el-text-color-primary);
+}
+
+.draft-heading .srvf-empty-compact {
+  --el-empty-padding: 0;
+}
+
+.draft-list:not(:empty) {
+  padding-top: 12px;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.draft-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  min-height: 32px;
+}
+
+.draft-list :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+</style>

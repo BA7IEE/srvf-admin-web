@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useMediaQuery } from "@vueuse/core";
 import { reviewGrades } from "./qualification-rules";
 import type { PublishReview } from "@/api/srvf-activity-publish-review";
 import {
@@ -11,6 +12,7 @@ import {
 } from "./snapshot";
 
 defineOptions({ name: "SrvfPublishReviewSummary" });
+const narrow = useMediaQuery("(max-width: 960px)");
 const props = defineProps<{ review: PublishReview; changes?: FrozenFact[] }>();
 const activity = computed(() =>
   objectValue(props.review.snapshot.activity)
@@ -77,44 +79,47 @@ function previewChange(before: string, after: string) {
 </script>
 
 <template>
-  <dl class="summary">
-    <div>
-      <dt>提交人</dt>
-      <dd>{{ review.submittedByDisplayName || "名称暂不可用" }}</dd>
-    </div>
-    <div>
-      <dt>承办组织</dt>
-      <dd>{{ review.organizationDisplayName || "名称暂不可用" }}</dd>
-    </div>
-    <div>
-      <dt>提交时间</dt>
-      <dd>{{ formatReviewTime(review.submittedAt) || "时间暂不可用" }}</dd>
-    </div>
-    <div>
-      <dt>活动时间</dt>
-      <dd>
-        {{ formatReviewTime(activity.startAt) || "开始时间暂不可用" }} 至
-        {{ formatReviewTime(activity.endAt) || "结束时间暂不可用" }}
-      </dd>
-    </div>
-    <div>
-      <dt>活动可见范围</dt>
-      <dd data-testid="review-activity-visibility">
+  <el-descriptions
+    border
+    class="srvf-facts summary"
+    :column="narrow ? 1 : 2"
+    :label-width="116"
+  >
+    <el-descriptions-item label="提交人">{{
+      review.submittedByDisplayName || "名称暂不可用"
+    }}</el-descriptions-item>
+    <el-descriptions-item label="承办组织">{{
+      review.organizationDisplayName || "名称暂不可用"
+    }}</el-descriptions-item>
+    <el-descriptions-item label="提交时间">{{
+      formatReviewTime(review.submittedAt) || "时间暂不可用"
+    }}</el-descriptions-item>
+    <el-descriptions-item label="活动时间">
+      {{ formatReviewTime(activity.startAt) || "开始时间暂不可用" }} 至
+      {{ formatReviewTime(activity.endAt) || "结束时间暂不可用" }}
+    </el-descriptions-item>
+    <el-descriptions-item label="活动可见范围">
+      <span data-testid="review-activity-visibility">
         {{
           frozenActivityVisibility(activity.visibilityCode) ||
           "可见范围暂不可用"
         }}
-      </dd>
-    </div>
-    <div v-if="grades">
-      <dt>队员等级限制</dt>
-      <dd data-testid="review-activity-grades">{{ grades }}</dd>
-    </div>
-    <div class="summary-change">
-      <dt>{{ review.requestType === "initial" ? "申请内容" : "本次变更" }}</dt>
-      <dd v-if="review.requestType === 'initial'">初次发布 · {{ type }}</dd>
-      <dd v-else-if="!changePreview.entries.length">暂不能完整核对变更内容</dd>
-      <dd v-else>
+      </span>
+    </el-descriptions-item>
+    <el-descriptions-item v-if="grades" label="队员等级限制">
+      <span data-testid="review-activity-grades">{{ grades }}</span>
+    </el-descriptions-item>
+    <el-descriptions-item
+      :label="review.requestType === 'initial' ? '申请内容' : '本次变更'"
+      :span="narrow ? 1 : 2"
+    >
+      <template v-if="review.requestType === 'initial'"
+        >初次发布 · {{ type }}</template
+      >
+      <template v-else-if="!changePreview.entries.length"
+        >暂不能完整核对变更内容</template
+      >
+      <template v-else>
         <ul class="change-preview">
           <li v-for="entry in changePreview.entries" :key="entry.label">
             {{ entry.label }}：{{ entry.text }}
@@ -123,38 +128,14 @@ function previewChange(before: string, after: string) {
         <span v-if="changePreview.remaining > 0">
           另有 {{ changePreview.remaining }} 项，见完整变更
         </span>
-      </dd>
-    </div>
-  </dl>
+      </template>
+    </el-descriptions-item>
+  </el-descriptions>
 </template>
 
-<style scoped lang="scss">
+<style scoped>
 .summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
-  gap: 4px 16px;
-  margin: 8px 0;
-  line-height: 1.45;
-}
-
-.summary div {
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
-}
-
-.summary dt {
-  flex: none;
-  color: var(--el-text-color-secondary);
-}
-
-.summary dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.summary-change {
-  grid-column: 1 / -1;
+  margin: 12px 0;
 }
 
 .change-preview {
@@ -164,11 +145,5 @@ function previewChange(before: string, after: string) {
   padding: 0;
   margin: 0;
   list-style: none;
-}
-
-@media (width >= 1200px) {
-  .summary {
-    grid-template-columns: 1fr 1fr 1.6fr 2.7fr;
-  }
 }
 </style>

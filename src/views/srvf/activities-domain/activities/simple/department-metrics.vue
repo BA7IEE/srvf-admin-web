@@ -168,7 +168,7 @@ async function save() {
 </script>
 <template>
   <el-card class="mt-3" shadow="never">
-    <h2 class="mb-2 font-semibold">成果要求</h2>
+    <h2 class="srvf-section-title mb-2!">成果要求</h2>
     <p class="mb-2">
       发起人还没有选好成果要求时，可以在这里帮他补上。已有的选择会保留。
     </p>

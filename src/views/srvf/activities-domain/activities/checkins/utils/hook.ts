@@ -57,6 +57,7 @@ export function useActivityCheckIns(externalActivityId: string) {
       // 只给距离不给坐标是后端的安全设计,页头已说明
       label: "签到距离",
       prop: "checkInDistance",
+      align: "right",
       minWidth: 110,
       formatter: ({ checkInDistance }) =>
         checkInDistance ? `${checkInDistance} 米` : "—"
@@ -64,6 +65,7 @@ export function useActivityCheckIns(externalActivityId: string) {
     {
       label: "签退距离",
       prop: "checkOutDistance",
+      align: "right",
       minWidth: 110,
       formatter: ({ checkOutDistance }) =>
         checkOutDistance ? `${checkOutDistance} 米` : "—"

@@ -684,7 +684,7 @@ onMounted(() => {
       <div v-if="scope.activityId" class="mb-3 flex items-center gap-3">
         <span>仅查看所选活动的结算记录</span>
         <RouterLink
-          class="text-(--srvf-navy)! dark:text-(--el-color-primary-light-3)! hover:underline"
+          class="srvf-list-link"
           :to="{
             path: '/srvf/workbench/approvals',
             query: { task: 'settlements' }
@@ -790,14 +790,14 @@ onMounted(() => {
       size="min(1120px, 100%)"
     >
       <div v-if="selected" v-loading="detailLoading">
-        <h2 ref="drawerHeading" class="mb-2 text-lg font-semibold">
+        <h2 ref="drawerHeading" class="srvf-section-title mb-2!">
           {{ selected.activityTitle }}
         </h2>
         <p class="mb-3">
           第 {{ selected.version }} 次提交 · {{ displayStatus }}
         </p>
         <RouterLink
-          class="mr-3 text-(--srvf-navy)! dark:text-(--el-color-primary-light-3)! hover:underline"
+          class="mr-3 srvf-list-link"
           :to="{
             name: 'SrvfActivityCockpit',
             params: { id: selected.activityId }
@@ -878,7 +878,7 @@ onMounted(() => {
             :closable="false"
             show-icon
           />
-          <h3 class="mt-5 mb-2 text-base font-semibold">送审时的逐场次结果</h3>
+          <h3 class="srvf-subtitle mt-5! mb-2!">送审时的逐场次结果</h3>
           <el-table
             v-if="detail.results"
             :data="detail.results.items"
@@ -1077,7 +1077,7 @@ onMounted(() => {
             >
           </div>
           <template v-if="detail.version.statusCode === 'approved'">
-            <h3 class="mt-5 mb-2 text-base font-semibold">时长入账</h3>
+            <h3 class="srvf-subtitle mt-5! mb-2!">时长入账</h3>
             <el-alert
               v-if="batchError"
               :title="batchError"
@@ -1099,7 +1099,7 @@ onMounted(() => {
               >
             </template>
             <template v-if="showLedger && batch?.effective">
-              <h4 class="mt-3 mb-2 font-semibold">已生效时长明细</h4>
+              <h4 class="srvf-subtitle mt-3! mb-2!">已生效时长明细</h4>
               <el-alert
                 v-if="ledgerError"
                 :title="ledgerError"

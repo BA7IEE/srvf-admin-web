@@ -329,7 +329,11 @@ onBeforeUnmount(() => {
             {{ describe(code) }}
           </li>
         </ul>
-        <p v-else>还没有分配权限</p>
+        <el-empty
+          v-else
+          class="srvf-empty-compact"
+          description="还没有分配权限"
+        />
       </template>
       <details v-if="transferData.length" class="mt-3">
         <summary>技术详情（仅排查用）</summary>

@@ -23,9 +23,9 @@ let resizeObserver: ResizeObserver | null = null;
 function render() {
   if (!chart || !chartRef.value) return;
   // Canvas needs the resolved color token for both the series and its legend.
-  const activityColor =
-    getComputedStyle(chartRef.value).getPropertyValue("--srvf-navy").trim() ||
-    "#1f3a68";
+  const activityColor = getComputedStyle(chartRef.value)
+    .getPropertyValue("--srvf-navy")
+    .trim();
   chart.setOption(
     {
       tooltip: {
@@ -105,6 +105,6 @@ watch(() => [props.months, props.activityCounts], render, { deep: true });
 <style scoped>
 .monthly-chart {
   width: 100%;
-  height: 340px;
+  height: clamp(216px, 30vh, 280px);
 }
 </style>

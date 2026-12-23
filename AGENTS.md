@@ -1,5 +1,7 @@
 # AGENTS.md — SRVF 管理后台协作规则
 
+跨仓业务入口见[父目录业务地图](../_cross-repo/README.md)。
+
 ## 分层快测梯子
 
 1. **只改文档、规则或注释**，本地只做轻量校验。用 `git diff --check` 检查差异，核对引用和注释。改协作规则时再跑 `node .claude/hooks/readtax.mjs`、`node .claude/hooks/harness-doctor.mjs` 和 `node .claude/hooks/harness.test.mjs`。
@@ -10,6 +12,12 @@
 
 - 从 [`src/srvf-kit/`](src/srvf-kit/index.ts)（`@/srvf-kit`）引入列表页 `SrvfListPage`、筛选栏 `SrvfFilterBar`、详情页框架 `SrvfDetailShell` 和状态标签 `SrvfStatusTag`。列表加载与分页用 `useSrvfList`。
 - 接口报错统一用 [`src/api/srvf-error.ts`](src/api/srvf-error.ts) 的 `bizErrorMessage(error, fallback)` 生成提示，传入当前操作的中文兜底文案。
+
+## UI 铁律
+
+- 优先复用 PureAdmin 的 `PureTableBar`、`pure-table`、`addDialog`、`addDrawer` 和仓内封装。详情用 Element Plus `el-card` 收拢页签，摘要头放状态与右侧操作，字段用带轻边框的 `el-descriptions`，空状态用 `el-empty`。
+- 禁止裸标题、裸段落空状态和硬编码颜色。主按钮与链接跟随主题红，盾蓝只用于图表等辅助视觉。字号只用 18px 页面标题、16px 区块标题、14px 正文及加粗小标题、12px 辅助说明。
+- 筛选用 `SrvfFilterBar` 或紧凑 inline 表单，常规桌面保持单行，标签左置，查询和重置紧跟字段，低频条件折入更多筛选。表格文字默认左对齐。
 
 ## 已拍板现状
 

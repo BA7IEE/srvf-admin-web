@@ -76,7 +76,32 @@ watch(
 
 <template>
   <div>
-    <div ref="mount" />
+    <div ref="mount" class="activity-markdown" />
     <p v-if="error" role="status">详情预览暂时不可用。</p>
   </div>
 </template>
+
+<style scoped>
+.activity-markdown :deep(.vditor-reset) {
+  font-size: var(--srvf-text-body);
+  line-height: 1.5;
+  color: var(--el-text-color-regular);
+  background: transparent;
+}
+
+.activity-markdown :deep(.vditor-reset h1) {
+  font-size: var(--srvf-text-page);
+}
+
+.activity-markdown :deep(.vditor-reset h2) {
+  font-size: var(--srvf-text-section);
+}
+
+.activity-markdown :deep(.vditor-reset :is(h3, h4, h5, h6)) {
+  font-size: var(--srvf-text-body);
+}
+
+.activity-markdown :deep(.vditor-reset a) {
+  color: var(--srvf-link-color);
+}
+</style>

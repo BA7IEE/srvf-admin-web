@@ -76,16 +76,19 @@ export function useActivityReconciliation(externalActivityId: string) {
     {
       label: "服务时段数",
       prop: "recordCount",
+      align: "right",
       minWidth: 110
     },
     {
       label: "已提交时段数",
       prop: "approvedRecordCount",
+      align: "right",
       minWidth: 120
     },
     {
       label: "正式时长",
       prop: "totalServiceHours",
+      align: "right",
       minWidth: 110,
       formatter: ({ totalServiceHours }) =>
         totalServiceHours ? `${totalServiceHours} 小时` : "—"

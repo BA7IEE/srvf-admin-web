@@ -420,7 +420,7 @@ onMounted(() => {
 }
 
 .gate-title {
-  font-size: 15px;
+  font-size: var(--srvf-text-section);
   font-weight: 600;
 }
 
@@ -466,7 +466,7 @@ onMounted(() => {
 }
 
 .funnel-value {
-  font-size: 22px;
+  font-size: var(--srvf-text-page);
   font-weight: 700;
   line-height: 1.2;
 }

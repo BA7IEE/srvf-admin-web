@@ -163,7 +163,7 @@ onMounted(() => {
 }
 
 .setup-card__title {
-  font-size: 15px;
+  font-size: var(--srvf-text-section);
   font-weight: 600;
 }
 
@@ -184,7 +184,7 @@ onMounted(() => {
 }
 
 .setup-card__label {
-  font-size: 13px;
+  font-size: var(--srvf-text-body);
   font-weight: 600;
 }
 

@@ -40,6 +40,9 @@ class NavFixture(Fixture):
         self.permissions = PERMISSIONS
 
     def route(self, route):
+        if urlsplit(route.request.url).path == "/api/system/v1/rbac/me/permissions":
+            body = {"code": 0, "message": "ok", "data": {"permissions": self.permissions}}
+            return route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
         if urlsplit(route.request.url).path == "/api/admin/v1/me":
             body = {"code": 0, "message": "ok", "data": {
                 "userId": self.user, "username": "fixture", "email": None, "nickname": "测试组织者",

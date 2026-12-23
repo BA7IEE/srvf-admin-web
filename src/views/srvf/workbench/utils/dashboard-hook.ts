@@ -17,11 +17,10 @@ const TREND_TOP_TYPES = 4;
 const FETCH_PAGE_SIZE = 100;
 const FETCH_MAX_PAGES = 5;
 
-function tokenColor(varName: string, fallback: string) {
-  const v = getComputedStyle(document.documentElement)
+function tokenColor(varName: string) {
+  return getComputedStyle(document.documentElement)
     .getPropertyValue(varName)
     .trim();
-  return v || fallback;
 }
 
 /** 本地周一起点（不依赖 dayjs 全局 locale/周起点配置，自算，避免隐式假设）。 */
@@ -136,10 +135,10 @@ export function useWorkbenchDashboard() {
       }
 
       const palette = [
-        tokenColor("--srvf-red", "#C4001B"),
-        tokenColor("--srvf-navy", "#19478A"),
-        tokenColor("--srvf-gold", "#C9A24A"),
-        tokenColor("--srvf-navy-mid", "#2C5BA6")
+        tokenColor("--srvf-red"),
+        tokenColor("--srvf-navy"),
+        tokenColor("--srvf-gold"),
+        tokenColor("--srvf-navy-mid")
       ];
 
       trendWeeks.value = mondays.map(m => m.format("MM-DD"));
@@ -154,7 +153,7 @@ export function useWorkbenchDashboard() {
               {
                 name: "其他",
                 data: seriesMap.get(OTHER_KEY) ?? [],
-                color: tokenColor("--ink-300", "#9AA4B6")
+                color: tokenColor("--ink-300")
               }
             ]
           : [])

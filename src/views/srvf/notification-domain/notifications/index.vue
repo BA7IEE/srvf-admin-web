@@ -157,7 +157,7 @@ onMounted(() => {
         v-if="canPublish && row.statusCode === 'draft'"
         link
         :size="size"
-        class="notification-publish"
+        type="primary"
         @click="runStateAction(row, 'publish')"
       >
         发布
@@ -208,15 +208,6 @@ onMounted(() => {
   text-align: left;
   overflow-wrap: anywhere;
   white-space: normal;
-}
-
-.notification-publish {
-  color: var(--srvf-navy);
-}
-
-/* 深色底上盾蓝只有 2.03:1，换成浅蓝（与设置中心一致） */
-.dark .notification-publish {
-  color: var(--srvf-navy-tint);
 }
 
 .list-destructive {

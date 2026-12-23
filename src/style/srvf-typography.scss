@@ -1,0 +1,73 @@
+/* 保留浏览器的 rem 基准，避免正文调整连带缩小 PureAdmin 的布局和点击区域。 */
+html:root {
+  --el-font-size-small: var(--srvf-text-help);
+  --el-font-size-extra-large: var(--srvf-text-page);
+}
+
+body {
+  font-size: var(--srvf-text-body);
+  line-height: 1.5;
+  color: var(--el-text-color-primary);
+}
+
+h1,
+.srvf-page-title {
+  font-size: var(--srvf-text-page);
+}
+
+h2,
+.srvf-section-title {
+  font-size: var(--srvf-text-section);
+}
+
+h3,
+h4,
+.srvf-subtitle {
+  font-size: var(--srvf-text-body);
+}
+
+h1,
+h2,
+h3,
+h4,
+.srvf-page-title,
+.srvf-section-title,
+.srvf-subtitle {
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+small {
+  font-size: var(--srvf-text-help);
+  line-height: 1.5;
+}
+
+/* 表格、卡片和传送到 body 的抽屉共用同一种链接。 */
+a.srvf-list-link,
+.el-button.srvf-list-link {
+  font-weight: 400;
+  color: var(--srvf-link-color);
+
+  &:hover,
+  &:focus-visible {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  &:focus-visible {
+    outline: 2px solid currentcolor;
+    outline-offset: 2px;
+  }
+}
+
+/* 行内空状态仍用 el-empty 的描述和操作插槽，避免默认插画撑开表单。 */
+.el-empty.srvf-empty-compact {
+  --el-empty-padding: 8px 0;
+  --el-empty-image-width: 32px;
+  --el-empty-description-margin-top: 0;
+  --el-empty-bottom-margin-top: 0;
+
+  flex-flow: row wrap;
+  gap: 8px;
+  line-height: 1.5;
+}

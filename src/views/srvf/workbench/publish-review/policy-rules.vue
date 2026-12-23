@@ -28,7 +28,9 @@ const presentation = computed(() => {
 
 <template>
   <section class="policy-rules" :data-testid="`${kind}-policy-rules`">
-    <h4>{{ kind === "time" ? "时长认定规则" : "贡献分规则" }}</h4>
+    <h4 class="srvf-subtitle">
+      {{ kind === "time" ? "时长认定规则" : "贡献分规则" }}
+    </h4>
     <el-alert
       v-if="presentation.error"
       type="warning"

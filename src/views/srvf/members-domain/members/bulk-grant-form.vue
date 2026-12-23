@@ -39,7 +39,7 @@ const model = ref(props.formInline);
 <style scoped lang="scss">
 .bulk-grant-hint {
   margin-bottom: 12px;
-  font-size: 13px;
+  font-size: var(--srvf-text-body);
   color: var(--el-text-color-secondary);
 }
 </style>

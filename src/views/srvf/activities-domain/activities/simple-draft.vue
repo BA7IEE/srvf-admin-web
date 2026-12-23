@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useMediaQuery } from "@vueuse/core";
 import {
   activityVisibilityLabel,
   gradeLabel,
@@ -75,6 +76,7 @@ import {
 } from "./simple/state";
 
 defineOptions({ name: "SrvfSimpleActivityDraft" });
+const narrow = useMediaQuery("(max-width: 1060px)");
 const route = useRoute();
 const router = useRouter();
 const id = computed(() => String(route.params.id));
@@ -860,17 +862,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="m-6" data-testid="simple-draft">
+  <div class="m-3 md:m-6" data-testid="simple-draft">
     <SrvfDetailShell
       :loading="loading"
       :found="!!draft || !!departmentDraft || !!ownDraft || !!legacySessions"
       not-found-text="暂时无法打开此草稿，请重试或联系管理员核实本人资格"
       back-text="返回活动列表"
+      compact
       wrap
       @back="returnToList()"
     >
       <template #title
-        ><h1 class="text-xl font-semibold">
+        ><h1 class="srvf-page-title">
           {{
             departmentDraft || editing
               ? "编辑活动"
@@ -879,9 +882,10 @@ onBeforeUnmount(() => {
                 legacySessions?.title
           }}
         </h1>
-        <el-tag>{{
-          statusLabel(draft?.statusCode ?? "draft")
-        }}</el-tag></template
+        <el-tag
+          :type="draft?.statusCode === 'published' ? 'success' : 'info'"
+          >{{ statusLabel(draft?.statusCode ?? "draft") }}</el-tag
+        ></template
       >
       <template #actions
         ><el-button
@@ -916,10 +920,19 @@ onBeforeUnmount(() => {
       >
       <template #overview>
         <template v-if="draft">
-          <p class="mt-3">
-            {{ organizationName || "承办组织名称暂不可用" }} ·
-            {{ reviewLabel(draft.review) }}
-          </p>
+          <el-descriptions
+            border
+            class="srvf-facts mt-3"
+            :label-width="116"
+            :column="narrow ? 1 : 2"
+          >
+            <el-descriptions-item label="承办组织">{{
+              organizationName || "承办组织名称暂不可用"
+            }}</el-descriptions-item>
+            <el-descriptions-item label="发布审核">{{
+              reviewLabel(draft.review)
+            }}</el-descriptions-item>
+          </el-descriptions>
         </template>
         <template v-else-if="legacySessions && !accountInvalid">
           <el-button
@@ -939,7 +952,11 @@ onBeforeUnmount(() => {
         </template>
       </template>
     </SrvfDetailShell>
-    <el-card v-if="departmentDraft && !accountInvalid" shadow="never">
+    <el-card
+      v-if="departmentDraft && !accountInvalid"
+      class="srvf-panel"
+      shadow="never"
+    >
       <p v-if="departmentMetrics?.dirty" class="mb-2">
         请先保存或取消下方的成果选择，再修改活动信息。
       </p>
@@ -1104,8 +1121,8 @@ onBeforeUnmount(() => {
         @edit="beginEdit"
         @identity-invalid="invalidateAccount"
       />
-      <el-card v-if="editing" shadow="never" class="mb-3">
-        <h2 class="mb-4 text-lg font-semibold">编辑活动</h2>
+      <el-card v-if="editing" shadow="never" class="srvf-panel mb-3">
+        <h2 class="srvf-section-title mb-4!">编辑活动</h2>
         <el-form
           ref="formRef"
           :model="fields"
@@ -1128,11 +1145,16 @@ onBeforeUnmount(() => {
           <el-button :loading="checking" :disabled="saving" @click="reconcile"
             >读取当前版本并核对</el-button
           >
-          <el-card v-if="latest" shadow="never" class="mt-3">
-            <h3 class="mb-2 font-semibold">
+          <el-card v-if="latest" shadow="never" class="srvf-panel mt-3">
+            <h3 class="srvf-subtitle mb-2!">
               当前保存的内容（上方保留本次编辑）
             </h3>
-            <el-descriptions :column="1" border>
+            <el-descriptions
+              class="srvf-facts"
+              :column="narrow ? 1 : 2"
+              :label-width="narrow ? 116 : 168"
+              border
+            >
               <el-descriptions-item label="标题">{{
                 latest.title
               }}</el-descriptions-item>
@@ -1146,10 +1168,10 @@ onBeforeUnmount(() => {
               <el-descriptions-item label="报名截止">{{
                 displayTime(latest.instance.registrationDeadline)
               }}</el-descriptions-item>
-              <el-descriptions-item label="活动说明">{{
+              <el-descriptions-item :span="narrow ? 1 : 2" label="活动说明">{{
                 latest.instance.description || "未填写"
               }}</el-descriptions-item>
-              <el-descriptions-item label="报名说明">{{
+              <el-descriptions-item :span="narrow ? 1 : 2" label="报名说明">{{
                 latest.instance.registrationNotes || "未填写"
               }}</el-descriptions-item>
               <el-descriptions-item label="地点"
@@ -1198,9 +1220,16 @@ onBeforeUnmount(() => {
         </div>
       </el-card>
       <template v-else
-        ><el-card shadow="never" class="mb-3">
-          <template #header><h2 class="font-medium">基本信息</h2></template>
-          <el-descriptions :column="1" border>
+        ><el-card shadow="never" class="srvf-panel mb-3">
+          <template #header
+            ><h2 class="srvf-section-title">基本信息</h2></template
+          >
+          <el-descriptions
+            class="srvf-facts"
+            :column="narrow ? 1 : 2"
+            :label-width="narrow ? 116 : 168"
+            border
+          >
             <el-descriptions-item label="场次">{{
               draft.session.name
             }}</el-descriptions-item>
@@ -1228,7 +1257,9 @@ onBeforeUnmount(() => {
               activityVisibilityLabel(draft.instance.visibilityCode) ??
               "无法识别"
             }}</el-descriptions-item>
-            <el-descriptions-item label="地点安排（地址及可见范围）"
+            <el-descriptions-item
+              :span="narrow ? 1 : 2"
+              label="地点安排（地址及可见范围）"
               ><p v-for="place in draft.places" :key="place.roleCode">
                 {{ roleLabels[place.roleCode] }}：{{ placeLabel(place.inline) }}
                 ·
@@ -1244,15 +1275,21 @@ onBeforeUnmount(() => {
                 >
               </p></el-descriptions-item
             >
-            <el-descriptions-item label="活动说明"
+            <el-descriptions-item :span="narrow ? 1 : 2" label="活动说明"
               ><p class="whitespace-pre-wrap">
                 {{ draft.instance.description || "未填写" }}
               </p></el-descriptions-item
             >
           </el-descriptions>
         </el-card>
-        <el-card v-if="coverImageUrl || canSave" shadow="never" class="mb-3">
-          <template #header>活动封面</template>
+        <el-card
+          v-if="coverImageUrl || canSave"
+          shadow="never"
+          class="srvf-panel mb-3"
+        >
+          <template #header
+            ><h2 class="srvf-section-title">活动封面</h2></template
+          >
           <ActivityCover
             :activity-id="id"
             :cover-url="coverImageUrl"
@@ -1260,13 +1297,20 @@ onBeforeUnmount(() => {
             managed
           />
         </el-card>
-        <el-card v-if="visibleContent" shadow="never" class="mb-3">
-          <template #header>详情正文</template>
+        <el-card v-if="visibleContent" shadow="never" class="srvf-panel mb-3">
+          <template #header
+            ><h2 class="srvf-section-title">详情正文</h2></template
+          >
           <ActivityMarkdownView :activity-id="id" :content="visibleContent" />
         </el-card>
-        <el-card shadow="never" class="mb-3">
-          <template #header><h2 class="font-medium">报名</h2></template>
-          <el-descriptions :column="1" border>
+        <el-card shadow="never" class="srvf-panel mb-3">
+          <template #header><h2 class="srvf-section-title">报名</h2></template>
+          <el-descriptions
+            class="srvf-facts"
+            :column="narrow ? 1 : 2"
+            :label-width="narrow ? 116 : 168"
+            border
+          >
             <el-descriptions-item label="录取方式"
               >先到先得，满额后可以候补</el-descriptions-item
             >
@@ -1300,7 +1344,7 @@ onBeforeUnmount(() => {
             <el-descriptions-item label="保险">{{
               draft.instance.requiresInsurance ? "需有保险" : "不要求"
             }}</el-descriptions-item
-            ><el-descriptions-item label="报名说明"
+            ><el-descriptions-item :span="narrow ? 1 : 2" label="报名说明"
               ><p class="whitespace-pre-wrap">
                 {{ draft.instance.registrationNotes || "未填写" }}
               </p></el-descriptions-item
@@ -1310,9 +1354,11 @@ onBeforeUnmount(() => {
         <el-card
           v-if="canSave && !reviewState.locked"
           shadow="never"
-          class="mb-3"
+          class="srvf-panel mb-3"
         >
-          <template #header>报名表</template>
+          <template #header
+            ><h2 class="srvf-section-title">报名表</h2></template
+          >
           <ActivityRegistrationQuestions
             ref="registrationQuestions"
             :key="id"
@@ -1320,9 +1366,16 @@ onBeforeUnmount(() => {
             @saved="showRegistrationFormSaved"
           />
         </el-card>
-        <el-card shadow="never" class="mb-3">
-          <template #header><h2 class="font-medium">签到与考勤</h2></template>
-          <el-descriptions :column="1" border>
+        <el-card shadow="never" class="srvf-panel mb-3">
+          <template #header
+            ><h2 class="srvf-section-title">签到与考勤</h2></template
+          >
+          <el-descriptions
+            class="srvf-facts"
+            :column="narrow ? 1 : 2"
+            :label-width="narrow ? 116 : 168"
+            border
+          >
             <el-descriptions-item label="签到时间（北京时间）"
               >{{ displayTime(draft.session.checkInOpenAt) }} —
               {{
@@ -1347,9 +1400,14 @@ onBeforeUnmount(() => {
               ></el-descriptions-item
             >
           </el-descriptions> </el-card
-        ><el-card shadow="never" class="mb-3">
-          <template #header><h2 class="font-medium">收尾</h2></template>
-          <el-descriptions :column="1" border>
+        ><el-card shadow="never" class="srvf-panel mb-3">
+          <template #header><h2 class="srvf-section-title">收尾</h2></template>
+          <el-descriptions
+            class="srvf-facts"
+            :column="narrow ? 1 : 2"
+            :label-width="narrow ? 116 : 168"
+            border
+          >
             <el-descriptions-item v-if="draft.policies.length" label="已选政策"
               ><p
                 v-for="policy in draft.policies"

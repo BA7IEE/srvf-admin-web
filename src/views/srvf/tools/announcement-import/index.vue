@@ -146,7 +146,7 @@ function organizationName(code?: string) {
       </div>
 
       <template v-if="result.organizations.length">
-        <h4>组织（{{ result.organizations.length }}）</h4>
+        <h4 class="srvf-subtitle">组织（{{ result.organizations.length }}）</h4>
         <el-table :data="result.organizations" size="small" border>
           <el-table-column label="上级组织" min-width="140"
             ><template #default="{ row }">{{
@@ -186,7 +186,9 @@ function organizationName(code?: string) {
       </template>
 
       <template v-if="result.positions.length">
-        <h4 class="mt-4">任职（{{ result.positions.length }}）</h4>
+        <h4 class="srvf-subtitle mt-4!">
+          任职（{{ result.positions.length }}）
+        </h4>
         <el-table :data="result.positions" size="small" border>
           <el-table-column
             prop="row.memberNo"
@@ -236,7 +238,9 @@ function organizationName(code?: string) {
       </template>
 
       <template v-if="result.supervisions.length">
-        <h4 class="mt-4">分管（{{ result.supervisions.length }}）</h4>
+        <h4 class="srvf-subtitle mt-4!">
+          分管（{{ result.supervisions.length }}）
+        </h4>
         <el-table :data="result.supervisions" size="small" border>
           <el-table-column
             prop="row.supervisorMemberNo"
@@ -325,13 +329,11 @@ function organizationName(code?: string) {
   flex-wrap: wrap;
   gap: 16px;
   margin-bottom: 16px;
-  font-size: 13px;
+  font-size: var(--srvf-text-body);
   color: var(--el-text-color-regular);
 }
 
 h4 {
   margin: 0 0 8px;
-  font-size: 14px;
-  font-weight: 600;
 }
 </style>
