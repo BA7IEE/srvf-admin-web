@@ -1,7 +1,7 @@
 # src/router/modules — local rules (loaded on demand)
 
 Static route modules. New SRVF business routes live here as `srvf-*.ts` (see existing `srvf.ts`).
-Authoritative rules: `docs/pure-admin/03-router-menu.md`. This file only restates the local gotchas.
+See the root `AGENTS.md` and `docs/pure-admin/02-ai-rules.md` for routing rules. This file only restates the local gotchas.
 
 ## Do
 
@@ -12,6 +12,6 @@ Authoritative rules: `docs/pure-admin/03-router-menu.md`. This file only restate
 
 ## Don't
 
-- Keep routes static. `asyncRoutes` and `getMenuList` stay disabled by design (03-router-menu.md §5.2.1). See the root `AGENTS.md` §3 for router-core permissions.
+- Keep routes static. `asyncRoutes` and `getMenuList` stay disabled by design. See the root `AGENTS.md` §3 for router-core permissions.
 - `home.ts` / `error.ts` / `remaining.ts` are 🟡 纪律区 (no static gate): edit only to **append** an absolute-static route, never touch existing entries (02-ai-rules.md §13.1).
 - ⛔ Restore `tenantManagementRouter` (must stay hidden).

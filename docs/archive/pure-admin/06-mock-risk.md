@@ -56,7 +56,7 @@ mock/
     include: "mock",
     infixName: false,
     enableProd: true
-  })
+  });
   ```
 
 - **`enableProd: true` 意味着 production 也会走 mock**（用于演示）。**生产环境接真后端前必须将 `enableProd` 改为 `false`**——这是第一阶段 PR-2 的必改项。
@@ -69,18 +69,18 @@ mock/
 
 ### 8.4 当前 mock 一览
 
-| URL | 方法 | 文件 | 说明 |
-| --- | --- | --- | --- |
-| `/login` | POST | `mock/login.ts` | 返回 admin / common 两套用户 |
-| `/refresh-token` | POST | `mock/refreshToken.ts` | 刷新 token（**用于触发 §6.3 队列重放，必须保留可替换**） |
-| `/get-async-routes` | GET | `mock/asyncRoutes.ts` | 返回 4 个动态路由（permission/schedule/dict/tenant） |
-| `/dict-tree` | GET | `mock/system.ts` | 字典左侧树 |
-| `/dict-detail` | POST | `mock/system.ts` | 字典明细 |
-| `/tenant-list` | POST | `mock/system.ts` | 租户列表 |
-| `/tenant-package` | POST | `mock/system.ts` | 租户套餐 |
-| `/tenant-package-menu` | POST | `mock/system.ts` | 租户套餐菜单权限 |
-| `/tenant-package-menu-ids` | POST | `mock/system.ts` | 根据角色 id 查菜单 |
-| `/tenant-package-simple` | GET | `mock/system.ts` | 简化套餐下拉 |
+| URL                        | 方法 | 文件                   | 说明                                                     |
+| -------------------------- | ---- | ---------------------- | -------------------------------------------------------- |
+| `/login`                   | POST | `mock/login.ts`        | 返回 admin / common 两套用户                             |
+| `/refresh-token`           | POST | `mock/refreshToken.ts` | 刷新 token（**用于触发 §6.3 队列重放，必须保留可替换**） |
+| `/get-async-routes`        | GET  | `mock/asyncRoutes.ts`  | 返回 4 个动态路由（permission/schedule/dict/tenant）     |
+| `/dict-tree`               | GET  | `mock/system.ts`       | 字典左侧树                                               |
+| `/dict-detail`             | POST | `mock/system.ts`       | 字典明细                                                 |
+| `/tenant-list`             | POST | `mock/system.ts`       | 租户列表                                                 |
+| `/tenant-package`          | POST | `mock/system.ts`       | 租户套餐                                                 |
+| `/tenant-package-menu`     | POST | `mock/system.ts`       | 租户套餐菜单权限                                         |
+| `/tenant-package-menu-ids` | POST | `mock/system.ts`       | 根据角色 id 查菜单                                       |
+| `/tenant-package-simple`   | GET  | `mock/system.ts`       | 简化套餐下拉                                             |
 
 ### 8.5 ⛔ Mock 硬规则（裁决 4，P0）
 

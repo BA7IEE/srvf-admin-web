@@ -1,8 +1,7 @@
 # 14 · 完整版参考索引 · vue-pure-admin 演示页 / 组件 / 能力范式 可检索全量枚举
 
 > 本文是本地 **vue-pure-admin 完整版**（开源 60+ 演示页）的 **可检索全量索引**。
-> `07-max-ts-modules.md` §12 只给「最值得参考的清单」（curated shortlist）；本文给 **完整枚举**（complete enumeration），供需要查找交互示例时使用。
-> 参考边界见 §0 和 `07-max-ts-modules.md` §12.4。
+> 用作交互示例，参考边界见 §0。本仓业务页约定见 `src/views/srvf/CLAUDE.md`。
 
 ## 本文适用任务
 
@@ -12,7 +11,6 @@
 
 ## 相关资料
 
-- `07-max-ts-modules.md` §12 的参考边界及示例
 - `02-ai-rules.md` §13.3 的通用规则
 - 后端能力图 `../srvf-nest-api/docs/handoff/admin-web.md`（**按任务设计页面，不是按资源**；本索引只解决「UI 长什么样」，不解决「这个页该不该做 / 字段是什么」）
 
@@ -345,7 +343,7 @@
 抄完整版**任何**东西时，下面四类一律**只看 UI、不进代码**（详见 `07` §12.4.3 表 + `CLAUDE.md` §9「Forbidden use」）：
 
 1. **接口 / Mock**：完整版 `src/api/*`、`mock/*` 全是演示，**不可作后端契约**。字段真相 = 后端 live `/api/docs-json`（红线 1）。
-2. **动态路由**：`asyncRoutes` / `getMenuList` / `MenuData` 实现**不可抄**、第一阶段**永远禁用**（裁决 2，`03-router-menu.md` §5.2.1）。
+2. **动态路由**：`asyncRoutes` / `getMenuList` / `MenuData` 实现**不可抄**、第一阶段**永远禁用**（裁决 2，`src/router/modules/CLAUDE.md`）。
 3. **多租户**：`tenant` / `package` / `package-menu` 模型**不可抄**（红线 3）。
 4. **RBAC / 业务字段**：`system/*` 的角色/权限 code 体系、`dict/dept/activity` 字段命名**不可抄**（红线 1/4、裁决 3）。
 
