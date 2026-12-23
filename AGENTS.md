@@ -1,6 +1,6 @@
 # AGENTS.md — SRVF 管理后台协作规则
 
-本文件是协作规则入口。[首发版本和验收范围](https://github.com/BA7IEE/srvf-nest-api/blob/main/docs/stage1/PROGRESS.md)用于核对候选。按任务查看相关专题，历史归档只用于查证。Claude Code 的可选入口见 [CLAUDE.md](CLAUDE.md)。
+本文件是协作规则入口。[三仓主线和首发验收记录](https://github.com/BA7IEE/srvf-nest-api/blob/main/docs/stage1/PROGRESS.md)用于核对版本与历史证据。按任务查看相关专题，历史归档只用于查证。Claude Code 的可选入口见 [CLAUDE.md](CLAUDE.md)。
 
 ## 0. 依据与范围
 

@@ -6,7 +6,7 @@
 - 决定改动是否需要单独 PR、是否要先输出风险评估
 - 查找改动相关的文档和实现
 
-## 读取方式（Harness 2.0-FE 起）
+## 读取方式
 
 - **恒读层 = 根 `AGENTS.md`**（唯一规则入口；Claude Code 另读根 `CLAUDE.md`）。本文件是**触碰才读的细则层**：按 §13 各节与 §16 映射取用，不要求每会话通读。
 - 现行规则以根 `AGENTS.md` 和下方 §13.1 为准。
@@ -56,7 +56,7 @@
 | `.husky/**`                                                                                                                                                                      | ⚠️                                      | worktree 里 `git commit` 执行的是**主 checkout** 的 `.husky/`（AGENTS.md §1）                                                      |
 | `.claude/**`、`docs/pure-admin/13-ai-harness.md`                                                                                                                                 | ⚠️                                      | harness 自保护（13-ai-harness §13A.6）；无人值守等同拒绝                                                                           |
 | `src/store/modules/permission.ts` / `multiTags.ts` / `app.ts` / `settings.ts` / `epTheme.ts`                                                                                     | ❌                                      | 框架内核 store                                                                                                                     |
-| `src/router/index.ts` / `asyncRoutes.ts`                                                                                                                                         | ❌                                      | 登录、动态路由、白屏防护；asyncRoutes 禁用（裁决 2，详见 `docs/archive/pure-admin/03-router-menu.md` §5.2.1）                      |
+| `src/router/index.ts` / `src/router/asyncRoutes.ts`                                                                                                                              | ❌                                      | 登录、动态路由、白屏防护；asyncRoutes 禁用（裁决 2，详见 `src/router/modules/CLAUDE.md`）                                          |
 | `src/components/Re*/**`                                                                                                                                                          | ❌                                      | 底座组件，要扩展请 wrapper（整目录 deny 属 §13A.6 R3-b 有意加宽）                                                                  |
 | `src/plugins/**`                                                                                                                                                                 | ❌                                      | 升级才动                                                                                                                           |
 | `src/main.ts` / `App.vue` / `src/config/index.ts`                                                                                                                                | ❌                                      | 入口与全局配置                                                                                                                     |
@@ -107,14 +107,14 @@
 
 1. **新页面沿用已有范式**：可按需从 [完整版参考索引](14-full-version-reference-index.md) 和 `src/views/srvf/CLAUDE.md` 查找可复用实现。
 2. **不得反推后端**：所有字段、枚举、状态、API 路径、错误码以 NestJS Swagger 为准（主入口红线 1~4）。
-3. **不得把 mock 当真实接口**；**禁止新增业务 mock**；临时 UI 占位 mock 必须 `*.demo.ts` 命名（裁决 4，详见 `docs/archive/pure-admin/06-mock-risk.md`）。
+3. **不得把 mock 当真实接口**；**禁止新增业务 mock**；临时 UI 占位 mock 必须 `*.demo.ts` 命名（裁决 4）。
 4. **不得每个页面发明新范式**：优先沿用 `src/views/srvf/**` 的两种被许可范式（A 列表三件套 / B 详情作战室，见 `src/views/srvf/CLAUDE.md`）与 `@/srvf-kit` 原语。
 5. **TypeScript**：业务代码（`src/views/srvf*/`、`src/api/srvf*.ts`、`src/store/modules/srvf*.ts`）必须通过 `pnpm typecheck` 且**禁止 `any`**；如需绕过，先输出评估让人类决定（不靠 `// @ts-ignore`、`// eslint-disable` 一笔带过）。
-6. **路由 name 与组件 `defineOptions.name` 必须一致**（详见 `docs/archive/pure-admin/03-router-menu.md` §5.5）。
+6. **路由 name 与组件 `defineOptions.name` 必须一致**（详见 `src/router/modules/CLAUDE.md`）。
 7. **i18n 暂不启用**：业务文案直接写中文。**禁止**自行 `pnpm add vue-i18n`、自行启用 i18n 分支。
 8. **验收**：合并前确认 [仓库 CI](../../.github/workflows/ci.yml) 的适用检查通过。
 9. **多租户模板不得启用**：`.env: VITE_ENABLE_TENANT=false`；不得重新引入租户菜单 / 租户模型（演示 views 四目录已于 Phase 0-b 经维护者拍板物理删除，原裁决 1「源码保留」由该拍板取代）。
-10. **asyncRoutes 第一阶段禁止启用**（裁决 2）：不切 import、不补 `getMenuList`、不为前端动态菜单倒逼后端。`getMenuList` 不存在不是 bug，不允许补。详见 `docs/archive/pure-admin/03-router-menu.md` §5.2.1。
+10. **asyncRoutes 第一阶段禁止启用**（裁决 2）：不切 import、不补 `getMenuList`、不为前端动态菜单倒逼后端。`getMenuList` 不存在不是 bug，不允许补。详见 `src/router/modules/CLAUDE.md`。
 11. **演示角色名不得作为正式角色**（裁决 3）：`admin / common / *:*:* / permission:btn:add` 等仅为演示，真码逐端点查 live 契约。详见 `04-auth-permission.md`。
 12. **commit 必须符合 commitlint 规则**（`commitlint.config.js`）；不要用 `--no-verify` 绕过 husky。
 13. **不得在源码中硬编码 `VITE_*` 默认值**绕过 `.env`；配置必须读 `.env` 或 `public/platform-config.json`。任何 `import.meta.env.VITE_*` 取值不得在源码侧附带默认值 / fallback；若需默认值，写入 `.env` 并由人类确认。
@@ -140,7 +140,7 @@
 | **改登录 / Token / 接 NestJS** | `04-auth-permission.md`、`docs/srvf-integration.md`、`src/views/login/index.vue`、`src/api/user.ts`、`src/utils/auth.ts`、`src/utils/http/index.ts`、`src/utils/http/types.d.ts`、`src/store/modules/user.ts`                                                                                                         |
 | **改权限 / 按钮显隐**          | `04-auth-permission.md`、`src/store/modules/permission.ts`、`src/components/ReAuth/src/auth.tsx`、`src/components/RePerms/src/perms.tsx`、`src/directives/auth/index.ts`、`src/directives/perms/index.ts`、`src/utils/auth.ts:hasPerms`                                                                               |
 | **新增业务列表 / 表单页**      | **后端 `../srvf-nest-api/docs/handoff/admin-web.md`（任务→端点图与轴模型）**、`14-full-version-reference-index.md`（完整版能力速查 / 全量枚举 / 重依赖）、`src/views/srvf/CLAUDE.md`（范式 A/B）、范式 A 三件套先例（如 `src/views/srvf/members-domain/members/`）、`@/srvf-kit`（`ListPage` / `useSrvfList` 等原语） |
-| **改 layout / 主题**           | 按 §13.1 纪律区要求评估主题、多标签和 keep-alive 影响，参考 `docs/archive/pure-admin/01-project-map.md` §3.7                                                                                                                                                                                                          |
+| **改 layout / 主题**           | 按 §13.1 纪律区要求评估主题、多标签和 keep-alive 影响，参考 `src/layout/index.vue`                                                                                                                                                                                                                                    |
 | **改 vite / 构建**             | §13.1 ❌ 行，禁止 AI 自行动手；走 §13.2.1 + §13.2.2 流程                                                                                                                                                                                                                                                              |
 | **同步上游**                   | `11-upstream-sync.md` 的上游同步要求                                                                                                                                                                                                                                                                                  |
 
@@ -148,8 +148,8 @@
 
 - `vue-pure-admin/src/views/<对应模块>`（完整版相似页面，见 `14-full-version-reference-index.md`）
 - `src/main.ts`、`App.vue`、`src/config/index.ts`（全局注册与平台配置加载流程）
-- `build/plugins.ts`（构建插件，重点关注 `vitePluginFakeServer.enableProd`，详见 `docs/archive/pure-admin/06-mock-risk.md`）
-- `src/style/index.scss` / `src/style/tailwind.css`（样式入口，Tailwind v4 语法差异见 `docs/archive/pure-admin/01-project-map.md` §2.2）
+- `build/plugins.ts`（构建插件，重点关注 `vitePluginFakeServer.enableProd`）
+- `src/style/index.scss` / `src/style/tailwind.css`（样式入口，注意本仓 Tailwind 版本）
 - `vite.config.ts`（仅查阅 `server.proxy` 配置）
 - `src/store/modules/multiTags.ts` / `app.ts` / `settings.ts` / `epTheme.ts`（多标签、设备、主题）
 - `src/layout/hooks/*`（layout 内部钩子）

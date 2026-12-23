@@ -12,9 +12,9 @@
 
 ## 必须先读
 
-- 主入口 §0.5 红线 4（不从前端 permissions/auths 反推后端 RBAC）
+- 根 `AGENTS.md` §2、§4（不从前端 permissions/auths 反推后端 RBAC）
 - `02-ai-rules.md` §13.3 硬规则 9~11
-- `docs/archive/pure-admin/05-http-api.md`（token 刷新机制相关）
+- `src/utils/http/index.ts` 和 `docs/srvf-integration.md`（本仓会话与接口接入）
 
 ## 禁止事项
 
@@ -67,10 +67,8 @@
 `src/utils/http/index.ts`：
 
 - 请求拦截器先看 `beforeRequestCallback`（请求级）→ `PureHttp.initConfig.beforeRequestCallback`（全局级）→ 否则进入 token 流程。
-- 白名单：`/refresh-token`、`/login` 直接放行（**与路由白名单是两套，详见 `docs/archive/pure-admin/03-router-menu.md` §5.2.2**）。
-- 有 token 且未过期 → `Authorization: Bearer <token>`（`formatToken`）。
-- 过期 → 标记 `isRefreshing`，调 `useUserStoreHook().handRefreshToken({ refreshToken })`，期间其他请求被 push 到 `PureHttp.requests` 队列，刷新成功后批量重放；失败则 `logOut()` + 提示"登录已过期"。
-- 详细的"前端刷新队列 vs 后端是否支持 refresh"适配规则见 `docs/archive/pure-admin/05-http-api.md` §7.6。
+- 以 `src/utils/http/index.ts` 的请求与响应拦截器为准。登录、刷新、退出使用 `/api/auth/v1/` 下对应端点，与前端路由白名单分别处理。
+- 过期预检与 `40100` 重试共用当前会话的刷新流程。重放前校验会话是否仍有效，避免把旧请求带入新会话。
 
 ### 6.4 用户信息
 
@@ -113,7 +111,7 @@
       · 适用：权限高度动态、跨页面通用 code
 ```
 
-一般 SRVF 后台用「meta.roles + Perms」组合即可。第一阶段不必启用 meta.auths（要靠菜单管理 API 喂数据，参见 `docs/archive/pure-admin/03-router-menu.md` §5.2.1）。
+SRVF 业务按钮与路由按根 `AGENTS.md` 及 `src/router/modules/CLAUDE.md` 核对，动态菜单保持关闭。
 
 ### 6.6.2 ⛔ 演示角色名不得作为正式角色（裁决 3）
 

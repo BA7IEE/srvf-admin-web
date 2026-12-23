@@ -11,7 +11,7 @@
 
 - 主入口 §0.5 后端 4 大红线
 - `02-ai-rules.md` §13.2.1 AI 命令权限、§13.2.2 底座单独 PR
-- `docs/archive/pure-admin/08-starter-derivation.md` §17.3 多产品复用策略
+- `docs/external-refs.md` 中的派生来源与上游位置
 
 ## 禁止事项
 
@@ -114,7 +114,7 @@ pure-admin-thin-max-ts        →        u-admin-web-starter            →     
 
 ### 同步前必查项
 
-- [ ] 同步的 commit 是否包含 `mock/**` 任何**新增**？（默认拒绝，见 `docs/archive/pure-admin/06-mock-risk.md` §8.5）
+- [ ] 同步的 commit 是否包含 `mock/**` 任何**新增**？（默认拒绝，见 `02-ai-rules.md` §13.3）
 - [ ] 是否**重新引入** `src/views/tenant/**`（本仓已于 2026-07 物理删除）或其扩展？（默认拒绝，与红线 3 单租户方向冲突）
 - [ ] 是否包含 `src/router/asyncRoutes.ts` 的任何修改？（默认拒绝，与裁决 2 / 红线 2 冲突）
 - [ ] 是否在 `mock/login.ts` 增加新角色名 / 权限通配？（默认拒绝，与裁决 3 / 红线 4 冲突）
@@ -166,7 +166,7 @@ git cherry-pick <commit-sha>                                             # 经�
 
 `src/router/asyncRoutes.ts` 是高风险中的最高风险文件：
 
-- 第一阶段在 starter 与所有业务项目中**一律禁用**（见 `docs/archive/pure-admin/03-router-menu.md` §5.2.1）；
+- 第一阶段在 starter 与所有业务项目中**一律禁用**（见 `src/router/modules/CLAUDE.md`）；
 - 上游若提交了与 `asyncRoutes.ts` 相关的改动，**默认拒绝同步**；
 - 如果将来人类决定启用动态菜单：
   1. 必须先由后端独立设计菜单管理 API（不是因为上游或前端有 `MenuData` 接口就反推一张菜单表）；
