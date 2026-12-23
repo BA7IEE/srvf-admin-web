@@ -9,7 +9,7 @@
 
 ## 相关资料
 
-- 主入口 `docs/pure-admin-max-ts-baseline.md`（特别是 §0.5 后端 4 大红线）
+- [已归档的底座基线](../archive/pure-admin-max-ts-baseline.md)（特别是 §0.5 后端 4 大红线）
 - `02-ai-rules.md`（§13.1 文件改动矩阵）
 - `11-upstream-sync.md`（官方版本升级 / 同步策略）
 
@@ -26,7 +26,7 @@
 
 - 本文件（仅索引 + 项目内裁决）
 - `package.json`（与官方推荐版本对齐时需查阅）
-- `docs/pure-admin/setup-notes.md`（实际环境记录，需与官方版本要求对齐）
+- [已归档的环境记录](../archive/pure-admin/setup-notes.md)（需与官方版本要求对齐）
 
 ---
 
