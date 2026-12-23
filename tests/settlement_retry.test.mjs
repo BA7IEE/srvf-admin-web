@@ -4,6 +4,7 @@ import { test } from "node:test";
 import * as vue from "vue";
 import ts from "typescript";
 import { createAdminClient } from "../.generated/admin/client.ts";
+import { forEachVisible } from "../src/srvf-kit/utils/page-reads.ts";
 import * as state from "../src/views/srvf/workbench/settlement-review/state.ts";
 
 const read = path =>
@@ -94,7 +95,11 @@ function mount(stage, outcome) {
   const exposed =
     "reviewerId,selected,detail,drawerOpen,dialogOpen,note,pending,decisionError,startDecision,decide,receipt,rows,editContribution,edits,invalidEdits,openDetail";
   const vm = execute(setup + "\nexport {" + exposed + "};", {
-    vue: { ...vue, onMounted: () => {} },
+    vue: { ...vue, onMounted: () => {}, onBeforeUnmount: () => {} },
+    "vue-router": { useRoute: () => ({ query: {} }) },
+    "@/utils/message": { message: () => {} },
+    "../utils/todos": { useApprovalTodos: () => ({ refresh: () => {} }) },
+    "@/srvf-kit/utils/page-reads": { forEachVisible },
     "element-plus": {},
     "@/api/srvf-error": { bizErrorMessage: (_e, f) => f },
     "@/api/srvf-settlement-review": client,
@@ -132,9 +137,16 @@ for (const stage of ["first", "final"]) {
         assert.equal(vm.selected.value, null);
         assert.equal(vm.pending.value, null);
         await vm.decide();
+        // 等待当前页和另外五个状态的只读统计全部返回。
+        await new Promise(resolve => setImmediate(resolve));
+        assert.ok(
+          calls
+            .slice(1)
+            .every(call => call.path === "/api/admin/v1/attendance-settlements")
+        );
         assert.deepEqual(
           calls.map(call => call.method),
-          ["post", "get"]
+          ["post", ...Array(6).fill("get")]
         );
         assert.match(
           calls[0].path,

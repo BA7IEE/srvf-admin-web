@@ -2,17 +2,17 @@
 import { onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { hasPerms } from "@/utils/auth";
-import {
-  APPROVALS_PATH,
-  visibleApprovalQueues
-} from "@/views/srvf/workbench/utils/queues";
+import { APPROVALS_PATH } from "@/views/srvf/workbench/utils/queues";
+import { useApprovalTodos } from "@/views/srvf/workbench/utils/todos";
 
 defineOptions({
   name: "Welcome"
 });
 
 const router = useRouter();
-const startsInWorkbench = visibleApprovalQueues().length > 0;
+// 在首页预取，审批工作台复用本轮请求并优先选中有待办的队列。
+const { queues } = useApprovalTodos();
+const startsInWorkbench = queues.value.length > 0;
 
 const tasks = [
   {

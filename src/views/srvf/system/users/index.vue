@@ -1,24 +1,16 @@
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import { onMounted } from "vue";
 import { useUserAccounts } from "./utils/hook";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 
 import AddFill from "~icons/ri/add-circle-line";
 import ArrowDown from "~icons/ep/arrow-down";
 import { SrvfListPage } from "@/srvf-kit";
-import GrantWizard from "@/views/srvf/components/grant-wizard.vue";
-import { hasPerms } from "@/utils/auth";
+import { openAccess } from "../../components/access";
 
 defineOptions({
   name: "SrvfUsers"
 });
-
-/** 授权向导（任一授权类写码即可见;向导内部再按场景细分门控） */
-const grantWizardVisible = ref(false);
-const canOpenGrantWizard =
-  hasPerms("position-assignment.create.record") ||
-  hasPerms("role-binding.create.record") ||
-  hasPerms("rbac.user-role.create");
 
 const {
   canRead,
@@ -31,7 +23,7 @@ const {
   canClearPhone,
   canClearWechat,
   canDelete,
-  canRbacRoleManage,
+  showAccess,
   loading,
   columns,
   dataList,
@@ -42,7 +34,6 @@ const {
   onFilterChange,
   linkedMemberLabel,
   goMemberProfile,
-  goUserAuthz,
   openDialog,
   handleResetPassword,
   handleToggleStatus,
@@ -51,15 +42,13 @@ const {
   handleClearWechat,
   handleDelete,
   handleSizeChange,
-  handleCurrentChange,
-  openRbacRolesDrawer
+  handleCurrentChange
 } = useUserAccounts();
 
 const canMoreOps =
   canUpdateStatus ||
   canResetPassword ||
   canUpdateRole ||
-  canRbacRoleManage ||
   canClearPhone ||
   canClearWechat ||
   canDelete;
@@ -99,8 +88,8 @@ onMounted(() => {
           </div>
           <el-select
             v-model="searchForm.role"
-            aria-label="系统角色"
-            placeholder="系统角色"
+            aria-label="账号身份"
+            placeholder="账号身份"
             clearable
             @change="onFilterChange"
           >
@@ -126,9 +115,6 @@ onMounted(() => {
           @click="openDialog('新建')"
         >
           新建账号
-        </el-button>
-        <el-button v-if="canOpenGrantWizard" @click="grantWizardVisible = true">
-          授权向导
         </el-button>
       </template>
       <template #role="{ row }">
@@ -162,6 +148,22 @@ onMounted(() => {
         >
           编辑
         </el-button>
+        <el-button
+          v-if="showAccess"
+          type="primary"
+          link
+          :size="size"
+          @click="
+            openAccess({
+              userId: row.id,
+              memberId: row.memberId,
+              label: row.nickname
+                ? row.nickname + '（' + row.username + '）'
+                : row.username
+            })
+          "
+          >权限与职务</el-button
+        >
         <el-dropdown v-if="canMoreOps" trigger="click" class="account-menu">
           <el-button
             link
@@ -174,22 +176,10 @@ onMounted(() => {
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item
-                v-if="canRbacRoleManage"
-                @click="goUserAuthz(row)"
-              >
-                查看授权
-              </el-dropdown-item>
-              <el-dropdown-item
-                v-if="canRbacRoleManage"
-                @click="openRbacRolesDrawer(row)"
-              >
-                业务角色绑定
-              </el-dropdown-item>
-              <el-dropdown-item
                 v-if="canUpdateRole"
                 @click="openRoleDialog(row)"
               >
-                修改系统角色
+                修改账号身份
               </el-dropdown-item>
               <el-dropdown-item
                 v-if="canUpdateStatus"
@@ -227,8 +217,6 @@ onMounted(() => {
         </el-dropdown>
       </template>
     </SrvfListPage>
-
-    <GrantWizard v-model="grantWizardVisible" />
   </div>
 </template>
 

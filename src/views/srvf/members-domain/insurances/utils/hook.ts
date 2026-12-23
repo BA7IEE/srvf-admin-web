@@ -23,7 +23,7 @@ import {
  * 主数据源是**统一保险概览**：上半「个人自购」可审核，下半「队内统一覆盖」只读。
  *
  * @param externalMemberId 保险隶属队员 id（必传，来自队员作战室路由参数）。
- *   作战室是唯一消费方（不开独立保险菜单页 / 不放队员下拉），故固定该队员、无页内下拉。
+ *   此处固定单个队员。跨队员审核使用独立的保险工作列表。
  */
 export function useMemberInsurances(externalMemberId: string) {
   const canRead = hasPerms("member-insurance.read.other");

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { h, onMounted, ref } from "vue";
+import { h, onMounted } from "vue";
 import { useOrganizations } from "./utils/hook";
 import { PureTableBar } from "@/components/RePureTableBar";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
@@ -14,25 +14,10 @@ import EditPen from "~icons/ep/edit-pen";
 import AddFill from "~icons/ri/add-circle-line";
 import More from "~icons/ep/more-filled";
 import { SrvfPageIntro, SrvfPermEmpty } from "@/srvf-kit";
-import GrantWizard from "@/views/srvf/components/grant-wizard.vue";
-import { hasPerms } from "@/utils/auth";
 
 defineOptions({
   name: "SrvfOrganizations"
 });
-
-/** 授权向导（行内「更多」进入,预填本组织;任一授权类写码即可见） */
-const grantWizardVisible = ref(false);
-const grantWizardOrgId = ref("");
-const canOpenGrantWizard =
-  hasPerms("position-assignment.create.record") ||
-  hasPerms("role-binding.create.record") ||
-  hasPerms("rbac.user-role.create");
-
-function openGrantWizard(row: { id: string }) {
-  grantWizardOrgId.value = row.id;
-  grantWizardVisible.value = true;
-}
 
 /** 成员面板（组织轴 memberships drawer;默认仅在册,踩坑 #9 见 drawer 内注释） */
 function openMembers(row: OrgTreeNode) {
@@ -179,16 +164,6 @@ onMounted(() => {
               />
               <template #dropdown>
                 <el-dropdown-menu>
-                  <el-dropdown-item v-if="canOpenGrantWizard">
-                    <el-button
-                      class="reset-margin!"
-                      link
-                      :size="size"
-                      @click="openGrantWizard(row)"
-                    >
-                      授权向导
-                    </el-button>
-                  </el-dropdown-item>
                   <el-dropdown-item v-if="canAssignments">
                     <el-button
                       class="reset-margin!"
@@ -262,10 +237,6 @@ onMounted(() => {
       </template>
     </PureTableBar>
     <SrvfPermEmpty v-else action="查看组织架构" code="org.read.node" />
-    <GrantWizard
-      v-model="grantWizardVisible"
-      :preset-org-id="grantWizardOrgId"
-    />
   </div>
 </template>
 

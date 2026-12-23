@@ -20,7 +20,7 @@ const approvalQueues = [
   },
   {
     task: "settlements",
-    label: "结算审核",
+    label: "活动结算审核",
     permission: settlementReadPermission,
     kind: "settlements"
   }

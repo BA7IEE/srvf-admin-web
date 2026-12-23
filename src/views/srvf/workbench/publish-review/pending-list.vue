@@ -1,16 +1,28 @@
 <script setup lang="ts">
+import { onActivated } from "vue";
 import { useRouter } from "vue-router";
 import { SrvfPermEmpty } from "@/srvf-kit";
 import { approvalEffect, frozenTitle } from "./snapshot";
 import { changeFacts } from "./change-facts";
 import ReviewSummary from "./review-summary.vue";
 import { readPermission, statusLabels } from "./state";
+import { useApprovalTodos } from "../utils/todos";
 import { usePendingPublishReviews } from "./use-pending";
 
 defineOptions({ name: "SrvfPendingPublishReviews" });
 const router = useRouter();
 const { canRead, rows, loading, error, pagination, load } =
   usePendingPublishReviews();
+
+const { refresh } = useApprovalTodos();
+function reload() {
+  void refresh();
+  void load();
+}
+
+onActivated(() => {
+  if (!loading.value) reload();
+});
 
 function open(reviewId: string) {
   router.push({ name: "SrvfPublishReviewDetail", params: { reviewId } });
@@ -25,7 +37,7 @@ function open(reviewId: string) {
   >
     <div class="list-heading">
       <h3>待审发布申请</h3>
-      <el-button size="small" :disabled="loading" @click="load()">{{
+      <el-button size="small" :disabled="loading" @click="reload">{{
         error ? "重试" : "刷新"
       }}</el-button>
     </div>

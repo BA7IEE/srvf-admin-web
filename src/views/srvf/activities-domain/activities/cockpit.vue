@@ -16,7 +16,15 @@ import { hasPerms } from "@/utils/auth";
 import { PureTableBar } from "@/components/RePureTableBar";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
-import { SrvfDetailShell, SrvfFlowSteps, SrvfPermEmpty } from "@/srvf-kit";
+import {
+  SrvfDetailShell,
+  SrvfFlowSteps,
+  SrvfPermEmpty,
+  useActionStates
+} from "@/srvf-kit";
+import { readCloseout, canReadSettlement } from "./utils/progress";
+import { settlementRoute, type Closeout } from "./utils/closeout";
+import { useApprovalTodos } from "../../workbench/utils/todos";
 import { getActivity, type ActivityDetail } from "@/api/srvf-activity";
 import { REGISTRATION_BULK_MAX } from "@/api/srvf-registration";
 import {
@@ -188,6 +196,45 @@ function activityTypeText(code: string) {
 const canPublish = hasPerms("activity.publish.record");
 const canCancel = hasPerms("activity.cancel.record");
 const canComplete = hasPerms("activity.complete.record");
+const { refresh } = useApprovalTodos();
+const closeout = ref<Closeout>();
+const completeAccess = useActionStates();
+const completeAction = "activity.complete.record";
+const blocked = computed(
+  () =>
+    !closeout.value ||
+    closeout.value.blocked ||
+    completeAccess.isBlocked(activityId, completeAction)
+);
+let progressRequest = 0;
+async function refreshProgress() {
+  const read = ++progressRequest;
+  closeout.value = undefined;
+  if (
+    !detail.value ||
+    !["published", "completed"].includes(detail.value.statusCode)
+  )
+    return;
+  if (showComplete.value)
+    void completeAccess.load(
+      completeAccess.buildItems("activity", [activityId], [completeAction])
+    );
+  const result = await readCloseout(activityId);
+  if (read === progressRequest) closeout.value = result;
+}
+
+const closeoutHint = computed(() => {
+  if (detail.value?.statusCode === "completed") return "活动已完结";
+  if (detail.value?.phase !== "ended") return "活动尚未结束，暂不能完结";
+  if (!canComplete) return "当前账号没有完结权限";
+  if (!closeout.value) return "正在核对完结条件";
+  if (completeAccess.isBlocked(activityId, completeAction))
+    return completeAccess.blockTip(activityId, completeAction);
+  if (closeout.value.blocked) return "请先完成结算入账，再完结活动";
+  return closeout.value.label === "已入账"
+    ? "可点击完结活动"
+    : "暂未确认入账。无考勤的活动可尝试完结，提交时系统会复核";
+});
 
 /**
  * 仅在有完结权限、活动已发布且时间已结束时显示。phase 由后端判定。
@@ -217,8 +264,11 @@ async function fetchDetail() {
   detailLoading.value = true;
   try {
     const { code, data } = await getActivity(activityId);
-    if (code === 0) detail.value = data;
-  } catch (error: any) {
+    if (code === 0) {
+      detail.value = data;
+      void refreshProgress();
+    }
+  } catch (error: unknown) {
     message(bizErrorMessage(error, "加载活动详情失败"), {
       type: "error"
     });
@@ -244,10 +294,10 @@ function handlePublish() {
 /** 完结（published → completed；唯一完结通路，与活动列表共用 openCompleteDialog；成功后重拉详情） */
 function handleComplete() {
   if (!detail.value) return;
-  openCompleteDialog(
-    { id: activityId, title: detail.value.title },
-    fetchDetail
-  );
+  openCompleteDialog({ id: activityId, title: detail.value.title }, () => {
+    void refresh(true);
+    void fetchDetail();
+  });
 }
 
 function handleCancel() {
@@ -479,6 +529,7 @@ onMounted(async () => {
           v-else-if="showComplete"
           class="cockpit-primary"
           type="primary"
+          :disabled="blocked"
           @click="handleComplete"
         >
           完结活动
@@ -508,6 +559,38 @@ onMounted(async () => {
         </el-dropdown>
       </template>
       <template #overview>
+        <div
+          v-if="['published', 'completed'].includes(detail.statusCode)"
+          class="mb-3 flex flex-wrap items-center gap-3"
+          role="status"
+        >
+          <strong>结算进度</strong>
+          <el-tag
+            :type="
+              closeout?.blocked
+                ? 'warning'
+                : closeout?.label === '已入账'
+                  ? 'success'
+                  : 'info'
+            "
+          >
+            {{ closeout?.label ?? "读取中…" }}
+          </el-tag>
+          <span>{{ closeoutHint }}</span>
+          <RouterLink
+            v-if="canReadSettlement()"
+            class="text-(--srvf-navy)! dark:text-(--el-color-primary-light-3)! hover:underline"
+            :to="settlementRoute(activityId)"
+            >去结算审核</RouterLink
+          >
+          <el-button
+            v-if="canReadSettlement()"
+            link
+            :disabled="!closeout"
+            @click="refreshProgress"
+            >刷新进度</el-button
+          >
+        </div>
         <dl class="cockpit-facts" aria-label="活动摘要">
           <div>
             <dt>活动类型</dt>
@@ -1001,7 +1084,7 @@ onMounted(async () => {
           />
         </el-tab-pane>
 
-        <el-tab-pane label="收尾" name="reconciliation">
+        <el-tab-pane label="参与核对与评价" name="reconciliation">
           <h2 class="mb-3 text-base font-medium">参与核对</h2>
           <template v-if="recCanRead">
             <el-card v-loading="recLoading" shadow="never" class="mb-4">

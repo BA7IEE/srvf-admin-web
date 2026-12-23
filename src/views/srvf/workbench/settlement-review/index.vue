@@ -1,5 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from "vue";
+import {
+  computed,
+  onMounted,
+  nextTick,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+  watch
+} from "vue";
+import { useRoute } from "vue-router";
+import { message } from "@/utils/message";
+import { useApprovalTodos } from "../utils/todos";
+import { forEachVisible } from "@/srvf-kit/utils/page-reads";
 import type { AxiosError } from "axios";
 import { dayjs } from "element-plus";
 import { bizErrorMessage } from "@/api/srvf-error";
@@ -22,6 +34,9 @@ import type {
   AdminSettlementReviewDetailDto
 } from "../../../../../.generated/admin/types";
 import {
+  durationText,
+  settlementFilter,
+  type SettlementFilter as Filter,
   contributionAdjustment,
   reviewAttendanceLabel,
   reviewEvidenceText,
@@ -36,7 +51,10 @@ import {
 } from "./state";
 
 type ReviewRow = AdminAttendanceSettlementListItemDto;
-type Filter = "first" | "final" | "returned" | "approved" | "all";
+const { refresh } = useApprovalTodos();
+const activityId = useRoute().query.activityId;
+const scope =
+  typeof activityId === "string" && activityId ? { activityId } : {};
 type PendingReview = {
   versionId: string;
   stage: SettlementStage;
@@ -46,14 +64,9 @@ type PendingReview = {
 
 const pageSize = 20;
 const reviewerId = ref("");
-const filter = ref<Filter>(
-  hasPerms(stagePermission.first)
-    ? "first"
-    : hasPerms(stagePermission.final)
-      ? "final"
-      : "all"
-);
+const filter = ref<Filter>(scope.activityId ? "all" : "submitted");
 const filters: { value: Filter; label: string }[] = [
+  { value: "submitted", label: "全部待审" },
   { value: "first", label: "待首审" },
   { value: "final", label: "待终审" },
   { value: "returned", label: "已退回" },
@@ -62,6 +75,12 @@ const filters: { value: Filter; label: string }[] = [
 ];
 const keyword = ref("");
 const appliedKeyword = ref("");
+const totals = ref<Partial<Record<Filter, number>>>({});
+const reasons = ref<Record<string, string>>({});
+const scopeQuery = () => ({
+  ...scope,
+  ...(appliedKeyword.value ? { q: appliedKeyword.value } : {})
+});
 const rows = shallowRef<ReviewRow[]>([]);
 const page = ref(1);
 const total = ref(0);
@@ -71,6 +90,12 @@ let listRequest = 0;
 
 const selected = shallowRef<ReviewRow | null>(null);
 const drawerOpen = ref(false);
+const drawerHeading = ref<HTMLElement>();
+function showDrawerStart() {
+  void nextTick(() =>
+    drawerHeading.value?.scrollIntoView({ block: "nearest" })
+  );
+}
 const detail = shallowRef<AdminSettlementReviewDetailDto | null>(null);
 const detailPage = ref(1);
 const detailLoading = ref(false);
@@ -177,31 +202,91 @@ const timeLabels: Record<string, string> = {
   non_creditable: "不计入工时"
 };
 
+function refreshCounts(request: number) {
+  totals.value = { [filter.value]: total.value };
+  void forEachVisible(
+    filters.filter(item => item.value !== filter.value),
+    () => request === listRequest,
+    async item => {
+      try {
+        const result = await api.AdminAttendanceSettlementsControllerList({
+          ...scopeQuery(),
+          ...settlementFilter(item.value),
+          page: 1,
+          pageSize: 1
+        });
+        if (
+          request === listRequest &&
+          result.code === 0 &&
+          Number.isSafeInteger(result.data?.total) &&
+          result.data.total >= 0
+        )
+          totals.value[item.value] = result.data.total;
+      } catch {
+        // 独立统计读取失败时留空，不影响已加载的列表。
+      }
+    }
+  );
+}
+
+function readReasons(request: number) {
+  void forEachVisible(
+    rows.value.filter(row => row.statusCode === "returned"),
+    () => request === listRequest,
+    async row => {
+      const id = row.settlementVersionId;
+      try {
+        const result =
+          await api.AdminAttendanceSettlementsControllerReviewDetail(id, {
+            page: 1,
+            pageSize: 1
+          });
+        if (result.code !== 0 || result.data?.version.id !== id) throw Error();
+        if (request === listRequest)
+          reasons.value[id] =
+            result.data.version.returnReason?.trim() || "未填写";
+      } catch {
+        if (request === listRequest) reasons.value[id] = "未能读取，请查看详情";
+      }
+    }
+  );
+}
+
 async function loadList(nextPage = page.value) {
   const request = ++listRequest;
   loading.value = true;
   listError.value = "";
   page.value = nextPage;
   try {
-    const value = filter.value;
     const result = await api.AdminAttendanceSettlementsControllerList({
       page: nextPage,
       pageSize,
-      ...(appliedKeyword.value ? { q: appliedKeyword.value } : {}),
-      ...(value === "first" || value === "final" ? { reviewStage: value } : {}),
-      ...(value === "returned" || value === "approved"
-        ? { statusCode: value }
-        : {})
+      ...scopeQuery(),
+      ...settlementFilter(filter.value)
     });
     if (request !== listRequest) return;
-    if (result.code !== 0 || !result.data) {
+    if (
+      result.code !== 0 ||
+      !Array.isArray(result.data?.items) ||
+      !Number.isSafeInteger(result.data.total) ||
+      result.data.total < 0
+    ) {
       listError.value = result.message || "结算列表加载失败";
       return;
     }
     rows.value = result.data.items;
     total.value = result.data.total;
-    if (!rows.value.length && result.data.total > 0 && nextPage > 1)
-      void loadList(nextPage - 1);
+    if (
+      !rows.value.length &&
+      nextPage > 1 &&
+      total.value <= (nextPage - 1) * pageSize
+    ) {
+      void loadList(Math.max(1, Math.ceil(total.value / pageSize)));
+      return;
+    }
+    reasons.value = {};
+    refreshCounts(request);
+    readReasons(request);
   } catch (error) {
     if (request === listRequest)
       listError.value = bizErrorMessage(error, "结算列表加载失败");
@@ -211,6 +296,8 @@ async function loadList(nextPage = page.value) {
       if (listError.value) {
         rows.value = [];
         total.value = 0;
+        totals.value = {};
+        reasons.value = {};
       }
     }
   }
@@ -298,9 +385,11 @@ watch(
 );
 
 function openDetail(row: ReviewRow) {
+  ledgerRequest++;
   edits.value.clear();
   selected.value = row;
   drawerOpen.value = true;
+  showDrawerStart();
   detail.value = null;
   showLedger.value = false;
   receipt.value = null;
@@ -451,6 +540,7 @@ async function decide() {
     dialog.value = null;
     edits.value.clear();
     receipt.value = { stage, decision };
+    showDrawerStart();
     const updated: ReviewRow = {
       ...value,
       settlementVersionId: result.data.settlementVersionId,
@@ -465,8 +555,9 @@ async function decide() {
       postingBatchStatusCode: result.data.ledgerPostingBatchStatus
     };
     selected.value = updated;
-    void loadDetail(updated);
+    void loadDetail(updated, 1);
     void loadList();
+    void refresh(true);
   } catch (error) {
     if (settlementDecisionMayHaveSucceeded(error)) {
       decisionError.value = retryWarning(request.decision);
@@ -486,6 +577,74 @@ async function decide() {
   }
 }
 
+const findingNext = ref(false);
+async function nextReview() {
+  const previous = selected.value;
+  const reviewed = receipt.value;
+  if (!previous || !reviewed || findingNext.value) return;
+  findingNext.value = true;
+  const stillHere = () => selected.value === previous && drawerOpen.value;
+  try {
+    const stages: SettlementStage[] = [reviewed.stage];
+    const other = reviewed.stage === "first" ? "final" : "first";
+    if (filter.value !== reviewed.stage && hasPerms(stagePermission[other]))
+      stages.push(other);
+    for (const reviewStageCode of stages) {
+      for (let p = 1; stillHere(); p++) {
+        const { code, data } =
+          await api.AdminAttendanceSettlementsControllerList({
+            ...scopeQuery(),
+            reviewStage: reviewStageCode,
+            page: p,
+            pageSize
+          });
+        if (!stillHere()) return;
+        if (code !== 0 || !Array.isArray(data?.items)) throw Error();
+        for (const row of data.items) {
+          if (
+            row.settlementVersionId === previous.settlementVersionId ||
+            row.submittedBy?.id === reviewerId.value ||
+            row.reviewStage !== reviewStageCode ||
+            row.statusCode !== "submitted" ||
+            !row.submittedBy
+          )
+            continue;
+          // 终审需核对本人是否为首审人，该信息只有详情提供。
+          if (reviewStageCode === "final") {
+            const check =
+              await api.AdminAttendanceSettlementsControllerReviewDetail(
+                row.settlementVersionId,
+                { page: 1, pageSize: 1 }
+              );
+            if (!stillHere()) return;
+            if (check.code !== 0 || !check.data) throw Error();
+            if (!reviewStage(row, check.data, reviewerId.value, hasPerms))
+              continue;
+          }
+          openDetail(row);
+          return;
+        }
+        if (!data.items.length || p * pageSize >= data.total) break;
+      }
+    }
+    if (stillHere()) {
+      drawerOpen.value = false;
+      message("当前筛选下没有下一条可审的结算", { type: "info" });
+      void loadList();
+    }
+  } catch {
+    if (stillHere()) message("下一条待审读取失败，请重试", { type: "error" });
+  } finally {
+    findingNext.value = false;
+  }
+}
+
+onBeforeUnmount(() => {
+  listRequest++;
+  detailRequest++;
+  ledgerRequest++;
+  drawerOpen.value = false;
+});
 onMounted(() => {
   void loadList();
   void getAdminMe()
@@ -501,6 +660,18 @@ onMounted(() => {
 <template>
   <section aria-label="结算审核">
     <el-card shadow="never">
+      <div v-if="scope.activityId" class="mb-3 flex items-center gap-3">
+        <span>仅查看所选活动的结算记录</span>
+        <RouterLink
+          class="text-(--srvf-navy)! dark:text-(--el-color-primary-light-3)! hover:underline"
+          :to="{
+            path: '/srvf/workbench/approvals',
+            query: { task: 'settlements' }
+          }"
+        >
+          查看全部活动
+        </RouterLink>
+      </div>
       <el-form
         inline
         @submit.prevent="
@@ -509,11 +680,11 @@ onMounted(() => {
         "
       >
         <el-form-item label="审核状态">
-          <el-select v-model="filter" class="w-36!" @change="loadList(1)">
+          <el-select v-model="filter" class="w-48!" @change="loadList(1)">
             <el-option
               v-for="item in filters"
               :key="item.value"
-              :label="item.label"
+              :label="item.label + '（' + (totals[item.value] ?? '—') + '）'"
               :value="item.value"
             />
           </el-select>
@@ -546,9 +717,22 @@ onMounted(() => {
         empty-text="暂无符合条件的结算记录"
       >
         <el-table-column label="活动" prop="activityTitle" min-width="180" />
-        <el-table-column label="版本" prop="version" width="80" />
+        <el-table-column label="提交次数" width="120">
+          <template #default="{ row }">第 {{ row.version }} 次提交</template>
+        </el-table-column>
         <el-table-column label="状态" min-width="155">
           <template #default="{ row }">{{ reviewStatus(row) }}</template>
+        </el-table-column>
+        <el-table-column
+          v-if="rows.some(row => row.statusCode === 'returned')"
+          label="退回原因"
+          min-width="180"
+        >
+          <template #default="{ row }">{{
+            row.statusCode === "returned"
+              ? (reasons[row.settlementVersionId] ?? "读取中…")
+              : "—"
+          }}</template>
         </el-table-column>
         <el-table-column label="提交人" min-width="125">
           <template #default="{ row }">{{
@@ -585,8 +769,22 @@ onMounted(() => {
       size="min(1120px, 100%)"
     >
       <div v-if="selected" v-loading="detailLoading">
-        <h2 class="mb-2 text-lg font-semibold">{{ selected.activityTitle }}</h2>
-        <p class="mb-3">版本 {{ selected.version }} · {{ displayStatus }}</p>
+        <h2 ref="drawerHeading" class="mb-2 text-lg font-semibold">
+          {{ selected.activityTitle }}
+        </h2>
+        <p class="mb-3">
+          第 {{ selected.version }} 次提交 · {{ displayStatus }}
+        </p>
+        <RouterLink
+          class="mr-3 text-(--srvf-navy)! dark:text-(--el-color-primary-light-3)! hover:underline"
+          :to="{
+            name: 'SrvfActivityCockpit',
+            params: { id: selected.activityId }
+          }"
+          target="_blank"
+          rel="noopener"
+          >查看活动</RouterLink
+        >
         <el-button
           :disabled="detailLoading || busy"
           @click="loadDetail(selected)"
@@ -607,7 +805,12 @@ onMounted(() => {
           type="success"
           :closable="false"
           show-icon
-        />
+        >
+          <el-button type="primary" :loading="findingNext" @click="nextReview"
+            >下一条待审</el-button
+          >
+          <el-button @click="drawerOpen = false">回列表</el-button>
+        </el-alert>
         <el-alert
           v-if="decisionError && !dialogOpen"
           class="mt-3"
@@ -681,7 +884,7 @@ onMounted(() => {
                     :key="bucket.categoryCode"
                   >
                     {{ timeLabels[bucket.categoryCode] || bucket.categoryCode }}
-                    {{ bucket.recognizedSeconds }} 秒
+                    {{ durationText(bucket.recognizedSeconds) }}
                   </div>
                 </div>
                 <span v-else>来源尚未准备</span>

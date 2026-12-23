@@ -1,51 +1,22 @@
 import dayjs from "dayjs";
 import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
-import { h, reactive, ref, toRaw, watch } from "vue";
+import { ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { ElMessageBox } from "element-plus";
-import { deviceDetection } from "@pureadmin/utils";
+import { useBindingScopeLabels } from "./scope-labels";
+import { useBindingCreation } from "./create-binding";
+import { principalSearch } from "./role-binding-view";
 import { message } from "@/utils/message";
 import {
   hasPerms,
   isCurrentSessionEpoch,
   recentSessionEpoch
 } from "@/utils/auth";
-import {
-  addDialog,
-  dialogStore,
-  type DialogOptions
-} from "@/components/ReDialog";
 import { useSrvfList } from "@/srvf-kit";
-import { getRoleOptions, type RoleOptionItem } from "@/api/srvf-role";
-import { getUserOptions, type UserOptionItem } from "@/api/srvf-user";
-import {
-  getPositionAssignments,
-  type PositionAssignmentItem
-} from "@/api/srvf-position-assignment";
-import {
-  getOrgOptions,
-  getOrgTreeOptions,
-  type OrgOptionItem
-} from "@/api/srvf-organization";
-import {
-  principalSearch,
-  collectOrganizationNames,
-  organizationScopeLabel,
-  organizationScopeActionBlockReason,
-  organizationScopeNotice,
-  organizationOptionLabel
-} from "./role-binding-view";
-import {
-  getActivities,
-  getActivityOptions,
-  type ActivityOptionItem
-} from "@/api/srvf-activity";
 import {
   getRoleBindingsPage,
-  createRoleBinding,
   updateRoleBinding,
   deleteRoleBinding,
-  previewRoleBinding,
   PRINCIPAL_TYPE_LABEL,
   SCOPE_TYPE_LABEL,
   BINDING_STATUS_LABEL,
@@ -59,11 +30,6 @@ import {
   type BindingStatus,
   type RoleBindingListQuery
 } from "@/api/srvf-role-binding";
-import RoleBindingForm, { type RoleBindingFormModel } from "../form.vue";
-
-/** 任职选择器候选项形状（principalType=POSITION_ASSIGNMENT 时的下拉,标签自拼"队员-职务@组织"）。 */
-type PositionAssignmentOption = { id: string; label: string };
-
 function bindingPrincipalLabel(row: RoleBindingItem) {
   const typeLabel =
     PRINCIPAL_TYPE_LABEL[row.principalType] ?? row.principalType;
@@ -108,7 +74,6 @@ export function useRoleBindings() {
   const sessionChanged = ref(!isCurrentSessionEpoch(initialSessionEpoch));
   const isCurrentSession = () =>
     !sessionChanged.value && isCurrentSessionEpoch(initialSessionEpoch);
-  const ownedCreateDialogs = new Set<DialogOptions>();
   const messageBoxClass = `srvf-role-binding-${Math.random().toString(36).slice(2)}`;
   const canRead = hasPerms("role-binding.read.record");
   const canCreate = hasPerms("role-binding.create.record");
@@ -138,9 +103,19 @@ export function useRoleBindings() {
     const plabel = route.query.principalLabel;
     if (typeof pid === "string" && pid) {
       principalIdFilter.value = pid;
-      principalLabel.value = typeof plabel === "string" ? plabel : pid;
+      principalLabel.value =
+        typeof plabel === "string"
+          ? plabel
+          : ptype === "USER"
+            ? "所选账号"
+            : ptype === "MEMBER"
+              ? "所选队员"
+              : "所选主体";
       principalLocked.value = true;
-      if (typeof ptype === "string") {
+      if (
+        typeof ptype === "string" &&
+        Object.hasOwn(PRINCIPAL_TYPE_LABEL, ptype)
+      ) {
         principalTypeFilter.value = ptype as PrincipalType;
       }
     }
@@ -148,67 +123,25 @@ export function useRoleBindings() {
   seedFromQuery();
   // keep-alive 缓存下再次带 query 进来不会重跑 setup → watch principalId 变化补搜
   watch(
-    () => route.query.principalId,
+    () => [route.query.principalId, route.query.principalType],
     () => {
+      if (route.name !== "SrvfRoleBindings") return;
+      principalLocked.value = false;
+      principalIdFilter.value = "";
+      principalTypeFilter.value = "";
+      principalLabel.value = "";
       seedFromQuery();
       pagination.currentPage = 1;
       onSearch();
     }
   );
-  const visibleActivityTitles = ref(new Map<string, string>());
-  const pendingActivityIds = ref(new Set<string>());
-  const visibleOrganizationNames = ref(new Map<string, string>());
-  const pendingOrganizationIds = ref(new Set<string>());
-
-  function isActivityLabelPending(row: RoleBindingItem) {
-    return (
-      row.scopeType === "ACTIVITY" &&
-      pendingActivityIds.value.has(row.scopeActivityId ?? "")
-    );
-  }
-
-  function organizationActionNotice(row: RoleBindingItem) {
-    return organizationScopeNotice(
-      row.scopeType,
-      row.scopeOrgId,
-      pendingOrganizationIds.value.has(row.scopeOrgId ?? ""),
-      visibleOrganizationNames.value
-    );
-  }
-
-  function isScopeActionBlocked(row: RoleBindingItem) {
-    return (
-      isActivityLabelPending(row) ||
-      Boolean(
-        organizationScopeActionBlockReason(
-          row.scopeType,
-          row.scopeOrgId,
-          pendingOrganizationIds.value.has(row.scopeOrgId ?? "")
-        )
-      )
-    );
-  }
-
-  function bindingScopeLabel(row: RoleBindingItem) {
-    const typeLabel = SCOPE_TYPE_LABEL[row.scopeType] ?? row.scopeType;
-    const organizationLabel = organizationScopeLabel(
-      row.scopeType,
-      row.scopeOrgId,
-      pendingOrganizationIds.value.has(row.scopeOrgId ?? ""),
-      visibleOrganizationNames.value
-    );
-    if (organizationLabel !== null) return organizationLabel;
-    if (row.scopeType !== "ACTIVITY") return typeLabel;
-    if (!row.scopeActivityId?.trim()) return typeLabel + "：未提供活动";
-    if (isActivityLabelPending(row)) return typeLabel + "：正在读取活动名称";
-    const visibleTitle = visibleActivityTitles.value.get(row.scopeActivityId);
-    if (visibleTitle === undefined) {
-      return typeLabel + "：活动名称不可用";
-    }
-    const title = visibleTitle || "活动未命名";
-    return typeLabel + "：" + title;
-  }
-
+  const {
+    clearLabels,
+    loadLabels,
+    bindingScopeLabel,
+    isScopeActionBlocked,
+    organizationActionNotice
+  } = useBindingScopeLabels();
   function bindingIdentity(row: RoleBindingItem) {
     return (
       [
@@ -222,80 +155,6 @@ export function useRoleBindings() {
     );
   }
 
-  async function loadVisibleActivityTitles(
-    items: RoleBindingItem[],
-    isCurrent: () => boolean
-  ) {
-    visibleActivityTitles.value = new Map();
-    const pending = reactive(
-      new Set(
-        items.flatMap(row =>
-          row.scopeType === "ACTIVITY" && row.scopeActivityId?.trim()
-            ? [row.scopeActivityId]
-            : []
-        )
-      )
-    );
-    pendingActivityIds.value = pending;
-    // 详情和通用标签解析没有活动列表的组织范围过滤；只从正常可见列表取名称。
-    // 绑定可能指向较早或已归档的活动，不限于选择器的前 100 项。
-    try {
-      const pageSize = 100;
-      for (let page = 1; pending.size > 0; page += 1) {
-        const { code, data } = await getActivities({
-          page,
-          pageSize,
-          includeArchived: true
-        });
-        if (!isCurrent() || code !== 0) return;
-        for (const activity of data.items) {
-          if (!pending.delete(activity.id)) continue;
-          visibleActivityTitles.value.set(
-            activity.id,
-            activity.title?.trim() ?? ""
-          );
-        }
-        if (!data.items.length || page * data.pageSize >= data.total) break;
-      }
-    } catch {
-      // 名称读取失败不阻断绑定列表，不改用更宽的查询。
-    } finally {
-      // 仅释放本次扫描的待解析项；过期扫描不触碰新页面的集合。
-      pending.clear();
-    }
-  }
-
-  async function loadVisibleOrganizationNames(
-    items: RoleBindingItem[],
-    isCurrent: () => boolean
-  ) {
-    visibleOrganizationNames.value = new Map();
-    const pending = reactive(
-      new Set(
-        items.flatMap(row =>
-          (row.scopeType === "ORGANIZATION" ||
-            row.scopeType === "ORGANIZATION_TREE") &&
-          row.scopeOrgId?.trim()
-            ? [row.scopeOrgId]
-            : []
-        )
-      )
-    );
-    pendingOrganizationIds.value = pending;
-    if (!pending.size) return;
-    try {
-      // 只使用当前用户有权读取的组织树；拒绝时明确名称不可用。
-      const { code, data } = await getOrgTreeOptions();
-      if (!isCurrent() || code !== 0) return;
-      visibleOrganizationNames.value = collectOrganizationNames(data);
-    } catch {
-      // 不通过更宽权限的接口或缓存猜测组织名称。
-    } finally {
-      pending.clear();
-    }
-  }
-
-  const formRef = ref();
   const {
     dataList,
     loading,
@@ -330,8 +189,7 @@ export function useRoleBindings() {
     onLoaded: (items, isCurrent) => {
       const current = () => isCurrent() && isCurrentSession();
       if (!current()) return;
-      void loadVisibleActivityTitles(items, current);
-      void loadVisibleOrganizationNames(items, current);
+      loadLabels(items, current);
     },
     buildParams: () => ({
       expand: "role,principal",
@@ -357,16 +215,7 @@ export function useRoleBindings() {
       if (epoch === initialSessionEpoch) return;
       sessionChanged.value = true;
       dataList.value = [];
-      visibleActivityTitles.value.clear();
-      visibleOrganizationNames.value.clear();
-      pendingActivityIds.value.clear();
-      pendingOrganizationIds.value.clear();
-      for (let i = dialogStore.value.length - 1; i >= 0; i--) {
-        if (ownedCreateDialogs.has(toRaw(dialogStore.value[i]))) {
-          dialogStore.value.splice(i, 1);
-        }
-      }
-      ownedCreateDialogs.clear();
+      clearLabels();
       document
         .querySelectorAll<HTMLButtonElement>(
           `.${messageBoxClass} .el-message-box__headerbtn`
@@ -397,71 +246,6 @@ export function useRoleBindings() {
       label: BINDING_STATUS_LABEL[code]
     }))
   ];
-
-  /** 表单用下拉候选（各自懒加载一次;失败则对应选择器为空,不阻塞页面其余功能） */
-  const roleOptions = ref<RoleOptionItem[]>([]);
-  const userOptions = ref<UserOptionItem[]>([]);
-  const positionAssignmentOptions = ref<PositionAssignmentOption[]>([]);
-  const orgOptions = ref<OrgOptionItem[]>([]);
-  const activityOptions = ref<ActivityOptionItem[]>([]);
-  let formOptionsResolved = false;
-
-  async function ensureFormOptions() {
-    if (formOptionsResolved || !isCurrentSession()) return;
-    formOptionsResolved = true;
-    const tasks: Array<Promise<void>> = [
-      getRoleOptions({ limit: 100 })
-        .then(({ code, data }) => {
-          if (isCurrentSession() && code === 0) roleOptions.value = data.items;
-        })
-        .catch(() => {}),
-      getUserOptions({ limit: 100 })
-        .then(({ code, data }) => {
-          if (isCurrentSession() && code === 0) userOptions.value = data.items;
-        })
-        .catch(() => {}),
-      getPositionAssignments({
-        status: "ACTIVE",
-        pageSize: 100,
-        expand: "member,position,organization"
-      })
-        .then(({ code, data }) => {
-          if (isCurrentSession() && code === 0) {
-            positionAssignmentOptions.value = data.items.map(
-              (it: PositionAssignmentItem) => ({
-                id: it.id,
-                label: `${formatVisibleMember(it.member)} · ${it.position?.name ?? it.positionId} @ ${it.organization?.name ?? it.organizationId}`
-              })
-            );
-          }
-        })
-        .catch(() => {}),
-      getOrgOptions({ limit: 100 })
-        .then(async ({ code, data }) => {
-          if (!isCurrentSession() || code !== 0) return;
-          let names = new Map<string, string>();
-          try {
-            const tree = await getOrgTreeOptions();
-            if (tree.code === 0) names = collectOrganizationNames(tree.data);
-          } catch {
-            // 目录读取失败时保留既有选项名称及唯一标识，不猜测层级。
-          }
-          if (!isCurrentSession()) return;
-          orgOptions.value = data.items.map(item => ({
-            ...item,
-            label: organizationOptionLabel(item.id, item.label, names)
-          }));
-        })
-        .catch(() => {}),
-      getActivityOptions({ limit: 100 })
-        .then(({ code, data }) => {
-          if (isCurrentSession() && code === 0)
-            activityOptions.value = data.items;
-        })
-        .catch(() => {})
-    ];
-    await Promise.allSettled(tasks);
-  }
 
   const columns: TableColumnList = [
     {
@@ -547,124 +331,7 @@ export function useRoleBindings() {
     onFilterChange();
   }
 
-  /** 新建：预检不通过时把 conflicts 写回同一份 ReDialog options.props（P1-C 同款两段式）。 */
-  async function openCreateDialog() {
-    if (sessionChanged.value) return;
-    await ensureFormOptions();
-    if (sessionChanged.value) return;
-    const initial: RoleBindingFormModel = {
-      principalType: "MEMBER",
-      principalId: "",
-      roleId: "",
-      scopeType: "GLOBAL",
-      scopeOrgId: "",
-      scopeActivityId: "",
-      scopeResourceType: "",
-      scopeResourceId: "",
-      // 留空按建立时刻生效。预填本地日期会被解析为 UTC 零点。
-      startedAt: "",
-      endedAt: "",
-      note: ""
-    };
-    const dialogOptions: DialogOptions = {
-      title: "新建角色绑定",
-      width: "800px",
-      top: "5vh",
-      class: "srvf-form-dialog",
-      draggable: true,
-      fullscreen: deviceDetection(),
-      fullscreenIcon: true,
-      closeOnClickModal: false,
-      sureBtnLoading: true,
-      props: {
-        formInline: initial,
-        roleOptions: roleOptions.value,
-        userOptions: userOptions.value,
-        positionAssignmentOptions: positionAssignmentOptions.value,
-        orgOptions: orgOptions.value,
-        activityOptions: activityOptions.value,
-        conflicts: []
-      },
-      contentRenderer: () => h(RoleBindingForm, { ref: formRef }),
-      closeCallBack: () => ownedCreateDialogs.delete(dialogOptions),
-      beforeSure: (done, { options, closeLoading }) => {
-        if (sessionChanged.value) {
-          closeLoading();
-          message("登录状态已变化，请重新加载页面", { type: "warning" });
-          return;
-        }
-        const curData = options.props.formInline as RoleBindingFormModel;
-        formRef.value.getRef().validate(async (valid: boolean) => {
-          if (!isCurrentSession()) {
-            closeLoading();
-            return;
-          }
-          if (!valid) {
-            closeLoading();
-            return;
-          }
-          const body = {
-            principalType: curData.principalType,
-            ...(curData.principalId
-              ? { principalId: curData.principalId }
-              : {}),
-            roleId: curData.roleId,
-            scopeType: curData.scopeType,
-            ...(curData.scopeOrgId ? { scopeOrgId: curData.scopeOrgId } : {}),
-            ...(curData.scopeActivityId
-              ? { scopeActivityId: curData.scopeActivityId }
-              : {}),
-            ...(curData.scopeResourceType
-              ? { scopeResourceType: curData.scopeResourceType }
-              : {}),
-            ...(curData.scopeResourceId
-              ? { scopeResourceId: curData.scopeResourceId }
-              : {}),
-            ...(curData.startedAt ? { startedAt: curData.startedAt } : {}),
-            ...(curData.endedAt ? { endedAt: curData.endedAt } : {}),
-            ...(curData.note ? { note: curData.note } : {})
-          };
-          try {
-            const preview = await previewRoleBinding(body);
-            if (!isCurrentSession()) return;
-            if (preview.code === 0 && !preview.data.valid) {
-              options.props.conflicts = preview.data.conflicts;
-              closeLoading();
-              return;
-            }
-          } catch (error: any) {
-            if (!isCurrentSession()) return;
-            message(roleBindingBizErrorMessage(error, "预检失败"), {
-              type: "error"
-            });
-            closeLoading();
-            return;
-          }
-          if (sessionChanged.value) {
-            closeLoading();
-            message("登录状态已变化，请重新加载页面", { type: "warning" });
-            return;
-          }
-          try {
-            await createRoleBinding(body);
-            if (!isCurrentSession()) return;
-            message("新建成功", { type: "success" });
-            done();
-            onSearch();
-          } catch (error: any) {
-            if (!isCurrentSession()) return;
-            message(roleBindingBizErrorMessage(error, "新建失败"), {
-              type: "error"
-            });
-            closeLoading();
-          }
-        });
-      }
-    };
-    ownedCreateDialogs.add(dialogOptions);
-    addDialog(dialogOptions);
-  }
-
+  const { openCreateDialog } = useBindingCreation(isCurrentSession, onSearch);
   /** 编辑：仅状态/任期/备注可改。 */
   function openEditDialog(row: RoleBindingItem) {
     if (sessionChanged.value || isScopeActionBlocked(row)) return;
@@ -686,7 +353,7 @@ export function useRoleBindings() {
           if (!isCurrentSession()) return;
           message("修改成功", { type: "success" });
           onSearch();
-        } catch (error: any) {
+        } catch (error: unknown) {
           if (!isCurrentSession()) return;
           message(roleBindingBizErrorMessage(error, "修改失败"), {
             type: "error"
@@ -723,7 +390,7 @@ export function useRoleBindings() {
           if (!isCurrentSession()) return;
           message(`${action}成功`, { type: "success" });
           onSearch();
-        } catch (error: any) {
+        } catch (error: unknown) {
           if (!isCurrentSession()) return;
           message(roleBindingBizErrorMessage(error, `${action}失败`), {
             type: "error"
@@ -753,7 +420,7 @@ export function useRoleBindings() {
           if (!isCurrentSession()) return;
           message("删除成功", { type: "success" });
           onSearch();
-        } catch (error: any) {
+        } catch (error: unknown) {
           if (!isCurrentSession()) return;
           message(roleBindingBizErrorMessage(error, "删除失败"), {
             type: "error"

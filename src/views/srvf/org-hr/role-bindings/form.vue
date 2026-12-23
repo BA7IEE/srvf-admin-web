@@ -31,12 +31,13 @@ export type RoleBindingFormModel = {
 };
 
 const RESOURCE_TYPE_OPTIONS = Object.entries(RESOURCE_TYPE_LABEL).map(
-  ([value, label]) => ({ value, label: label + " " + value })
+  ([value, label]) => ({ value, label })
 );
 
 const props = withDefaults(
   defineProps<{
     formInline?: RoleBindingFormModel;
+    principalLabel?: string;
     roleOptions?: RoleOptionItem[];
     userOptions?: UserOptionItem[];
     positionAssignmentOptions?: Array<{ id: string; label: string }>;
@@ -101,7 +102,7 @@ const rules: FormRules = {
     }
   ],
   roleId: [{ required: true, message: "请选择角色", trigger: "change" }],
-  scopeType: [{ required: true, message: "请选择 scope", trigger: "change" }],
+  scopeType: [{ required: true, message: "请选择生效范围", trigger: "change" }],
   scopeOrgId: [
     {
       validator: (_rule, value, callback) => {
@@ -184,21 +185,26 @@ defineExpose({ getRef });
               tip="把角色授予谁：登录账号（用户）、队员，还是某条职务任职（换届撤任职即自动失权）"
             />
           </template>
-          <el-select v-model="form.principalType" class="w-full">
-            <el-option label="队员 MEMBER" value="MEMBER" />
-            <el-option label="用户 USER" value="USER" />
-            <el-option
-              label="任职 POSITION_ASSIGNMENT"
-              value="POSITION_ASSIGNMENT"
-            />
-            <el-option label="系统 SYSTEM" value="SYSTEM" />
+          <el-select
+            v-model="form.principalType"
+            :disabled="!!props.principalLabel"
+            class="w-full"
+            @change="form.principalId = ''"
+          >
+            <el-option label="队员" value="MEMBER" />
+            <el-option label="用户" value="USER" />
+            <el-option label="任职" value="POSITION_ASSIGNMENT" />
+            <el-option label="系统" value="SYSTEM" />
           </el-select>
         </el-form-item>
       </el-col>
       <el-col v-if="needsPrincipalId" :span="12" :xs="24">
         <el-form-item label="主体" prop="principalId">
+          <strong v-if="props.principalLabel">{{
+            props.principalLabel
+          }}</strong>
           <MemberSearchSelect
-            v-if="form.principalType === 'MEMBER'"
+            v-else-if="form.principalType === 'MEMBER'"
             v-model="form.principalId"
           />
           <el-select
@@ -246,7 +252,7 @@ defineExpose({ getRef });
             <el-option
               v-for="opt in props.roleOptions"
               :key="opt.id"
-              :label="`${opt.label}（${opt.code}）`"
+              :label="opt.label"
               :value="opt.id"
             />
           </el-select>
@@ -261,17 +267,22 @@ defineExpose({ getRef });
             />
           </template>
           <el-select v-model="form.scopeType" class="w-full">
-            <el-option label="全局 GLOBAL" value="GLOBAL" />
-            <el-option label="指定组织 ORGANIZATION" value="ORGANIZATION" />
-            <el-option
-              label="组织+下级 ORGANIZATION_TREE"
-              value="ORGANIZATION_TREE"
-            />
-            <el-option label="指定活动 ACTIVITY" value="ACTIVITY" />
-            <el-option label="指定资源 RESOURCE" value="RESOURCE" />
-            <el-option label="仅自己 SELF" value="SELF" />
+            <el-option label="全队" value="GLOBAL" />
+            <el-option label="指定组织" value="ORGANIZATION" />
+            <el-option label="组织+下级" value="ORGANIZATION_TREE" />
+            <el-option label="指定活动" value="ACTIVITY" />
+            <el-option label="指定资源" value="RESOURCE" />
+            <el-option label="仅自己" value="SELF" />
           </el-select>
         </el-form-item>
+      </el-col>
+      <el-col v-if="form.scopeType === 'GLOBAL'" :span="24">
+        <el-alert
+          type="warning"
+          :closable="false"
+          class="mb-3"
+          title="此角色对全队生效。只管理一个组织或活动时，请先调整生效范围。"
+        />
       </el-col>
       <el-col v-if="needsScopeOrg" :span="12" :xs="24">
         <el-form-item label="范围组织" prop="scopeOrgId">

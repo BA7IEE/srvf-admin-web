@@ -46,7 +46,7 @@ export function usePositionRules() {
     { value: "INACTIVE", label: "停用" }
   ];
 
-  /** node_type 字典项（过滤 + 表单;拉不到 → 表单退化 allow-create 手填 code） */
+  /** 组织类别筛选仅使用字典启用项 */
   const nodeTypeOptions = ref<Option[]>([]);
   /** 职务下拉（options 端点;不限 status,便于历史规则里停用职务也可读名） */
   const positionOptions = ref<PositionOptionItem[]>([]);
@@ -55,9 +55,7 @@ export function usePositionRules() {
 
   async function ensureNodeTypeOptions() {
     await dict.ensureType("node_type");
-    nodeTypeOptions.value = dict
-      .options("node_type")
-      .map(({ label, value }) => ({ label: `${label}（${value}）`, value }));
+    nodeTypeOptions.value = dict.options("node_type");
   }
 
   async function ensurePositionOptions() {
@@ -106,8 +104,7 @@ export function usePositionRules() {
       align: "left",
       prop: "nodeTypeCode",
       minWidth: 150,
-      formatter: ({ nodeTypeCode }) =>
-        `${dict.label("node_type", nodeTypeCode)}（${nodeTypeCode}）`
+      formatter: ({ nodeTypeCode }) => dict.label("node_type", nodeTypeCode)
     },
     {
       label: "职务",
@@ -173,7 +170,6 @@ export function usePositionRules() {
       props: {
         formInline: initial,
         isEdit,
-        nodeTypeOptions: nodeTypeOptions.value,
         positionOptions: positionOptions.value
       },
       contentRenderer: () => h(PositionRuleForm, { ref: formRef }),

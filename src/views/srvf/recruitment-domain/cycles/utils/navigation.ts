@@ -20,10 +20,18 @@ type Visit = {
   sourcePosition: number;
 };
 
-export function openRecruitmentCycle(router: Router, source: CycleSource) {
+export function openRecruitmentCycle(
+  router: Router,
+  source: CycleSource,
+  status?: string
+) {
   const history = router.options.history;
   const route = router.currentRoute.value;
-  const target = { name: cockpitRoute, params: { id: source.cycleId } };
+  const target = {
+    name: cockpitRoute,
+    params: { id: source.cycleId },
+    ...(status ? { query: { status } } : {})
+  };
 
   if (route.name !== sourceRoutes[source.kind]) return router.push(target);
 

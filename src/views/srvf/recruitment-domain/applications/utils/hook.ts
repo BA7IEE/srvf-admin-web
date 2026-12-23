@@ -1,6 +1,8 @@
+import { recoverEmptyPage } from "@/srvf-kit/utils/page-reads";
+import { applicationPage, manualStatuses, stageOptions } from "./stage-page";
 import { bizErrorMessage } from "@/api/srvf-error";
 import dayjs from "dayjs";
-import { h, ref, computed } from "vue";
+import { h, ref, computed, onScopeDispose } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessageBox } from "element-plus";
 import { message } from "@/utils/message";
@@ -39,7 +41,7 @@ const THRESHOLD_EDITABLE_STATUS = ["verified", "pending_evaluation"];
 /** 可综合评定态(后端:仅 pending_evaluation) */
 const EVALUATE_STATUS = ["pending_evaluation"];
 /** 可人工 resolve 态(后端:manual_review / pending_verification / mismatch 卡死态) */
-const RESOLVE_STATUS = ["manual_review", "pending_verification", "mismatch"];
+const RESOLVE_STATUS = manualStatuses;
 /**
  * 改资料禁入态：已发号 / 已拒 / 已撤销。
  * 后端对 promoted 与已脱敏行一律 28041（回写 PII 与留存 SOP「已清不再触」冲突），
@@ -78,13 +80,10 @@ export function useRecruitmentApplications(
    * 后端 v0.31 起就支持按 `riskLevel` 过滤，这里才把它接上。
    */
   const riskFilter = ref<RiskLevel | "">("");
-  /**
-   * 人工原因分组筛（默认空 = 不筛）。
-   * ⚠️ **后端列表端点没有 `manualReviewReason` 这个 query 参数**（实测 `/api/docs-json`
-   * 只有 page/pageSize/cycleId/statusCode/riskLevel 五个），所以这一项只能**在当前页内
-   * 前端过滤**。因此它筛的是「这一页里的」，不是全量——分页数字仍是后端的原始总数，
-   * 不去改 pagination.total 假装筛过（那会让翻页彻底对不上）。
-   */
+  let request = 0;
+  onScopeDispose(() => {
+    request++;
+  });
   const reasonFilter = ref<string>("");
 
   const {
@@ -98,12 +97,21 @@ export function useRecruitmentApplications(
     handleSizeChange,
     handleCurrentChange
   } = useSrvfList<RecruitmentApplication, ApplicationListQuery>({
-    fetch: getRecruitmentApplications,
+    fetch: params => {
+      const round = ++request;
+      return applicationPage(
+        getRecruitmentApplications,
+        params,
+        reasonFilter.value,
+        () => round === request
+      );
+    },
     buildParams: () => ({
       cycleId,
       ...(statusFilter.value ? { statusCode: statusFilter.value } : {}),
       ...(riskFilter.value ? { riskLevel: riskFilter.value } : {})
     }),
+    onLoaded: items => recoverEmptyPage(items, pagination, onSearch),
     errorMessage: "加载报名列表失败",
     clearRowsOnLoad: true,
     canRead: canRead && Boolean(cycleId)
@@ -113,16 +121,6 @@ export function useRecruitmentApplications(
     void onSearch();
     refreshSummary(issued);
   }
-
-  /** 页内再按人工原因过滤（见 `reasonFilter` 的说明：后端不支持该 query）。 */
-  const visibleList = computed(() =>
-    reasonFilter.value
-      ? dataList.value.filter(
-          (r: RecruitmentApplication) =>
-            r.manualReviewReason === reasonFilter.value
-        )
-      : dataList.value
-  );
 
   /** 三栏选项（含「全部」，作 segmented 用） */
   const riskOptions = [
@@ -167,6 +165,7 @@ export function useRecruitmentApplications(
 
   const statusOptions = computed(() => [
     { value: "", label: "全部状态" },
+    ...stageOptions,
     ...Object.keys(APP_STATUS_LABEL).map(code => ({
       value: code,
       label: APP_STATUS_LABEL[code]
@@ -221,7 +220,7 @@ export function useRecruitmentApplications(
       formatter: ({ createdAt }) =>
         createdAt ? dayjs(createdAt).format("YYYY-MM-DD HH:mm") : "—"
     },
-    { label: "操作", fixed: "right" as const, width: 320, slot: "operation" }
+    { label: "操作", fixed: "right" as const, width: 145, slot: "operation" }
   ];
 
   function statusMeta(code: string) {
@@ -246,7 +245,11 @@ export function useRecruitmentApplications(
     return canEvaluate && EVALUATE_STATUS.includes(row.statusCode);
   }
   function canDoResolve(row: RecruitmentApplication) {
-    return canResolve && RESOLVE_STATUS.includes(row.statusCode);
+    return (
+      canResolve &&
+      RESOLVE_STATUS.includes(row.statusCode) &&
+      (row.statusCode !== "pending_verification" || !!row.verifyOutcome)
+    );
   }
   /**
    * 改资料可见性：终态（已发号 / 已拒 / 已撤销）不给入口——
@@ -421,6 +424,11 @@ export function useRecruitmentApplications(
           "建档结果",
           { confirmButtonText: "知道了", type: "success" }
         ).catch(() => {});
+        if (detailId.value === applicationId) {
+          detailRequest++;
+          detailVisible.value = false;
+          detailData.value = null;
+        }
         refreshAfterWrite(true);
         afterDone?.();
       }
@@ -458,7 +466,8 @@ export function useRecruitmentApplications(
     try {
       const { code, data } = await getRecruitmentApplication(applicationId);
       if (!isCurrent()) return;
-      if (code !== 0) throw new Error("加载报名详情失败");
+      if (code !== 0 || data?.id !== applicationId || data.cycleId !== cycleId)
+        throw new Error("加载报名详情失败");
       detailData.value = data;
     } catch (error) {
       if (isCurrent()) {
@@ -537,10 +546,17 @@ export function useRecruitmentApplications(
     )
       .then(async ({ value }) => {
         try {
-          await evaluateApplication(row.id, {
+          const result = await evaluateApplication(row.id, {
             approved,
             ...(value ? { note: value } : {})
           });
+          if (
+            result.code !== 0 ||
+            result.data?.id !== row.id ||
+            result.data.cycleId !== cycleId
+          )
+            throw Error();
+          updateVisibleDetail(row.id, result.data);
           message(approved ? "已评定通过" : "已淘汰", { type: "success" });
           refreshAfterWrite();
         } catch (error: any) {
@@ -577,10 +593,17 @@ export function useRecruitmentApplications(
     )
       .then(async ({ value }) => {
         try {
-          await resolveApplication(row.id, {
+          const result = await resolveApplication(row.id, {
             approved,
             ...(value ? { reviewNote: value } : {})
           });
+          if (
+            result.code !== 0 ||
+            result.data?.id !== row.id ||
+            result.data.cycleId !== cycleId
+          )
+            throw Error();
+          updateVisibleDetail(row.id, result.data);
           message("处理成功", { type: "success" });
           refreshAfterWrite();
         } catch (error: any) {
@@ -648,7 +671,7 @@ export function useRecruitmentApplications(
     onRiskChange,
     promotingId,
     columns,
-    dataList: visibleList,
+    dataList,
     pagination,
     statusMeta,
     detailVisible,

@@ -7,11 +7,10 @@ import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
-import { addDrawer } from "@/components/ReDrawer";
+import { canViewAccess } from "../../../components/access";
 import { useSrvfList } from "@/srvf-kit";
 import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
-import RbacRolesDrawer from "../rbac-roles-drawer.vue";
 import RoleForm, { type RoleFormModel } from "../role-form.vue";
 import UserForm, { type UserFormModel } from "../user-form.vue";
 import {
@@ -31,7 +30,7 @@ import {
 } from "@/api/srvf-user";
 
 /**
- * 系统角色 code → 中文展示 + tag 颜色。
+ * 账号身份 code → 中文展示 + tag 颜色。
  * `role` 是 docs-json 固定枚举（SUPER_ADMIN / ADMIN / USER，描述无「字典」）→ 最小展示映射，
  * 非字典、非前端臆造（值取自契约 enum）；颜色为纯展示选择。未知 code 退化为原文 + info 灰。
  */
@@ -66,11 +65,7 @@ export function useUserAccounts() {
   const canClearPhone = hasPerms("user.phone.clear");
   const canClearWechat = hasPerms("user.wechat.clear");
   const canDelete = hasPerms("user.delete.account");
-  /** RBAC 角色绑定（全局，users/{userId}/roles；与上面 canUpdateRole 的系统角色单值枚举是两回事） */
-  const canRbacRoleManage =
-    hasPerms("rbac.user-role.read") ||
-    hasPerms("rbac.user-role.create") ||
-    hasPerms("rbac.user-role.delete");
+  const showAccess = canViewAccess();
   const hasAnyAction =
     canUpdateAccount ||
     canResetPassword ||
@@ -79,7 +74,7 @@ export function useUserAccounts() {
     canClearPhone ||
     canClearWechat ||
     canDelete ||
-    canRbacRoleManage;
+    showAccess;
 
   const {
     dataList,
@@ -109,7 +104,7 @@ export function useUserAccounts() {
       align: "left",
       formatter: ({ nickname }) => nickname ?? "—"
     },
-    { label: "系统角色", prop: "role", minWidth: 120, slot: "role" },
+    { label: "账号身份", prop: "role", minWidth: 120, slot: "role" },
     { label: "状态", prop: "status", minWidth: 100, slot: "status" },
     {
       label: "关联队员",
@@ -139,14 +134,14 @@ export function useUserAccounts() {
           {
             label: "操作",
             fixed: "right" as const,
-            width: 132,
+            width: showAccess ? 228 : 132,
             slot: "operation"
           }
         ]
       : [])
   ];
 
-  /** 系统角色 code → 展示元数据（中文 + 颜色；未知 → 原 code + info 灰） */
+  /** 账号身份 code → 展示元数据（中文 + 颜色；未知 → 原 code + info 灰） */
   function roleMeta(code: string) {
     return ROLE_META[code] ?? { text: code, type: "info" as const };
   }
@@ -264,7 +259,7 @@ export function useUserAccounts() {
   /** 改角色（弹单选；仅 SUPER_ADMIN 可用,他者后端拒绝弹 message） */
   function openRoleDialog(row: UserAccountItem) {
     addDialog({
-      title: `修改「${row.username}」的角色`,
+      title: `修改「${row.username}」的账号身份`,
       width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
@@ -277,11 +272,11 @@ export function useUserAccounts() {
         (async () => {
           try {
             await updateUserRole(row.id, { role: curData.role });
-            message("角色已更新", { type: "success" });
+            message("账号身份已更新", { type: "success" });
             done();
             onSearch();
           } catch (error: any) {
-            message(bizErrorMessage(error, "角色更新失败"), {
+            message(bizErrorMessage(error, "账号身份更新失败"), {
               type: "error"
             });
             closeLoading();
@@ -358,16 +353,6 @@ export function useUserAccounts() {
       .catch(() => {});
   }
 
-  /** 打开 RBAC 角色绑定抽屉（全局绑定，users/{userId}/roles） */
-  function openRbacRolesDrawer(row: UserAccountItem) {
-    addDrawer({
-      title: `RBAC 角色绑定 — ${row.username}（全局）`,
-      size: "520px",
-      hideFooter: true,
-      contentRenderer: () => h(RbacRolesDrawer, { user: row })
-    });
-  }
-
   function linkedMemberLabel(row: UserAccountItem) {
     if (row.member) {
       return formatVisibleMember({
@@ -390,24 +375,6 @@ export function useUserAccounts() {
     router.push(path);
   }
 
-  /**
-   * 查看该用户的全部授权（含 scoped 绑定）：跳「角色绑定」页并按 principalId 精确预筛。
-   * 权限管理员「他为什么能/不能做 X」的下钻入口——这里看全部绑定，再在该页用「权限诊断」查具体判定。
-   * principalId 是契约支持的精确过滤参数；principalLabel 仅供目标页展示"正在查看谁"。
-   */
-  function goUserAuthz(row: UserAccountItem) {
-    router.push({
-      path: "/srvf/org-hr/role-bindings",
-      query: {
-        principalType: "USER",
-        principalId: row.id,
-        principalLabel: row.nickname
-          ? `${row.nickname}（${row.username}）`
-          : row.username
-      }
-    });
-  }
-
   return {
     canRead,
     canReadMember,
@@ -419,7 +386,7 @@ export function useUserAccounts() {
     canClearPhone,
     canClearWechat,
     canDelete,
-    canRbacRoleManage,
+    showAccess,
     loading,
     columns,
     dataList,
@@ -430,7 +397,6 @@ export function useUserAccounts() {
     onFilterChange,
     linkedMemberLabel,
     goMemberProfile,
-    goUserAuthz,
     openDialog,
     handleResetPassword,
     handleToggleStatus,
@@ -439,7 +405,6 @@ export function useUserAccounts() {
     handleClearWechat,
     handleDelete,
     handleSizeChange,
-    handleCurrentChange,
-    openRbacRolesDrawer
+    handleCurrentChange
   };
 }

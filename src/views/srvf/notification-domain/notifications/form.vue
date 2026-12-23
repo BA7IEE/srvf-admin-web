@@ -47,6 +47,11 @@ const props = withDefaults(
 );
 const emit = defineEmits<{ retryTypes: [] }>();
 const model = ref(props.formInline);
+const originalType = props.formInline.notificationTypeCode;
+const keepOriginal = computed(
+  () =>
+    originalType && !props.typeOptions.some(item => item.value === originalType)
+);
 const formRef = ref();
 
 const isDept = computed(() => model.value.visibilityCode === "department");
@@ -67,10 +72,10 @@ const rules = {
   notificationTypeCode: [
     {
       required: true,
-      message: "请选择通知类型或输入已知编码",
+      message: "请选择通知类型",
       trigger: "change"
     },
-    { max: 64, message: "通知类型编码不能超过 64 个字符", trigger: "change" }
+    { max: 64, message: "所选通知类型异常，请重新选择", trigger: "change" }
   ],
   visibilityCode: [
     { required: true, message: "请选择可见性", trigger: "change" }
@@ -97,24 +102,19 @@ defineExpose({ getRef });
       <el-input v-model="model.title" maxlength="200" />
     </el-form-item>
     <el-form-item label="通知类型" prop="notificationTypeCode">
-      <el-input
-        v-if="typeStatus === 'failed'"
-        key="type-code"
-        v-model="model.notificationTypeCode"
-        maxlength="64"
-        placeholder="输入已知的启用编码"
-      />
       <el-select
-        v-else
-        key="type-select"
         v-model="model.notificationTypeCode"
         filterable
         :loading="typeStatus === 'loading'"
-        allow-create
-        default-first-option
-        placeholder="选择或输入编码"
+        :disabled="typeStatus !== 'ready' || !typeOptions.length"
+        placeholder="选择通知类型"
         class="w-full!"
       >
+        <el-option
+          v-if="keepOriginal"
+          :value="originalType"
+          label="保留原通知类型"
+        />
         <el-option
           v-for="o in typeOptions"
           :key="o.value"
@@ -128,8 +128,12 @@ defineExpose({ getRef });
           >重试加载类型</el-button
         >
       </div>
-      <p class="mt-1 w-full text-xs/relaxed">
-        可补录已知的启用编码，保存时由系统校验。
+      <p
+        v-else-if="typeStatus === 'ready' && !typeOptions.length"
+        role="status"
+        class="mt-1 w-full text-xs/relaxed"
+      >
+        暂无可选通知类型，请联系管理员启用后再选择。
       </p>
     </el-form-item>
     <el-form-item label="目标受众" prop="visibilityCode">

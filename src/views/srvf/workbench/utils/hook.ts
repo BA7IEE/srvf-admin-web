@@ -1,3 +1,4 @@
+import { recoverEmptyPage } from "@/srvf-kit/utils/page-reads";
 import { registrationMemberName } from "@/srvf-kit/utils/member-label";
 import { bizErrorMessage } from "@/api/srvf-error";
 import dayjs from "dayjs";
@@ -172,6 +173,7 @@ export function useApprovalRegistrations(
       pagination.total = data.total;
       pagination.pageSize = data.pageSize;
       pagination.currentPage = data.page;
+      recoverEmptyPage(data.items, pagination, onSearch);
     } catch (cause: unknown) {
       if (read !== latestRead) return;
       dataList.value = [];
@@ -224,13 +226,13 @@ export function useApprovalRegistrations(
             value ? { reviewNote: value } : {}
           );
           message("审核已通过", { type: "success" });
-          onSearch();
-        } catch (error: any) {
+        } catch (error: unknown) {
           message(registrationReviewErrorMessage(error, "审核通过失败", true), {
             type: "error"
           });
-          // 并发审批的输家（21030）状态已变：重拉一次，别让用户对着过期行再点
-          onSearch();
+        } finally {
+          void onSearch();
+          void refreshDashboardSummary();
         }
       })
       .catch(() => {});
@@ -260,14 +262,13 @@ export function useApprovalRegistrations(
             reviewNote: value
           });
           message("已拒绝", { type: "success" });
-          onSearch();
-          void refreshDashboardSummary();
-        } catch (error: any) {
+        } catch (error: unknown) {
           message(registrationReviewErrorMessage(error, "审核拒绝失败"), {
             type: "error"
           });
-          // 同上：并发冲突时重拉
-          onSearch();
+        } finally {
+          void onSearch();
+          void refreshDashboardSummary();
         }
       })
       .catch(() => {});
@@ -298,13 +299,13 @@ export function useApprovalRegistrations(
             value ? { cancelReason: value } : {}
           );
           message("已取消", { type: "success" });
-          onSearch();
-          void refreshDashboardSummary();
-        } catch (error: any) {
+        } catch (error: unknown) {
           message(bizErrorMessage(error, "取消失败"), {
             type: "error"
           });
-          onSearch();
+        } finally {
+          void onSearch();
+          void refreshDashboardSummary();
         }
       })
       .catch(() => {});

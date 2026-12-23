@@ -29,6 +29,14 @@ export function usePendingPublishReviews() {
       if (round !== generation) return;
       if (code !== 0 || !Array.isArray(data.items))
         throw Error("未取得有效待审列表，请重试。");
+      if (
+        !data.items.length &&
+        page > 1 &&
+        data.total <= (page - 1) * pagination.pageSize
+      ) {
+        void load(Math.max(1, Math.ceil(data.total / pagination.pageSize)));
+        return;
+      }
       rows.value = data.items.map(row => reviewRecord(row, row.id));
       pagination.total = data.total;
       pagination.currentPage = data.page;

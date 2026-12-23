@@ -4,27 +4,19 @@ import { SrvfPermEmpty } from "@/srvf-kit";
 import dayjs from "dayjs";
 import { h, onMounted, ref } from "vue";
 import { ElMessageBox } from "element-plus";
-import { deviceDetection } from "@pureadmin/utils";
+import { openAppointment } from "./appointment";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
-import {
-  getPositionOptions,
-  type PositionOptionItem
-} from "@/api/srvf-position";
+import { getPositionOptions } from "@/api/srvf-position";
 import {
   getOrgPositionAssignments,
-  createPositionAssignment,
-  previewPositionAssignment,
   revokePositionAssignment,
   getPositionAssignmentHistory,
   ASSIGNMENT_STATUS_TAG,
   type PositionAssignmentItem
 } from "@/api/srvf-position-assignment";
 import { resolveLabels } from "@/api/srvf-meta";
-import AssignPositionForm, {
-  type AssignPositionFormModel
-} from "./assign-position-form.vue";
 import AssignmentHistory from "./assignment-history.vue";
 
 defineOptions({
@@ -50,10 +42,8 @@ const canHistory = hasPerms("position-assignment.read.history");
 
 const dataList = ref<PositionAssignmentItem[]>([]);
 const loading = ref(false);
-const formRef = ref();
 
 /** 职务名(options 端点;limit 后端硬校验≤100) + 队员名(resolveLabels 批量解析) */
-const positionOptions = ref<PositionOptionItem[]>([]);
 const positionNameById = ref<Record<string, string>>({});
 let positionsResolved = false;
 const memberLabelById = ref<Record<string, string>>({});
@@ -64,7 +54,6 @@ async function ensurePositionOptions() {
   try {
     const { code, data } = await getPositionOptions({ limit: 100 });
     if (code === 0) {
-      positionOptions.value = data.items;
       const map: Record<string, string> = {};
       for (const it of data.items) map[it.id] = it.label;
       positionNameById.value = map;
@@ -123,89 +112,12 @@ async function onSearch() {
   }
 }
 
-/** 任命：预检不通过时把 violations 写回同一份 options.props（与 dialog 同引用,响应式），不关闭弹窗。 */
-async function openAssignDialog() {
-  await ensurePositionOptions();
-  const initial: AssignPositionFormModel = {
-    positionId: "",
-    memberId: "",
-    startedAt: dayjs().format("YYYY-MM-DD"),
-    endedAt: "",
-    isConcurrent: false,
-    appointmentSource: "",
-    note: ""
-  };
-  addDialog({
-    title: `任命 · ${props.orgName}`,
-    width: "800px",
-    top: "5vh",
-    class: "srvf-form-dialog",
-    draggable: true,
-    fullscreen: deviceDetection(),
-    fullscreenIcon: true,
-    closeOnClickModal: false,
-    sureBtnLoading: true,
-    props: {
-      formInline: initial,
-      positionOptions: positionOptions.value,
-      violations: []
-    },
-    contentRenderer: () => h(AssignPositionForm, { ref: formRef }),
-    beforeSure: (done, { options, closeLoading }) => {
-      const curData = options.props.formInline as AssignPositionFormModel;
-      formRef.value.getRef().validate(async (valid: boolean) => {
-        if (!valid) {
-          closeLoading();
-          return;
-        }
-        const body = {
-          positionId: curData.positionId,
-          memberId: curData.memberId,
-          startedAt: curData.startedAt,
-          ...(curData.endedAt ? { endedAt: curData.endedAt } : {}),
-          isConcurrent: curData.isConcurrent,
-          ...(curData.appointmentSource
-            ? { appointmentSource: curData.appointmentSource }
-            : {}),
-          ...(curData.note ? { note: curData.note } : {})
-        };
-        try {
-          const preview = await previewPositionAssignment({
-            organizationId: props.orgId,
-            ...body
-          });
-          if (preview.code === 0 && !preview.data.valid) {
-            // 预检不通过：violations 写回同一份 props（dialogStore 项本身是响应式对象）→ 弹窗内联展示,不关闭
-            options.props.violations = preview.data.violations;
-            closeLoading();
-            return;
-          }
-        } catch (error: any) {
-          message(bizErrorMessage(error, "预检失败"), {
-            type: "error"
-          });
-          closeLoading();
-          return;
-        }
-        try {
-          await createPositionAssignment(props.orgId, body);
-          message("任命成功", { type: "success" });
-          done();
-          onSearch();
-          emit("assigned");
-        } catch (error: any) {
-          const reason = bizErrorMessage(error, "任命失败");
-          if (error?.response?.status === 409) {
-            message(reason + "。请关闭弹窗，核对刷新后的在任职务再操作。", {
-              type: "error"
-            });
-            void onSearch();
-          } else {
-            message(reason, { type: "error" });
-          }
-          closeLoading();
-        }
-      });
+function openAssignDialog() {
+  openAppointment({
+    organization: { id: props.orgId, label: props.orgName },
+    onAssigned: () => {
+      void onSearch();
+      emit("assigned");
     }
   });
 }

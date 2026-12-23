@@ -159,17 +159,10 @@ export function useNotifications() {
       if (code !== 0 || !Array.isArray(data))
         throw new Error("通知类型读取失败");
       templates.value = data;
-      typeOptions.value = data.flatMap(row =>
-        row.notificationTypeLabel == null
-          ? []
-          : [
-              {
-                label:
-                  row.notificationTypeLabel.trim() || row.notificationTypeCode,
-                value: row.notificationTypeCode
-              }
-            ]
-      );
+      typeOptions.value = data.flatMap(row => {
+        const label = row.notificationTypeLabel?.trim();
+        return label ? [{ label, value: row.notificationTypeCode }] : [];
+      });
       typeStatus.value = "ready";
     } catch {
       typeOptions.value = [];
@@ -308,12 +301,21 @@ export function useNotifications() {
         }
         message(
           result.data.statusCode === "draft"
-            ? "草稿已保存，未发送提醒"
+            ? canPublish
+              ? "草稿已保存，未发送提醒。下一步请在列表点击「发布」"
+              : "草稿已保存，未发送提醒。请交给有发布权限的队员发布"
             : "修改已保存",
           { type: "success" }
         );
         done();
-        onSearch();
+        if (
+          result.data.statusCode === "draft" &&
+          (!isEdit || published || typeFilter.value)
+        ) {
+          statusFilter.value = "draft";
+          typeFilter.value = "";
+          onFilterChange();
+        } else onSearch();
       } catch (error: any) {
         message(bizErrorMessage(error, "保存失败"), { type: "error" });
       } finally {
@@ -322,6 +324,7 @@ export function useNotifications() {
     }
 
     const FormContent = {
+      inheritAttrs: false,
       render: () =>
         h(NotificationForm, {
           ref: formRef,

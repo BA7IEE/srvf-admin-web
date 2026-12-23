@@ -15,7 +15,8 @@ import { PureTableBar } from "@/components/RePureTableBar";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 import { SrvfStatusTag, SrvfDetailShell, SrvfPermEmpty } from "@/srvf-kit";
-import GrantWizard from "@/views/srvf/components/grant-wizard.vue";
+import { canViewAccess, openAccess } from "../../components/access";
+import { assignmentDisplayStatus } from "@/api/srvf-position-assignment";
 import {
   MEMBERSHIP_STATUS_LABEL,
   MEMBERSHIP_STATUS_TAG,
@@ -158,12 +159,17 @@ function membershipRowClass({ row }: { row: { id: string } }) {
 const detail = ref<MemberItem | null>(null);
 const detailLoading = ref(false);
 
-/** 授权向导（任一授权类写码即可见;向导内部再按场景细分门控） */
-const grantWizardVisible = ref(false);
-const canOpenGrantWizard =
-  hasPerms("position-assignment.create.record") ||
-  hasPerms("role-binding.create.record") ||
-  hasPerms("rbac.user-role.create");
+function showAccess() {
+  if (detail.value)
+    openAccess(
+      {
+        memberId,
+        userId: detail.value.userId,
+        label: formatVisibleMember(detail.value)
+      },
+      paOnSearch
+    );
+}
 
 /** 拉队员详情（GET /members/{id}，rbac member.read.record；404 / 无权 → 头部退化为空态提示） */
 async function fetchDetail() {
@@ -205,8 +211,6 @@ const canGrantAccount = hasPerms("member.grant.account");
 const canBindAccount = hasPerms("member.bind.account");
 /** 启停关联账号码（复用既有用户管理码） */
 const canUpdateAccountStatus = hasPerms("user.update.status");
-/** 「查看授权」跳转目标（角色绑定页）的读码——与角色绑定页 canRead 同码，保证跳过去看得到东西 */
-const canViewAccountAuthz = hasPerms("role-binding.read.record");
 /** 当前账号状态下是否有任一可用操作（启停码只在已开通时才算数，启停码与开号码不总是同归属） */
 const canManageAccountInCurrentState = computed(
   () =>
@@ -359,22 +363,6 @@ function handleToggleAccountStatus() {
       }
     })
     .catch(() => {});
-}
-
-/**
- * 查看该关联账号的全部授权（含 scoped 绑定）：跳「角色绑定」页并按 principalId 精确预筛。
- * 只在已开通账号时可用（授权绑定挂在 USER 主体，没有 userId 无从查起）。
- */
-function goAccountAuthz() {
-  if (!detail.value?.userId) return;
-  router.push({
-    path: "/srvf/org-hr/role-bindings",
-    query: {
-      principalType: "USER",
-      principalId: detail.value.userId,
-      principalLabel: formatVisibleMember(detail.value)
-    }
-  });
 }
 
 /* --------------- Tab：证书（复用既有 hook，memberId 由路由参数注入；无队员下拉） --------------- */
@@ -734,13 +722,8 @@ function editProfile() {
   }
 }
 
-function handleMemberCommand(command: "grant" | "offboard") {
-  if (command === "grant") grantWizardVisible.value = true;
-  if (command === "offboard") handleOffboard();
-}
-
 const canSeeMemberActions = computed(
-  () => canOpenGrantWizard || (canOffboard && detail.value?.status === "ACTIVE")
+  () => canOffboard && detail.value?.status === "ACTIVE"
 );
 const canChangeLinkedAccount = computed(
   () =>
@@ -758,7 +741,7 @@ const primaryOrgName = computed(() => {
 });
 const activePositionsText = computed(() =>
   paDataList.value
-    .filter(a => a.status === "ACTIVE")
+    .filter(a => assignmentDisplayStatus(a) === "ACTIVE")
     .map(
       a =>
         `${paPositionLabel(a.positionId)} @ ${paOrgLabel(a.organizationId)}${a.isConcurrent ? "（兼）" : ""}`
@@ -821,24 +804,22 @@ onMounted(() => {
         >
           {{ profileData ? "编辑档案" : "完善档案" }}
         </el-button>
+        <el-button
+          v-if="canViewAccess()"
+          type="primary"
+          plain
+          @click="showAccess"
+          >权限与职务</el-button
+        >
         <el-dropdown
           v-if="canSeeMemberActions"
           trigger="click"
-          @command="handleMemberCommand"
+          @command="handleOffboard()"
         >
           <el-button :loading="offboarding">更多操作</el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item v-if="canOpenGrantWizard" command="grant">
-                授权
-              </el-dropdown-item>
-              <el-dropdown-item
-                v-if="canOffboard && detail.status === 'ACTIVE'"
-                :divided="canOpenGrantWizard"
-                command="offboard"
-              >
-                办理离队
-              </el-dropdown-item>
+              <el-dropdown-item command="offboard"> 办理离队 </el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
@@ -1847,12 +1828,12 @@ onMounted(() => {
                 </template>
                 <template v-else>
                   <el-button
-                    v-if="canViewAccountAuthz"
+                    v-if="canViewAccess()"
                     type="primary"
                     plain
-                    @click="goAccountAuthz"
+                    @click="showAccess"
                   >
-                    查看授权
+                    权限与职务
                   </el-button>
                   <el-dropdown
                     v-if="canChangeLinkedAccount"
@@ -1901,12 +1882,6 @@ onMounted(() => {
         </el-tab-pane>
       </el-tabs>
     </SrvfDetailShell>
-
-    <GrantWizard
-      v-if="detail"
-      v-model="grantWizardVisible"
-      :preset-member="{ id: memberId, label: formatVisibleMember(detail) }"
-    />
   </div>
 </template>
 

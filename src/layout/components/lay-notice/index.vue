@@ -1,13 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from "vue";
+import { ref, computed } from "vue";
 import { onClickOutside } from "@vueuse/core";
 import { useRouter } from "vue-router";
-import { getDashboardSummary, type DashboardSummary } from "@/api/srvf-meta";
-
-import {
-  APPROVALS_PATH,
-  visibleApprovalQueues
-} from "@/views/srvf/workbench/utils/queues";
+import { useApprovalTodos } from "@/views/srvf/workbench/utils/todos";
+import { APPROVALS_PATH } from "@/views/srvf/workbench/utils/queues";
 
 import BellIcon from "~icons/lucide/bell";
 import ArrowRightIcon from "~icons/ri/arrow-right-s-line";
@@ -17,46 +13,39 @@ const root = ref<HTMLElement>();
 const trigger = ref<HTMLButtonElement>();
 const expanded = ref(false);
 onClickOutside(root, () => (expanded.value = false));
-const summary = ref<DashboardSummary | null>(null);
-const summaryState = ref<"loading" | "ready" | "error">("loading");
-let generation = 0;
-
-// 仅从后端现有分类字段取数，且目标队列必须对当前账号可见。
+const {
+  summary,
+  summaryError,
+  summaryLoading,
+  queues,
+  counts,
+  readingQueues,
+  refresh
+} = useApprovalTodos();
 const todos = computed(() => {
-  const current = summary.value;
-  const counts = {
-    registrations: current?.registrations?.pending,
-    publish: undefined
-  };
-  return visibleApprovalQueues().flatMap(queue => {
-    const count = counts[queue.task];
-    return typeof count === "number" && count > 0 ? [{ ...queue, count }] : [];
-  });
+  const rows: { task: string; label: string; count: number }[] = [];
+  for (const queue of queues.value) {
+    const count = counts.value[queue.task];
+    if (count) rows.push({ ...queue, count });
+  }
+  const count = summary.value?.activities?.pendingCompletion;
+  if (typeof count === "number" && Number.isSafeInteger(count) && count > 0)
+    rows.push({ task: "completion", label: "待完结活动", count });
+  return rows;
 });
-
 const totalPending = computed(() =>
   todos.value.reduce((sum, row) => sum + row.count, 0)
 );
-
-async function loadSummary() {
-  const read = ++generation;
-  summaryState.value = "loading";
-  try {
-    const { code, data } = await getDashboardSummary();
-    if (read !== generation) return;
-    if (code !== 0 || !data) throw new Error("待办摘要不可用");
-    summary.value = data;
-    summaryState.value = "ready";
-  } catch {
-    if (read !== generation) return;
-    summary.value = null;
-    summaryState.value = "error";
-  }
-}
+const incomplete = computed(
+  () =>
+    summaryError.value ||
+    (!readingQueues.value &&
+      queues.value.some(q => counts.value[q.task] === undefined))
+);
 
 function toggle() {
   expanded.value = !expanded.value;
-  if (expanded.value) loadSummary();
+  if (expanded.value) void refresh();
 }
 
 function onFocusOut(event: FocusEvent) {
@@ -71,12 +60,21 @@ function dismiss() {
   expanded.value = false;
 }
 
-function goWorkbench(task: string) {
+function goWorkbench(task?: string) {
   expanded.value = false;
-  router.push({ path: APPROVALS_PATH, query: { task }, force: true });
+  if (task === "completion") {
+    void router.push({
+      path: "/srvf/activities-domain/activities",
+      query: { statusCode: "published", phase: "ended" }
+    });
+    return;
+  }
+  void router.push({
+    path: APPROVALS_PATH,
+    query: task ? { task } : {},
+    force: true
+  });
 }
-
-onMounted(loadSummary);
 </script>
 
 <template>
@@ -98,13 +96,17 @@ onMounted(loadSummary);
     </button>
     <div v-if="expanded" class="todo-panel">
       <div class="todo-panel__title">我的待办</div>
-      <div v-if="!todos.length" class="todo-panel__status" role="status">
+      <div
+        v-if="incomplete || !todos.length"
+        class="todo-panel__status"
+        role="status"
+      >
         {{
-          summaryState === "error"
-            ? "待办摘要读取失败"
-            : summaryState === "loading"
-              ? "正在读取待办摘要…"
-              : "摘要未提供可直达的待办"
+          incomplete
+            ? "部分待办读取失败，重新打开可刷新"
+            : readingQueues || summaryLoading
+              ? "正在读取待办…"
+              : "暂无待办"
         }}
       </div>
       <button
@@ -114,13 +116,16 @@ onMounted(loadSummary);
         class="todo-panel__row"
         @click="goWorkbench(row.task)"
       >
-        <span>{{ row.label }}</span>
-        <el-tag type="danger" size="small">{{ row.count }}</el-tag>
+        <span
+          >{{ row.label
+          }}<small v-if="row.task === 'completion'">（全队）</small></span
+        >
+        <span class="todo-panel__count">{{ row.count }}</span>
       </button>
       <button
         type="button"
         class="todo-panel__row todo-panel__footer"
-        @click="goWorkbench('choose')"
+        @click="goWorkbench()"
       >
         选择审批队列
         <IconifyIconOffline :icon="ArrowRightIcon" />
@@ -233,6 +238,20 @@ onMounted(loadSummary);
       outline: 2px solid var(--el-color-primary);
       outline-offset: -2px;
     }
+  }
+
+  .todo-panel__count {
+    flex: none;
+    min-width: 22px;
+    padding: 0 6px;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 20px;
+    color: var(--el-color-danger);
+    text-align: center;
+    background: var(--el-color-danger-light-9);
+    border-radius: 10px;
   }
 
   .todo-panel__footer {

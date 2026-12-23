@@ -13,6 +13,25 @@ export const stagePermission = {
 };
 
 export type SettlementStage = keyof typeof stagePermission;
+export type SettlementFilter =
+  | SettlementStage
+  | "submitted"
+  | "returned"
+  | "approved"
+  | "all";
+
+export function settlementFilter(value: SettlementFilter) {
+  if (value === "first" || value === "final") return { reviewStage: value };
+  if (value === "all") return {};
+  return { statusCode: value };
+}
+
+export function durationText(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "—";
+  const minutes = Math.floor(seconds / 60);
+  return Math.floor(minutes / 60) + " 小时 " + (minutes % 60) + " 分";
+}
+
 export type SettlementDecision = "approve" | "return";
 
 // Zero hours can mean absence, exemption or an explicitly confirmed early departure.

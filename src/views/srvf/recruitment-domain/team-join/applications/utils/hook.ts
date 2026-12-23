@@ -1,3 +1,4 @@
+import { recoverEmptyPage } from "@/srvf-kit/utils/page-reads";
 import { bizErrorMessage } from "@/api/srvf-error";
 import dayjs from "dayjs";
 import { h, ref, computed } from "vue";
@@ -62,6 +63,8 @@ export function useTeamJoinApplications(cycleId: string) {
       cycleId,
       ...(statusFilter.value ? { statusCode: statusFilter.value } : {})
     }),
+    clearRowsOnLoad: true,
+    onLoaded: items => recoverEmptyPage(items, pagination, onSearch),
     errorMessage: "加载入队申请失败",
     canRead: canRead && Boolean(cycleId)
   });
@@ -116,7 +119,7 @@ export function useTeamJoinApplications(cycleId: string) {
       formatter: ({ createdAt }) =>
         createdAt ? dayjs(createdAt).format("YYYY-MM-DD HH:mm") : "—"
     },
-    { label: "操作", fixed: "right" as const, width: 300, slot: "operation" }
+    { label: "操作", fixed: "right" as const, width: 145, slot: "operation" }
   ];
 
   function statusMeta(code: string) {
@@ -145,20 +148,32 @@ export function useTeamJoinApplications(cycleId: string) {
   }
 
   /** 查看详情（drawer 内 gates 实况 + 贡献值 + 候选/选定部门） */
+  let detailRequest = 0;
   async function openDetail(row: TeamJoinApplication) {
+    const request = ++detailRequest;
     detailVisible.value = true;
     detailLoading.value = true;
     detailData.value = null;
     try {
       const { code, data } = await getTeamJoinApplication(row.id);
-      if (code === 0) detailData.value = data;
-    } catch (error: any) {
+      if (request !== detailRequest || !detailVisible.value) return;
+      if (code !== 0 || data?.id !== row.id || data.cycleId !== cycleId)
+        throw Error();
+      detailData.value = data;
+    } catch (error: unknown) {
+      if (request !== detailRequest || !detailVisible.value) return;
       message(bizErrorMessage(error, "加载申请详情失败"), {
         type: "error"
       });
     } finally {
-      detailLoading.value = false;
+      if (request === detailRequest) detailLoading.value = false;
     }
+  }
+
+  function refreshAfterWrite(row: TeamJoinApplication) {
+    void onSearch();
+    if (detailVisible.value && detailData.value?.id === row.id)
+      void openDetail(row);
   }
 
   /** 标 gate（dialog 选考核项 + 结果 + 完成日；幂等；末次 8 通用全过 + 贡献值≥5 自动推进） */
@@ -198,7 +213,7 @@ export function useTeamJoinApplications(cycleId: string) {
             });
             message("已标记", { type: "success" });
             done();
-            onSearch();
+            refreshAfterWrite(row);
           } catch (error: any) {
             message(bizErrorMessage(error, "标记失败"), {
               type: "error"
@@ -235,13 +250,19 @@ export function useTeamJoinApplications(cycleId: string) {
     )
       .then(async ({ value }) => {
         try {
-          await evaluateTeamJoinApplication(row.id, {
+          const result = await evaluateTeamJoinApplication(row.id, {
             approved,
             expectedUpdatedAt: row.updatedAt,
             ...(value ? { note: value } : {})
           });
+          if (
+            result.code !== 0 ||
+            result.data?.id !== row.id ||
+            result.data.cycleId !== cycleId
+          )
+            throw Error();
           message(approved ? "已评定通过" : "已淘汰", { type: "success" });
-          onSearch();
+          refreshAfterWrite(row);
         } catch (error: any) {
           message(bizErrorMessage(error, `${title}失败`), {
             type: "error"
@@ -290,7 +311,7 @@ export function useTeamJoinApplications(cycleId: string) {
             });
             message("已撤回评定，请核对后重新评定", { type: "success" });
             done();
-            onSearch();
+            refreshAfterWrite(row);
           } catch (error: any) {
             message(teamJoinBizErrorMessage(error, "撤回评定失败"), {
               type: "error"
@@ -309,23 +330,24 @@ export function useTeamJoinApplications(cycleId: string) {
       label: id,
       value: id
     }));
-    try {
-      const { code, data } = await getOrganizations({
-        status: "ACTIVE",
-        pageSize: 100
-      });
-      if (code === 0) {
-        const nameMap = new Map(data.items.map(o => [o.id, o.name]));
-        orgOptions = row.targetOrganizationIds.map(id => ({
-          label: nameMap.get(id) ?? id,
-          value: id
-        }));
+    if (canReadOrganizations)
+      try {
+        const { code, data } = await getOrganizations({
+          status: "ACTIVE",
+          pageSize: 100
+        });
+        if (code === 0) {
+          const nameMap = new Map(data.items.map(o => [o.id, o.name]));
+          orgOptions = row.targetOrganizationIds.map(id => ({
+            label: nameMap.get(id) ?? id,
+            value: id
+          }));
+        }
+      } catch {
+        // 无 org 读权限 / 不可达 → 保持 id 退化展示
       }
-    } catch {
-      // 无 org 读权限 / 不可达 → 保持 id 退化展示
-    }
     addDialog({
-      title: `一键入队 · ${rowSubject(row)}`,
+      title: `办理入队 · ${rowSubject(row)}`,
       width: "600px",
       draggable: true,
       fullscreen: deviceDetection(),
@@ -347,13 +369,20 @@ export function useTeamJoinApplications(cycleId: string) {
             return;
           }
           try {
-            await joinTeam(row.id, {
+            const result = await joinTeam(row.id, {
               organizationId: curData.organizationId,
               expectedUpdatedAt: row.updatedAt
             });
+            if (
+              result.code !== 0 ||
+              result.data?.id !== row.id ||
+              result.data.cycleId !== cycleId ||
+              result.data.statusCode !== "joined"
+            )
+              throw Error();
             message("入队成功", { type: "success" });
             done();
-            onSearch();
+            refreshAfterWrite(row);
           } catch (error: any) {
             // 26031（入队日无有效保险）等入队域码要说清「查的是入队当天」
             message(teamJoinBizErrorMessage(error, "入队失败"), {

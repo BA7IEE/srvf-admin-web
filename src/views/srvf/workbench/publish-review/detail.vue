@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useApprovalTodos } from "../utils/todos";
+import { message } from "@/utils/message";
+import { nextPublishReview } from "./next";
 import { verifyMetricDocuments } from "./metrics";
 import { verifyRegistrationForms } from "./registration-form";
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
@@ -14,6 +17,7 @@ import { useUserStoreHook } from "@/store/modules/user";
 import {
   decidePublishReview,
   getPublishReview,
+  getPendingPublishReviews,
   getReferencedReviewPolicies,
   type PublishReview,
   type ReviewAction
@@ -48,6 +52,10 @@ defineOptions({ name: "SrvfPublishReviewDetail" });
 const route = useRoute(),
   router = useRouter(),
   userStore = useUserStoreHook();
+const { refresh } = useApprovalTodos();
+const nextId = ref("");
+const checkingNext = ref(false);
+const nextFailed = ref(false);
 const id = computed(() => String(route.params.reviewId ?? ""));
 // Keep fetched snapshot objects intact for the registration-form verification proof.
 const review = shallowRef<PublishReview | null>(null),
@@ -209,6 +217,9 @@ async function load() {
   error.value = "";
   review.value = null;
   openedSections.value = [];
+  nextId.value = "";
+  checkingNext.value = false;
+  nextFailed.value = false;
   dialogOpen.value = false;
   confirmed.value = false;
   pending.value = null;
@@ -242,6 +253,15 @@ async function load() {
     ensure(round);
     review.value = result;
     policyCoverage.value = policies;
+    openedSections.value = projection.value.sections.flatMap(
+      (section, index) =>
+        ["本次变更", "活动事实", "场次与岗位", "地点使用安排"].includes(
+          section.label
+        )
+          ? [index]
+          : []
+    );
+    if (!openedSections.value.length) openedSections.value = [0];
   } catch (e: unknown) {
     if (round === generation) error.value = decisionFailure(e).message;
   } finally {
@@ -270,6 +290,8 @@ function rememberSuccess(
   journal().complete(original, receipt);
   lastReceipt.value = { ...original, receipt };
   pending.value = null;
+  void refresh(true);
+  checkingNext.value = true;
 }
 async function transmit(original: PendingDecision, round: number) {
   try {
@@ -400,7 +422,10 @@ async function submit() {
   } catch (e: unknown) {
     if (round === generation) error.value = decisionFailure(e).message;
   } finally {
-    if (round === generation) busy.value = false;
+    if (round === generation) {
+      busy.value = false;
+      if (checkingNext.value) void findNext();
+    }
   }
 }
 async function recover() {
@@ -427,9 +452,34 @@ async function recover() {
   } catch (e: unknown) {
     if (round === generation) error.value = decisionFailure(e).message;
   } finally {
-    if (round === generation) busy.value = false;
+    if (round === generation) {
+      busy.value = false;
+      if (checkingNext.value) void findNext();
+    }
   }
 }
+async function findNext() {
+  const round = generation;
+  checkingNext.value = true;
+  nextFailed.value = false;
+  try {
+    nextId.value = await nextPublishReview(
+      getPendingPublishReviews,
+      id.value,
+      userId.value,
+      () => ensure(round)
+    );
+    if (!nextId.value && !error.value) {
+      message("处理成功，暂无其他可审的发布申请", { type: "success" });
+      back();
+    }
+  } catch {
+    if (generation === round) nextFailed.value = true;
+  } finally {
+    if (generation === round) checkingNext.value = false;
+  }
+}
+
 function back() {
   if (!busy.value)
     router.push({
@@ -490,8 +540,42 @@ onBeforeUnmount(() => {
       <template #overview>
         <template v-if="review">
           <ReviewSummary :review="review" :changes="changes" />
+          <el-button
+            link
+            type="primary"
+            :disabled="busy"
+            @click="
+              router.push({
+                name: 'SrvfActivityCockpit',
+                params: { id: review.activityId }
+              })
+            "
+            >查看活动</el-button
+          >
           <p>这是提交审核时的版本，不是当前草稿。</p>
           <p class="review-outcome">{{ outcome }}</p>
+          <div v-if="lastReceipt?.receipt && !pending" class="decision-buttons">
+            <el-button
+              v-if="nextId"
+              type="primary"
+              :disabled="busy"
+              @click="
+                router.replace({
+                  name: 'SrvfPublishReviewDetail',
+                  params: { reviewId: nextId }
+                })
+              "
+              >下一条待审</el-button
+            >
+            <el-button
+              v-else-if="checkingNext || nextFailed"
+              :loading="checkingNext"
+              @click="findNext"
+            >
+              {{ nextFailed ? "重新查找下一条待审" : "正在查找下一条待审" }}
+            </el-button>
+            <el-button :disabled="busy" @click="back">回列表</el-button>
+          </div>
           <template v-if="review.status === 'pending'">
             <p
               v-if="decisionRestriction"
