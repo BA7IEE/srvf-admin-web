@@ -157,7 +157,7 @@ editable仅是 `statusCode==='draft' && review?.status!=='pending' && template.s
 
 ### 路由与response DTO
 
-`src/modules/activities/controllers/admin-simple-activities.controller.ts`，整文件SHA-256 `e05262d34cc62566f7804a25a839c7287ac2069303fbc46a601df983d3c063f8`。
+`../srvf-nest-api/src/modules/activities/controllers/admin-simple-activities.controller.ts`，整文件SHA-256 `e05262d34cc62566f7804a25a839c7287ac2069303fbc46a601df983d3c063f8`。
 
 L44–L46:
 
@@ -234,7 +234,7 @@ L227–L234:
 
 ### GET/PUT响应数据位置
 
-`src/modules/activities/dto/admin/admin-simple-activity-response.dto.ts`，整文件SHA-256 `51100fc526e885ae47240bd41333ef27f5629a3f74853eed47a81fb535d71595`。
+`../srvf-nest-api/src/modules/activities/dto/admin/admin-simple-activity-response.dto.ts`，整文件SHA-256 `51100fc526e885ae47240bd41333ef27f5629a3f74853eed47a81fb535d71595`。
 
 L125–L164:
 
@@ -283,7 +283,7 @@ export class AdminSimpleDraftResponseDto {
 
 ### 保存和提审DTO
 
-`src/modules/activities/dto/admin/admin-simple-activity.dto.ts`，整文件SHA-256 `1f6ab1972605997a12cf41460508a0cc2b67d1237a61a9fe9004d77ddafae7ee`。
+`../srvf-nest-api/src/modules/activities/dto/admin/admin-simple-activity.dto.ts`，整文件SHA-256 `1f6ab1972605997a12cf41460508a0cc2b67d1237a61a9fe9004d77ddafae7ee`。
 
 L154–L161:
 
@@ -326,7 +326,7 @@ export class AdminSubmitSimpleActivityReviewDto {
 
 ### 省略与null语义
 
-`src/common/decorators/omittable-only.decorator.ts`，整文件SHA-256 `4cd9889d50a08e27a75d1b5bb1e3110fede55ae08556aa0ff7631fdc3f4fdad5`。
+`../srvf-nest-api/src/common/decorators/omittable-only.decorator.ts`，整文件SHA-256 `4cd9889d50a08e27a75d1b5bb1e3110fede55ae08556aa0ff7631fdc3f4fdad5`。
 
 L31–L35:
 
@@ -340,7 +340,7 @@ export const OmittableOnly = (): PropertyDecorator =>
 
 ### 全局前缀和严格请求校验
 
-`src/bootstrap/apply-global-setup.ts`，整文件SHA-256 `c1fe3102b61c41e9f22392ad395638a87c0b62d8cc90a4633146253da18c1bca`。
+`../srvf-nest-api/src/bootstrap/apply-global-setup.ts`，整文件SHA-256 `c1fe3102b61c41e9f22392ad395638a87c0b62d8cc90a4633146253da18c1bca`。
 
 L214–L226:
 
@@ -362,7 +362,7 @@ L214–L226:
 
 ### GET与保存最终响应、hash/present
 
-`src/modules/activities/activity-simple-draft.service.ts`，整文件SHA-256 `adfd294457b703c3fe1109487d65f4313c7d72503c43180ba8a3c9816023e26f`。
+`../srvf-nest-api/src/modules/activities/activity-simple-draft.service.ts`，整文件SHA-256 `adfd294457b703c3fe1109487d65f4313c7d72503c43180ba8a3c9816023e26f`。
 
 L190–L199:
 
@@ -447,7 +447,7 @@ L621–L644:
 
 ### 新请求资格、版本和最终白名单入口
 
-`src/modules/activities/activity-simple-draft.service.ts`，整文件SHA-256 `adfd294457b703c3fe1109487d65f4313c7d72503c43180ba8a3c9816023e26f`。
+`../srvf-nest-api/src/modules/activities/activity-simple-draft.service.ts`，整文件SHA-256 `adfd294457b703c3fe1109487d65f4313c7d72503c43180ba8a3c9816023e26f`。
 
 L115–L160:
 
@@ -502,7 +502,7 @@ L115–L160:
 
 ### 锁、授权、重放、最终snapshot检查
 
-`src/modules/activities/activity-publish-review-submit.service.ts`，整文件SHA-256 `35630339493f0e4ac08605c760a1ec158c3cf7eb16e2e910ec44a7dfb10b8e01`。
+`../srvf-nest-api/src/modules/activities/activity-publish-review-submit.service.ts`，整文件SHA-256 `35630339493f0e4ac08605c760a1ec158c3cf7eb16e2e910ec44a7dfb10b8e01`。
 
 L478–L486:
 
@@ -650,7 +650,7 @@ L756–L766:
 
 ### 白名单边界及模板表单/政策比较
 
-`src/modules/activities/activity-simple-review-profile.ts`，整文件SHA-256 `310aa112e310d47bf0193a588a4a04bfc2913d26e117fd522b0930e96f36d304`。
+`../srvf-nest-api/src/modules/activities/activity-simple-review-profile.ts`，整文件SHA-256 `310aa112e310d47bf0193a588a4a04bfc2913d26e117fd522b0930e96f36d304`。
 
 L32–L48:
 
@@ -712,7 +712,7 @@ L134–L164:
 
 ### 不应在浏览器重算的服务端hash
 
-`src/modules/activities/activity-simple-draft-plan.ts`，整文件SHA-256 `3ce9bb5e68e860a9f118760c82ffe8384fecdc4f2fd244a59b6f1e0059ec1384`。
+`../srvf-nest-api/src/modules/activities/activity-simple-draft-plan.ts`，整文件SHA-256 `3ce9bb5e68e860a9f118760c82ffe8384fecdc4f2fd244a59b6f1e0059ec1384`。
 
 L138–L140:
 
@@ -724,7 +724,7 @@ export function simpleDraftHash(facts: CanonicalValue): string {
 
 ### 规范化请求hash
 
-`src/modules/activities/activity-publish-review-idempotency.ts`，整文件SHA-256 `af81b20bd47a574431d0131a25d356e8b18e995fb2cd179389ece4588b8487f6`。
+`../srvf-nest-api/src/modules/activities/activity-publish-review-idempotency.ts`，整文件SHA-256 `af81b20bd47a574431d0131a25d356e8b18e995fb2cd179389ece4588b8487f6`。
 
 L19–L35:
 
@@ -750,7 +750,7 @@ export function hashCanonical(value: unknown): string {
 
 ### 错误码
 
-`src/common/exceptions/biz-code.constant.ts`，整文件SHA-256 `0c9ad0f94e3afbad71f0bf77f33e8226334e5fb7512a27a323ff2b0992ce6990`。
+`../srvf-nest-api/src/common/exceptions/biz-code.constant.ts`，整文件SHA-256 `0c9ad0f94e3afbad71f0bf77f33e8226334e5fb7512a27a323ff2b0992ce6990`。
 
 L62–L62:
 
@@ -785,7 +785,7 @@ L1815–L1824:
 
 ### 业务错误响应envelope
 
-`src/common/filters/all-exceptions.filter.ts`，整文件SHA-256 `f18cc49b00a2827b7954939c0f8419f3465d8ace75bc46d4415262e5ef57b118`。
+`../srvf-nest-api/src/common/filters/all-exceptions.filter.ts`，整文件SHA-256 `f18cc49b00a2827b7954939c0f8419f3465d8ace75bc46d4415262e5ef57b118`。
 
 L30–L49:
 
@@ -836,7 +836,7 @@ L69–L85:
 
 ### 成功响应envelope
 
-`src/common/interceptors/response.interceptor.ts`，整文件SHA-256 `dfa19f83a1ec85eb31c633b74756148bde674933e384479fc5777a5e9689d083`。
+`../srvf-nest-api/src/common/interceptors/response.interceptor.ts`，整文件SHA-256 `dfa19f83a1ec85eb31c633b74756148bde674933e384479fc5777a5e9689d083`。
 
 L18–L22:
 
@@ -861,7 +861,7 @@ L32–L37:
 
 ### 前端生成客户端的实际返回类型
 
-`docs/handoff/clients/admin/client.ts`，整文件SHA-256 `f40a502c5a348d720225ea45fd38d41b0a15f4e01b4ec9473e0838eccebbe4b4`。
+`../srvf-nest-api/docs/handoff/clients/admin/client.ts`，整文件SHA-256 `f40a502c5a348d720225ea45fd38d41b0a15f4e01b4ec9473e0838eccebbe4b4`。
 
 L641–L655:
 
@@ -885,7 +885,7 @@ L641–L655:
 
 ### replay与换hash冲突的已通过后端断言
 
-`test/e2e/activity-os-v1-simple-draft.e2e-spec.ts`，整文件SHA-256 `96a5a88edd5f57988649ba91088d55059fe9c7997c2ad2ec5880d55e3d545e8c`。
+`../srvf-nest-api/test/e2e/activity-os-v1-simple-draft.e2e-spec.ts`，整文件SHA-256 `96a5a88edd5f57988649ba91088d55059fe9c7997c2ad2ec5880d55e3d545e8c`。
 
 L777–L809:
 

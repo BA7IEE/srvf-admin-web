@@ -48,7 +48,7 @@
 - ❌ API 契约来源；
 - ❌ 业务字段 / 枚举 / 状态机来源。
 
-所有"后端的事"以 NestJS Swagger / Prisma schema / 业务方拍板为准（详见主入口 §0.5 后端 4 大红线 + `08-starter-derivation.md`）。
+所有"后端的事"以 NestJS Swagger / Prisma schema / 业务方拍板为准（详见主入口 §0.5 后端 4 大红线 + `docs/archive/pure-admin/08-starter-derivation.md`）。
 
 ---
 
@@ -130,29 +130,29 @@
 
 ## 3. 任务类型阅读表
 
-| 任务                   | 优先读官方文档                                    | 本地对应文档                                                     | 是否可照搬                                                                                                                                     | 风险等级 |
-| ---------------------- | ------------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| 新手入门 / 环境安装    | 指南 + 快速开始（§2.1）+ FAQ 快速入门锚点（§2.6） | `01-project-map.md`、`setup-notes.md`                            | ⚠️ 大部分可参考；Node / pnpm 版本以 `package.json: engines` 为准                                                                               | 🟢 低    |
-| 目录结构理解           | 目录结构 + vscode文件夹详解（§2.1）               | `01-project-map.md` §3                                           | ✅ 基本一致；本地有"底座层 / 业务层 / 环境层"分类                                                                                              | 🟢 低    |
-| 改路由 / 菜单          | 路由和菜单（§2.2）                                | `03-router-menu.md`                                              | ⚠️ 框架机制可照搬；但**禁用 asyncRoutes**与"两套 whiteList"必须按本地裁决（裁决 2）                                                            | 🟠 中    |
-| 改 http 请求           | HTTP请求（§2.2）                                  | `05-http-api.md`                                                 | ⚠️ axios 封装结构一致；**响应结构、错误码、refresh 适配以后端 Swagger 为准**（不照搬官方 mock 假设）                                           | 🟠 中    |
-| 接后端 API             | HTTP请求 + 对接平台的前后端项目（§2.5）           | `05-http-api.md`、`08-starter-derivation.md` §11                 | ❌ **不照搬**。一切以 NestJS Swagger 为准                                                                                                      | 🔴 高    |
-| 做权限按钮             | RBAC权限（§2.4）                                  | `04-auth-permission.md` §6.6                                     | ⚠️ `Auth/Perms/v-auth/v-perms` 用法可照搬；**演示 `admin/common/*:*:*` 不可作正式角色**（裁决 3）                                              | 🟠 中    |
-| 做布局 / 菜单样式      | 布局 + 平台配置（§2.2）                           | `01-project-map.md` §3.7、`03-router-menu.md` §5.7               | ✅ 大部分照搬；layout / style 为 🟡 纪律区（`02-ai-rules.md §13.1`），改前评估影响面写进 PR，优先 mitt / 子组件扩展                            | 🟢 低    |
-| 做主题 / 暗黑模式      | 主题和暗黑模式（§2.3）                            | `01-project-map.md` §3.7、`03-router-menu.md` §5.7               | ✅ 通过 `public/platform-config.json` 或主题面板配置                                                                                           | 🟢 低    |
-| 做 Tailwind 样式       | Tailwind CSS（§2.3）                              | `01-project-map.md` §2.2                                         | ⚠️ **注意 Tailwind v4 与 v3 语法差异巨大**（v4 用 `@theme/@utility/@custom-variant`，无 `tailwind.config.js`）；官方文档需确认与本项目版本一致 | 🟠 中    |
-| 做 CRUD 页面           | 组件库（§2.5）                                    | `07-max-ts-modules.md` §9 范式表；优先参考 vue-pure-admin 完整版 | ⚠️ 交互范式可照搬；**字段 / API / 角色 / 字典必须按后端**（红线 1~4）                                                                          | 🟠 中    |
-| 做打包 / 部署          | 打包和部署（§2.2）+ 打包优化（§2.5）              | `01-project-map.md` §4、`06-mock-risk.md` §8.5 第 4 条           | ✅ 命令照搬；**生产 `enableProd: false`** 必改（裁决 4）                                                                                       | 🟢 低    |
-| 排查 FAQ 报错          | 常见问题 / 非平台问题跟踪（§2.6）                 | `setup-notes.md`、`docs/archive/10-review-log.md`                | ✅ 大部分照搬                                                                                                                                  | 🟢 低    |
-| 上游更新同步           | 指南介绍页 changelog 段 + FAQ                     | `11-upstream-sync.md`                                            | ⚠️ 阅读官方 changelog，但同步必须走本地高风险文件清单 + 单独 PR                                                                                | 🔴 高    |
-| 动态路由               | 路由和菜单 + FAQ 内动态路由段                     | `03-router-menu.md` §5.2.1                                       | ❌ **第一阶段一律禁用 asyncRoutes**（裁决 2）；只读官方文档作排错参考，不实施                                                                  | 🔴 高    |
-| SSO / 免登录           | 单点登录 + 自定义免登录（§2.4）                   | `src/utils/sso.ts`（上游 starter 自带，默认 `main.ts` 注释）     | ⚠️ 若启用，按官方文档；但 token / role 来源仍以 NestJS 为准                                                                                    | 🟠 中    |
-| 组件库使用             | 组件库（§2.5）+ 函数工具库（§2.5）                | `07-max-ts-modules.md` §9.7                                      | ✅ `Re*` / `@pureadmin/table` / `ReDialog` 等用法照搬                                                                                          | 🟢 低    |
-| 图标接入               | 图标（§2.3）                                      | `01-project-map.md` §2.2（`@iconify` + `unplugin-icons`）        | ✅ 照搬                                                                                                                                        | 🟢 低    |
-| 类型声明扩展           | 类型声明（§2.4）                                  | `01-project-map.md` §3.15、`types/router.d.ts`                   | ✅ 照搬                                                                                                                                        | 🟢 低    |
-| 国际化（i18n）         | 国际化（§2.3）                                    | `02-ai-rules.md §13.3 第 7 条`                                   | ❌ **第一阶段不启用**；**禁止**自行 `pnpm add vue-i18n`                                                                                        | 🔴 高    |
-| Vite 插件 / 自定义构建 | Vite插件 + Vite预构建（§2.5）                     | `01-project-map.md` §3.1 build/ + §13.2.2 单独 PR                | ⚠️ 改构建配置必须单独 PR；AI 不得自行动手                                                                                                      | 🟠 中    |
-| Git 工作流 / 常用命令  | Git常用命令（§2.6）                               | `02-ai-rules.md §13.2.2` + `11-upstream-sync.md`                 | ⚠️ 普通命令可照搬；但**禁止** `git reset --hard` / `git push --force` / `--no-verify` 等破坏性操作                                             | 🟠 中    |
+| 任务                   | 优先读官方文档                                    | 本地对应文档                                                                                           | 是否可照搬                                                                                                                                     | 风险等级 |
+| ---------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| 新手入门 / 环境安装    | 指南 + 快速开始（§2.1）+ FAQ 快速入门锚点（§2.6） | `docs/archive/pure-admin/01-project-map.md`、`docs/archive/pure-admin/setup-notes.md`                  | ⚠️ 大部分可参考；Node / pnpm 版本以 `package.json: engines` 为准                                                                               | 🟢 低    |
+| 目录结构理解           | 目录结构 + vscode文件夹详解（§2.1）               | `docs/archive/pure-admin/01-project-map.md` §3                                                         | ✅ 基本一致；本地有"底座层 / 业务层 / 环境层"分类                                                                                              | 🟢 低    |
+| 改路由 / 菜单          | 路由和菜单（§2.2）                                | `docs/archive/pure-admin/03-router-menu.md`                                                            | ⚠️ 框架机制可照搬；但**禁用 asyncRoutes**与"两套 whiteList"必须按本地裁决（裁决 2）                                                            | 🟠 中    |
+| 改 http 请求           | HTTP请求（§2.2）                                  | `docs/archive/pure-admin/05-http-api.md`                                                               | ⚠️ axios 封装结构一致；**响应结构、错误码、refresh 适配以后端 Swagger 为准**（不照搬官方 mock 假设）                                           | 🟠 中    |
+| 接后端 API             | HTTP请求 + 对接平台的前后端项目（§2.5）           | `docs/archive/pure-admin/05-http-api.md`、`docs/archive/pure-admin/08-starter-derivation.md` §11       | ❌ **不照搬**。一切以 NestJS Swagger 为准                                                                                                      | 🔴 高    |
+| 做权限按钮             | RBAC权限（§2.4）                                  | `04-auth-permission.md` §6.6                                                                           | ⚠️ `Auth/Perms/v-auth/v-perms` 用法可照搬；**演示 `admin/common/*:*:*` 不可作正式角色**（裁决 3）                                              | 🟠 中    |
+| 做布局 / 菜单样式      | 布局 + 平台配置（§2.2）                           | `docs/archive/pure-admin/01-project-map.md` §3.7、`docs/archive/pure-admin/03-router-menu.md` §5.7     | ✅ 大部分照搬；layout / style 为 🟡 纪律区（`02-ai-rules.md §13.1`），改前评估影响面写进 PR，优先 mitt / 子组件扩展                            | 🟢 低    |
+| 做主题 / 暗黑模式      | 主题和暗黑模式（§2.3）                            | `docs/archive/pure-admin/01-project-map.md` §3.7、`docs/archive/pure-admin/03-router-menu.md` §5.7     | ✅ 通过 `public/platform-config.json` 或主题面板配置                                                                                           | 🟢 低    |
+| 做 Tailwind 样式       | Tailwind CSS（§2.3）                              | `docs/archive/pure-admin/01-project-map.md` §2.2                                                       | ⚠️ **注意 Tailwind v4 与 v3 语法差异巨大**（v4 用 `@theme/@utility/@custom-variant`，无 `tailwind.config.js`）；官方文档需确认与本项目版本一致 | 🟠 中    |
+| 做 CRUD 页面           | 组件库（§2.5）                                    | `docs/archive/pure-admin/07-max-ts-modules.md` §9 范式表；优先参考 vue-pure-admin 完整版               | ⚠️ 交互范式可照搬；**字段 / API / 角色 / 字典必须按后端**（红线 1~4）                                                                          | 🟠 中    |
+| 做打包 / 部署          | 打包和部署（§2.2）+ 打包优化（§2.5）              | `docs/archive/pure-admin/01-project-map.md` §4、`docs/archive/pure-admin/06-mock-risk.md` §8.5 第 4 条 | ✅ 命令照搬；**生产 `enableProd: false`** 必改（裁决 4）                                                                                       | 🟢 低    |
+| 排查 FAQ 报错          | 常见问题 / 非平台问题跟踪（§2.6）                 | `docs/archive/pure-admin/setup-notes.md`、`docs/archive/10-review-log.md`                              | ✅ 大部分照搬                                                                                                                                  | 🟢 低    |
+| 上游更新同步           | 指南介绍页 changelog 段 + FAQ                     | `11-upstream-sync.md`                                                                                  | ⚠️ 阅读官方 changelog，但同步必须走本地高风险文件清单 + 单独 PR                                                                                | 🔴 高    |
+| 动态路由               | 路由和菜单 + FAQ 内动态路由段                     | `docs/archive/pure-admin/03-router-menu.md` §5.2.1                                                     | ❌ **第一阶段一律禁用 asyncRoutes**（裁决 2）；只读官方文档作排错参考，不实施                                                                  | 🔴 高    |
+| SSO / 免登录           | 单点登录 + 自定义免登录（§2.4）                   | `src/utils/sso.ts`（上游 starter 自带，默认 `main.ts` 注释）                                           | ⚠️ 若启用，按官方文档；但 token / role 来源仍以 NestJS 为准                                                                                    | 🟠 中    |
+| 组件库使用             | 组件库（§2.5）+ 函数工具库（§2.5）                | `docs/archive/pure-admin/07-max-ts-modules.md` §9.7                                                    | ✅ `Re*` / `@pureadmin/table` / `ReDialog` 等用法照搬                                                                                          | 🟢 低    |
+| 图标接入               | 图标（§2.3）                                      | `docs/archive/pure-admin/01-project-map.md` §2.2（`@iconify` + `unplugin-icons`）                      | ✅ 照搬                                                                                                                                        | 🟢 低    |
+| 类型声明扩展           | 类型声明（§2.4）                                  | `docs/archive/pure-admin/01-project-map.md` §3.15、`types/router.d.ts`                                 | ✅ 照搬                                                                                                                                        | 🟢 低    |
+| 国际化（i18n）         | 国际化（§2.3）                                    | `02-ai-rules.md §13.3 第 7 条`                                                                         | ❌ **第一阶段不启用**；**禁止**自行 `pnpm add vue-i18n`                                                                                        | 🔴 高    |
+| Vite 插件 / 自定义构建 | Vite插件 + Vite预构建（§2.5）                     | `docs/archive/pure-admin/01-project-map.md` §3.1 build/ + §13.2.2 单独 PR                              | ⚠️ 改构建配置必须单独 PR；AI 不得自行动手                                                                                                      | 🟠 中    |
+| Git 工作流 / 常用命令  | Git常用命令（§2.6）                               | `02-ai-rules.md §13.2.2` + `11-upstream-sync.md`                                                       | ⚠️ 普通命令可照搬；但**禁止** `git reset --hard` / `git push --force` / `--no-verify` 等破坏性操作                                             | 🟠 中    |
 
 ---
 
@@ -168,7 +168,7 @@
 6. **正式项目目录路径不要使用中文**：FAQ 明确建议中文路径可能导致 vite / pnpm / 部分工具识别异常。本仓库 starter / srvf-admin-web / srvf-nest-api 均在英文路径下；上游参考目录 `<refs-root>/`（占位符见 `docs/external-refs.md`）自 2026-07-17 起亦为英文路径（含空格，shell 引用须加引号），仅用于只读参考，**不在该路径下做长期项目开发**。
 7. **第一阶段禁用 asyncRoutes**：FAQ 关于动态路由的章节**只作为排错参考**；本仓库 + 派生项目第一阶段一律不启用（裁决 2、`03-router-menu.md §5.2.1`）。即便人类后续启用，前端字段也**不得反推后端菜单表**（红线 2）。
 8. **`rank: 0` 仅 home 可用**：FAQ 明确规则。后续业务静态菜单（`src/router/modules/<业务>-*.ts`）`meta.rank` **必须从非 0 开始**（如 1、2、3…）；同一层级 rank 不重复。同等规则见 `03-router-menu.md §5.4` meta 字段表。
-9. **Node / pnpm 版本要求**：FAQ 给出 Node 与 pnpm 版本下限；本项目 `package.json: engines` 是事实来源（`node ^20.19.0 || >=22.13.0`、`pnpm >=9`）。`setup-notes.md` 已记录验证环境（Node v22.15.0 / pnpm 10.14.0）。如 FAQ 后续要求升级，按 `02-ai-rules.md §13.2.1` 由人类决定是否升 `engines` 字段。
+9. **Node / pnpm 版本要求**：FAQ 给出 Node 与 pnpm 版本下限；本项目 `package.json: engines` 是事实来源（`node ^20.19.0 || >=22.13.0`、`pnpm >=9`）。`docs/archive/pure-admin/setup-notes.md` 已记录验证环境（Node v22.15.0 / pnpm 10.14.0）。如 FAQ 后续要求升级，按 `02-ai-rules.md §13.2.1` 由人类决定是否升 `engines` 字段。
 
 ### 不在 FAQ 但等价的硬规则补充
 
@@ -209,11 +209,11 @@
 
 ### Node / pnpm 版本
 
-| 来源                    | 要求                                                           |
-| ----------------------- | -------------------------------------------------------------- |
-| `package.json: engines` | `node ^20.19.0 \|\| >=22.13.0`、`pnpm >=9`                     |
-| 本项目验证环境          | `node v22.15.0`、`pnpm 10.14.0`（见 `setup-notes.md` §1）      |
-| 官方 FAQ（§2.6）        | 由官方维护，可能与上面有差异；**以本项目 `package.json` 为准** |
+| 来源                    | 要求                                                                              |
+| ----------------------- | --------------------------------------------------------------------------------- |
+| `package.json: engines` | `node ^20.19.0 \|\| >=22.13.0`、`pnpm >=9`                                        |
+| 本项目验证环境          | `node v22.15.0`、`pnpm 10.14.0`（见 `docs/archive/pure-admin/setup-notes.md` §1） |
+| 官方 FAQ（§2.6）        | 由官方维护，可能与上面有差异；**以本项目 `package.json` 为准**                    |
 
 - 切换 Node 推荐用 `nvm` / `fnm`；本项目 `.nvmrc` 已存在。
 - pnpm 由 `preinstall: only-allow pnpm` 强制；用 yarn / npm 会被项目主动拒绝。
@@ -252,7 +252,7 @@
 ### 边界
 
 - 官方文档变更**不得直接改变后端契约**——任何后端行为变化必须经 srvf-nest-api 仓库的 Swagger / Prisma schema 拍板，再回头适配前端。
-- 本文件不是规则源——恒读层 = 根 `AGENTS.md`；硬规则细则仍以 `02-ai-rules.md` / `03-router-menu.md` / `04-auth-permission.md` / `05-http-api.md` / `06-mock-risk.md` / `08-starter-derivation.md` / `11-upstream-sync.md` 为准（`09-pr-roadmap.md` 已归档至 `docs/archive/`）；本文件只做"官方文档 → 本项目"的映射 + 裁决索引。
+- 本文件不是规则源——恒读层 = 根 `AGENTS.md`；硬规则细则仍以 `02-ai-rules.md` / `docs/archive/pure-admin/03-router-menu.md` / `04-auth-permission.md` / `docs/archive/pure-admin/05-http-api.md` / `docs/archive/pure-admin/06-mock-risk.md` / `docs/archive/pure-admin/08-starter-derivation.md` / `11-upstream-sync.md` 为准（`09-pr-roadmap.md` 已归档至 `docs/archive/`）；本文件只做"官方文档 → 本项目"的映射 + 裁决索引。
 
 ---
 
@@ -279,15 +279,15 @@
 
 ### 8.3 各自的合法读取场景
 
-| 场景                                       | 优先读官方文档                               | 优先读完整版参考库                                                 |
-| ------------------------------------------ | -------------------------------------------- | ------------------------------------------------------------------ |
-| 想知道"Pure Admin 的路由是怎么设计的"      | ✅（`/pages/routerMenu/`）                   | ⚠️ 可参考完整版 `src/router/modules/*.ts` 但只看写法               |
-| 想知道"`<PureTable>` 的列配置怎么写"       | ⚠️（官方文档不一定有；`/pages/components/`） | ✅（直接读完整版任一 list 页面）                                   |
-| 想知道"Tailwind v4 在本项目怎么用"         | ✅（`/pages/tailwindcss/`）                  | ⚠️ 看完整版 `src/style/tailwind.css` 配合                          |
-| 想知道"FAQ 中 `rank only home` 是怎么回事" | ✅（`/pages/FAQ/#快速入门-新手必看`）        | —                                                                  |
-| 想知道"组织树 + 表格 + 弹窗如何组合"       | ⚠️（官方文档侧重机制不侧重 UI 样例）         | ✅（完整版 `src/views/system/dept/`）                              |
-| 想知道"Pure Admin 支持哪些 vite 插件"      | ✅（`/pages/viteplugin/`）                   | ⚠️ 看完整版 `build/plugins.ts` 实际接法                            |
-| 想知道"i18n 如何接"                        | ✅（`/pages/i18n/`）                         | ✅（完整版 `src/plugins/i18n.ts`）—— **但第一阶段一律不启用 i18n** |
+| 场景                                       | 优先读官方文档                               | 优先读完整版参考库                                                                            |
+| ------------------------------------------ | -------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| 想知道"Pure Admin 的路由是怎么设计的"      | ✅（`/pages/routerMenu/`）                   | ⚠️ 可参考完整版 `<refs-root>/vue-pure-admin/src/router/modules/*.ts` 但只看写法               |
+| 想知道"`<PureTable>` 的列配置怎么写"       | ⚠️（官方文档不一定有；`/pages/components/`） | ✅（直接读完整版任一 list 页面）                                                              |
+| 想知道"Tailwind v4 在本项目怎么用"         | ✅（`/pages/tailwindcss/`）                  | ⚠️ 看完整版 `<refs-root>/vue-pure-admin/src/style/tailwind.css` 配合                          |
+| 想知道"FAQ 中 `rank only home` 是怎么回事" | ✅（`/pages/FAQ/#快速入门-新手必看`）        | —                                                                                             |
+| 想知道"组织树 + 表格 + 弹窗如何组合"       | ⚠️（官方文档侧重机制不侧重 UI 样例）         | ✅（完整版 `<refs-root>/vue-pure-admin/src/views/system/dept/`）                              |
+| 想知道"Pure Admin 支持哪些 vite 插件"      | ✅（`/pages/viteplugin/`）                   | ⚠️ 看完整版 `<refs-root>/vue-pure-admin/build/plugins.ts` 实际接法                            |
+| 想知道"i18n 如何接"                        | ✅（`/pages/i18n/`）                         | ✅（完整版 `<refs-root>/vue-pure-admin/src/plugins/i18n.ts`）—— **但第一阶段一律不启用 i18n** |
 
 ### 8.4 参考路径决策树
 

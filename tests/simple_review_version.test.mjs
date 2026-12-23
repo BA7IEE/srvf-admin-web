@@ -36,7 +36,11 @@ test("recovery round-trips the exact three-field body and never upgrades legacy 
   assert.deepEqual(store.read().body,{operationKey:"legacy-review-0001",confirmation:true});
 });
 test("candidate source contract is preserved separately from the deployed live evidence", () => {
-  const raw = readFileSync(new URL("./fixtures/simple-review.candidate-contract.md",import.meta.url));
+  const annotated = readFileSync(new URL("./fixtures/simple-review.candidate-contract.md", import.meta.url), "utf8");
+  // Only the 16 file headings carry sibling-repository paths. Verify the original evidence byte for byte.
+  const prefix = /^`\.\.\/srvf-nest-api\/(?=(?:src|docs|test)\/[^`\n]+`，整文件SHA-256 )/gm;
+  assert.equal(annotated.match(prefix)?.length, 16);
+  const raw = Buffer.from(annotated.replace(prefix, "`"));
   assert.equal(raw.length,47286);
   assert.equal(createHash("sha256").update(raw).digest("hex"),"15e496b0965aa94bba22e63b259879db403a402bccbb4e9c9d9c1229742b9e25");
   const live = JSON.parse(readFileSync(new URL("./fixtures/simple-activity.live.openapi.json",import.meta.url)));

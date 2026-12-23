@@ -14,7 +14,7 @@
 
 - 主入口 §0.5 红线 4（不从前端 permissions/auths 反推后端 RBAC）
 - `02-ai-rules.md` §13.3 硬规则 9~11
-- `05-http-api.md`（token 刷新机制相关）
+- `docs/archive/pure-admin/05-http-api.md`（token 刷新机制相关）
 
 ## 禁止事项
 
@@ -67,10 +67,10 @@
 `src/utils/http/index.ts`：
 
 - 请求拦截器先看 `beforeRequestCallback`（请求级）→ `PureHttp.initConfig.beforeRequestCallback`（全局级）→ 否则进入 token 流程。
-- 白名单：`/refresh-token`、`/login` 直接放行（**与路由白名单是两套，详见 `03-router-menu.md` §5.2.2**）。
+- 白名单：`/refresh-token`、`/login` 直接放行（**与路由白名单是两套，详见 `docs/archive/pure-admin/03-router-menu.md` §5.2.2**）。
 - 有 token 且未过期 → `Authorization: Bearer <token>`（`formatToken`）。
 - 过期 → 标记 `isRefreshing`，调 `useUserStoreHook().handRefreshToken({ refreshToken })`，期间其他请求被 push 到 `PureHttp.requests` 队列，刷新成功后批量重放；失败则 `logOut()` + 提示"登录已过期"。
-- 详细的"前端刷新队列 vs 后端是否支持 refresh"适配规则见 `05-http-api.md` §7.6。
+- 详细的"前端刷新队列 vs 后端是否支持 refresh"适配规则见 `docs/archive/pure-admin/05-http-api.md` §7.6。
 
 ### 6.4 用户信息
 
@@ -86,9 +86,9 @@
 
 两种机制并存（**前端只做"显隐"，后端做真校验**）：
 
-| 机制 | 数据源 | 用法 |
-| --- | --- | --- |
-| `Auth` 组件 / `v-auth` 指令 | 当前路由 `meta.auths` | `<Auth value="permission:btn:add">`；`v-auth="['xxx']"` |
+| 机制                          | 数据源                   | 用法                                                                             |
+| ----------------------------- | ------------------------ | -------------------------------------------------------------------------------- |
+| `Auth` 组件 / `v-auth` 指令   | 当前路由 `meta.auths`    | `<Auth value="permission:btn:add">`；`v-auth="['xxx']"`                          |
 | `Perms` 组件 / `v-perms` 指令 | 登录返回 `permissions[]` | `<Perms value="...">`；`v-perms="['xxx']"`；`permissions === ['*:*:*']` 表示全开 |
 
 ### 6.6.1 三层权限决策树（强烈推荐遵循）
@@ -113,7 +113,7 @@
       · 适用：权限高度动态、跨页面通用 code
 ```
 
-一般 SRVF 后台用「meta.roles + Perms」组合即可。第一阶段不必启用 meta.auths（要靠菜单管理 API 喂数据，参见 `03-router-menu.md` §5.2.1）。
+一般 SRVF 后台用「meta.roles + Perms」组合即可。第一阶段不必启用 meta.auths（要靠菜单管理 API 喂数据，参见 `docs/archive/pure-admin/03-router-menu.md` §5.2.1）。
 
 ### 6.6.2 ⛔ 演示角色名不得作为正式角色（裁决 3）
 

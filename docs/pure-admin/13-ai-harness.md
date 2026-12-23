@@ -20,7 +20,7 @@ CLAUDE.md / AGENTS.md / `02-ai-rules.md` 已经把红线写得很全，但这些
 | `.claude/settings.json` → `permissions.ask`          | 交互护栏                        | **Harness 2.0-FE 起 = 真敏感清单(现 18 条:P1 后 16,§13A.11 补 `--delete` 长写法 2)**:auth 主线 4 项（`src/utils/http/**`、`src/utils/auth.ts`、`src/views/login/**`、`src/router/utils.ts`）、`.husky/**`、`.claude/**`（harness 自保护，§13A.6）、本文件，以及 Bash 面 `git branch -D\|--delete` 四条。改动前先询问人类，无人值守等同拒绝。（`platform-config.json` 与 `package.json` 由 `guard.mjs` 动态守，见 §13A.7 / §13A.10。）                                                                                                                                                                                                                                                                |
 | `.claude/hooks/guard.mjs`                            | PreToolUse                      | deny 无法表达的动态规则：`pnpm add/remove/update/clean:cache` 等依赖变更与他源 install（§13.2.1）、`--no-verify` / `HUSKY=0`（§13.3.12）、新增 `@ts-ignore` / `@ts-nocheck` / `@ts-expect-error` / `eslint-disable`（§13.3.5 & §13.3.8 · R1-e；token 在源码里拆串构造，故 guard.mjs 不会自我拦截）、源码中硬编码 `VITE_*` fallback（§13.3.13）、`public/platform-config.json` 改值放行 / 增删顶层字段拒绝 / 存疑询问（§13A.7，取代其静态 ask）、`package.json` 仅 scripts 区变更放行 / 依赖区变更拒绝 / 其余询问（§13A.10，取代其静态 ask）、带旗标依赖命令 / `pkg set\|delete` / `sed`·重定向直写 package.json 三类旁门（§13A.11）。每次决定都附带**指向具体文档章节的原因**，便于模型纠偏。        |
 | `.claude/hooks/verify.mjs`                           | Stop                            | §13.3.8「每次改动后跑 typecheck」。会话内 `src/**` 代码（含 `.cts`/`.mts`/`.cjs`/`.mjs`，R2-b）有改动时，结束前自动跑 `pnpm typecheck`，失败则要求修复。（eslint 已由 husky + lint-staged 在提交时保证；typecheck/`vue-tsc` 是会话内缺口。已重构为可单测：导出纯函数 + 仅在直接运行时才触发 Stop 副作用，便于 `harness.test.mjs` 注入驱动。）                                                                                                                                                                                                                                                                                                                                                        |
-| `.claude/hooks/harness-doctor.mjs`                   | 漂移巡检（B）                   | 解析 §13.1 ❌/⚠️ 行，逐条核对 `settings.json` deny/ask 是否仍覆盖（缺失=结构漂移→非零退出；多余=附加保护，仅 INFO）；并比对 readiness §6「冻结基线」与 `../srvf-nest-api` 当前版本（落后仅 WARN，不翻退出码）；**[3]** 扫 `src/views/srvf/**/index.vue` 的「`el-select` + 请先选择」拍平反模式（嵌套子资源被拍平成菜单+手选父级；WARN，不翻退出码，详后端 `docs/handoff/admin-web.md` §1 轴模型）。复审/手动跑：`node .claude/hooks/harness-doctor.mjs`。                                                                                                                                                                                                                                            |
+| `.claude/hooks/harness-doctor.mjs`                   | 漂移巡检（B）                   | 解析 §13.1 ❌/⚠️ 行，逐条核对 `.claude/settings.json` deny/ask 是否仍覆盖（缺失=结构漂移→非零退出；多余=附加保护，仅 INFO）；并比对 `docs/archive/srvf-api-contract-readiness.md` §6「冻结基线」与 `../srvf-nest-api` 当前版本（落后仅 WARN，不翻退出码）；**[3]** 扫 `src/views/srvf/**/index.vue` 的「`el-select` + 请先选择」拍平反模式（嵌套子资源被拍平成菜单+手选父级；WARN，不翻退出码，详后端 `../srvf-nest-api/docs/handoff/admin-web.md` §1 轴模型）。复审/手动跑：`node .claude/hooks/harness-doctor.mjs`。                                                                                                                                                                               |
 | `.claude/hooks/harness.test.mjs`                     | 回归自测（C）                   | 锁定 guard / verify 行为，防止日后改动悄悄削弱护栏。覆盖 guard（依赖 install·`--no-verify`/`-n`·抑制四种含 `@ts-expect-error`·`VITE_*` fallback·放行 install/dlx/ci）与 verify（分类正则·fail-open 判定·端到端 Stop 退出 0/2）。跑：`node .claude/hooks/harness.test.mjs`（退出 0=全绿）。                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `.claude/settings.json` → `permissions.allow`        | 白名单（2.0-FE 新增）           | 日常开发面零弹窗（34 条）：git 常规读写（push 非 force、pull 仅 `--ff-only`、`git branch` 仅只读五形态·§13A.11）、`gh pr` 链（merge 仅 `--squash`）、`pnpm dev/build/preview/typecheck/lint*/install --frozen-lockfile`、三个 harness 自检脚本。头注 `_comment_never_allow` 列明永不入 allow 的模式（force-push / reset --hard / branch -D / rm -rf / gh repo·release delete / 依赖变更）。                                                                                                                                                                                                                                                                                                          |
 | `.claude/hooks/readtax.mjs`                          | husky pre-commit（2.0-FE 新增） | 恒读层字符预算：`AGENTS.md` ≤12,000 / `CLAUDE.md` ≤2,000（String.length）；超限 exit 1 拦提交，防唯一恒读源再发胖。预算调整 = 改脚本常量 = 有 diff 可审。手动跑：`node .claude/hooks/readtax.mjs`。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -39,11 +39,11 @@ CLAUDE.md / AGENTS.md / `02-ai-rules.md` 已经把红线写得很全，但这些
 
 ## 13A.4 人类如何临时放行（授权例外）
 
-deny / ask / allow 写在**版本化**的 `settings.json` 里，所有 agent 共享。**注意 Claude Code 的权限优先级是 `deny` > `ask` > `allow`——`deny` 永远压过 `allow`**：在 `.claude/settings.local.json` 里加 `allow` **并不能**重新打开一个被 `deny` 的文件。同理，hooks 跨配置文件**累加合并**，本地设置也**无法**注销项目级 `Stop` 钩子。
+deny / ask / allow 写在**版本化**的 `.claude/settings.json` 里，所有 agent 共享。**注意 Claude Code 的权限优先级是 `deny` > `ask` > `allow`——`deny` 永远压过 `allow`**：在 `.claude/settings.local.json` 里加 `allow` **并不能**重新打开一个被 `deny` 的文件。同理，hooks 跨配置文件**累加合并**，本地设置也**无法**注销项目级 `Stop` 钩子。
 
-因此当人类确有授权需要改某个 ❌ 文件时（例如 PR-4 恢复、或 §13.1 允许的「接 NestJS 时一次性 http 适配」），唯一可靠的做法是**直接编辑版本化的 `settings.json`**——把对应的 `deny` 行删除或改窄。建议放在一个单独的、人类审过的 PR 里改（§13.2.2），用完即恢复，不要长期留在主干。
+因此当人类确有授权需要改某个 ❌ 文件时（例如 PR-4 恢复、或 §13.1 允许的「接 NestJS 时一次性 http 适配」），唯一可靠的做法是**直接编辑版本化的 `.claude/settings.json`**——把对应的 `deny` 行删除或改窄。建议放在一个单独的、人类审过的 PR 里改（§13.2.2），用完即恢复，不要长期留在主干。
 
-临时关闭 Stop 校验：从 `settings.json` 删除 `Stop` 钩子（同样要改版本化文件，本地覆盖无效）。
+临时关闭 Stop 校验：从 `.claude/settings.json` 删除 `Stop` 钩子（同样要改版本化文件，本地覆盖无效）。
 
 ## 13A.5 维护节奏
 
@@ -62,7 +62,7 @@ harness 自身（2.0-FE 起整并为 `.claude/**` 一条——覆盖 settings.js
 
 - **为何用 ask 而非 deny**：deny 会把人类也一起锁死（§13A.4：`deny` > `ask` > `allow`，且本地 `allow` 无法翻案），连授权维护都得先改版本化文件才动得了手；ask 让**当场的人类**逐条放行，兼顾「默认不可达」与「授权可改」。
 - **如何 attended 批量改 harness**：有人值守的会话里，对 `.claude/**` 的每次 Edit/Write 都会触发一次 ask，人类确认即可；改完后跑 `node .claude/hooks/harness.test.mjs` + `node .claude/hooks/harness-doctor.mjs` 自证「未削弱、无漂移」，再按 §13.2.2 走单独 PR。若改的是 `guard.mjs` 的「抑制注释正则」，注意它会扫自己：抑制 token 必须**拆串构造**（如 `"@ts-" + "ignore"`），否则会拦下你对它自身的编辑（本仓已据此根治，见 `guard.mjs` 的 `SUPPRESS_TOKENS`）。
-- **R3-b 有意加宽**：`settings.json` 的 `src/components/Re*/**` 与 `src/plugins/**` 比 §13.1 字面（`Re*/`、`elementPlus.ts / echarts.ts`）更宽，是**有意为之**——整个 `Re*` 底座组件目录、整个 plugins 目录都不可改。`harness-doctor.mjs` 据此仍判为「已覆盖」，不报缺失。
+- **R3-b 有意加宽**：`.claude/settings.json` 的 `src/components/Re*/**` 与 `src/plugins/**` 比 §13.1 字面（`Re*/`、`elementPlus.ts / echarts.ts`）更宽，是**有意为之**——整个 `Re*` 底座组件目录、整个 plugins 目录都不可改。`harness-doctor.mjs` 据此仍判为「已覆盖」，不报缺失。
 
 ## 13A.7 platform-config.json：可改值 · 禁增删字段（guard 动态守）
 
@@ -73,7 +73,7 @@ harness 自身（2.0-FE 起整并为 `.claude/**` 一条——覆盖 settings.js
 - 增 / 删顶层字段 → **deny**（结构是人类的事）。
 - 读不到 / 解析不出 → **ask**（退回旧行为，安全地板不降）。
 
-因为它不再在 `settings.json` 里，`harness-doctor.mjs` 用一张 `GUARD_ENFORCED` 名单认领它，报告为 `← guard.mjs（改值 allow / 增删字段 deny）`，不当漂移；`harness.test.mjs` 锁定四种判定（改值 / 增字段 / 删字段 / 坏 JSON）。§13.1 矩阵该行措辞已同步。
+因为它不再在 `.claude/settings.json` 里，`harness-doctor.mjs` 用一张 `GUARD_ENFORCED` 名单认领它，报告为 `← guard.mjs（改值 allow / 增删字段 deny）`，不当漂移；`harness.test.mjs` 锁定四种判定（改值 / 增字段 / 删字段 / 坏 JSON）。§13.1 矩阵该行措辞已同步。
 
 > 边界提醒：这是**放宽**（value 改动从 ask → allow），按 §13.2.2 单独 PR、有人值守逐条批准落地——正是 §13A.6 的自我保护机制在起作用。
 
@@ -81,7 +81,7 @@ harness 自身（2.0-FE 起整并为 `.claude/**` 一条——覆盖 settings.js
 
 ## 13A.8 Harness 2.0-FE 权限反转记录（2026-07-17 拍板）
 
-六月设防期的「零 allow + 42 条 ask 覆盖日常开发面」在七组 IA 上线后成为纯摩擦（每条 Bash 都弹窗、views/layout/style 等主战场逐次询问）。维护者四拍板后反转为三档：**deny 53**（框架内核逐字保留 + force-push 全变体；`package.json` / `.husky/**` 两项降 ask）· **ask 18**（真敏感清单，见 §13A.2）· **allow 30**（日常 git / gh / pnpm / harness 自检）。**决策语义零放宽，只改投递方式**（方法论承接姊妹仓 `docs/archive/reviews/harness-2.0-t0-review.md`）：原 deny 行的人工授权语义改由 ask 当场逐条批；`guard.mjs` / `verify.mjs` 逐字未动（`harness.test.mjs` 55 用例全绿自证）。
+六月设防期的「零 allow + 42 条 ask 覆盖日常开发面」在七组 IA 上线后成为纯摩擦（每条 Bash 都弹窗、views/layout/style 等主战场逐次询问）。维护者四拍板后反转为三档：**deny 53**（框架内核逐字保留 + force-push 全变体；`package.json` / `.husky/**` 两项降 ask）· **ask 18**（真敏感清单，见 §13A.2）· **allow 30**（日常 git / gh / pnpm / harness 自检）。**决策语义零放宽，只改投递方式**：原 deny 行的人工授权语义改由 ask 当场逐条批；`guard.mjs` / `verify.mjs` 逐字未动（`harness.test.mjs` 55 用例全绿自证）。
 
 - 恒读文档同步收口：根 `AGENTS.md` 成为唯一恒读源（六节，含铁律速查 + 决策锁 + 本清单文档版），`CLAUDE.md` 瘦为 Claude 专属薄入口；v1 双文档冻结于 `docs/archive/harness-v1/`。guard 报错信息自 2026-07-17 复审起直指 `AGENTS.md` §1（v1 编号指针退役，重定向表迁至 `docs/archive/harness-v1/README.md`）。
 - **true-up 已完成（2026-07-17 Fable 5 复审，见 §13A.9）**：`02-ai-rules.md` §13.1 矩阵已对齐 2.0-FE 三档实况并新增 🟡 纪律区标记（layout / style / mock / 基础路由 module / `user.ts` 两件等无静态闸行），`harness-doctor.mjs` 11 处过渡期 MISS 全部转真绿（exit 0）。

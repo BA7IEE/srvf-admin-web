@@ -101,10 +101,10 @@
 
 接入 NestJS 时必须做适配判断：
 
-| NestJS 是否有 refresh-token | 前端处置 |
-| --- | --- |
-| ✅ 有 | 把 `refreshTokenApi`（`src/api/user.ts`）URL 与请求体改为后端真实接口；保留队列逻辑 |
-| ❌ 无（仅短时效 accessToken） | 前端**降级**：删除 / 注释 `httpInterceptorsRequest` 中 `expired === true` 分支的刷新流程，过期直接 `logOut()`；同时 `mock/refreshToken.ts` 可保留但不再被调 |
-| ⚠️ 后端要专门为前端设计 refresh | **不允许**。后端不实现 refresh，是后端的选择，前端用降级方案，**不得倒逼后端实现 refresh 仅仅为了配合 thin-max-ts 模板** |
+| NestJS 是否有 refresh-token     | 前端处置                                                                                                                                                    |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ✅ 有                           | 把 `refreshTokenApi`（`src/api/user.ts`）URL 与请求体改为后端真实接口；保留队列逻辑                                                                         |
+| ❌ 无（仅短时效 accessToken）   | 前端**降级**：删除 / 注释 `httpInterceptorsRequest` 中 `expired === true` 分支的刷新流程，过期直接 `logOut()`；同时 `mock/refreshToken.ts` 可保留但不再被调 |
+| ⚠️ 后端要专门为前端设计 refresh | **不允许**。后端不实现 refresh，是后端的选择，前端用降级方案，**不得倒逼后端实现 refresh 仅仅为了配合 thin-max-ts 模板**                                    |
 
 **禁止**因为模板自带刷新队列，就要求后端必须实现 `/refresh-token`。这是变相违反主入口红线 1。

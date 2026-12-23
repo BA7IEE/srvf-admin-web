@@ -1,6 +1,6 @@
 # srvf-admin-web
 
-> [首发版本和验收范围](https://github.com/BA7IEE/srvf-nest-api/blob/fix/team198-review-and-feedback/docs/stage1/PROGRESS.md)记录本轮联测程序与 B198 原始提交。后台与同版 API 配套使用，原手测只作对照。
+> [首发版本和验收范围](https://github.com/BA7IEE/srvf-nest-api/blob/main/docs/stage1/PROGRESS.md)区分当前主线与 B198 历史验证记录。后台与同版 API 配套使用，原手测只作对照。
 
 > 接入活动考勤、权限或企微时见[当前接入说明](docs/srvf-integration.md)。
 
