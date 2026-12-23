@@ -20,7 +20,7 @@ function when(value: string | null) {
     data-testid="referenced-policy-versions"
     class="referenced-policy-versions"
   >
-    <h3>本次申请采用的规则</h3>
+    <h3 class="srvf-subtitle">本次申请采用的规则</h3>
     <p>
       这里列出原安排和本次申请使用的规则。历史版本仅供核对，提交审核结果时会再次检查。
     </p>
@@ -30,7 +30,7 @@ function when(value: string | null) {
       shadow="never"
       class="policy-version"
     >
-      <h4>
+      <h4 class="srvf-subtitle">
         {{ version.kind === "time" ? "时长规则" : "贡献分规则" }} ·
         {{ policyVersionLabel(coverage.versions, version) }}
       </h4>

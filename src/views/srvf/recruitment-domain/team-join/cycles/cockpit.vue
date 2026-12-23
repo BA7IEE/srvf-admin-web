@@ -236,9 +236,7 @@ onMounted(() => {
       @back="router.push('/srvf/recruitment-domain/team-join')"
     >
       <template #title>
-        <h1 class="cockpit-header__name">
-          {{ cycle.year }} · {{ cycle.name }}
-        </h1>
+        <h1 class="srvf-page-title">{{ cycle.year }} · {{ cycle.name }}</h1>
         <el-tag :type="cycle.statusCode === 'open' ? 'success' : 'info'">
           {{ cycleStatusText(cycle.statusCode) }}
         </el-tag>
@@ -360,10 +358,5 @@ onMounted(() => {
 <style scoped lang="scss">
 .main {
   margin: 24px 24px 0 !important;
-}
-
-.cockpit-header__name {
-  font-size: 18px;
-  font-weight: 600;
 }
 </style>

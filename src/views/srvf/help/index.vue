@@ -147,8 +147,8 @@ const activeGuide = ref<string[]>([fromWorkbench ? "approval" : "activity"]);
 <template>
   <div class="main">
     <header class="guide-header">
-      <h1>使用手册</h1>
-      <RouterLink v-if="goBack" :to="goBack.to">
+      <h1 class="srvf-page-title">使用手册</h1>
+      <RouterLink v-if="goBack" class="srvf-list-link" :to="goBack.to">
         {{ goBack.label }}
       </RouterLink>
     </header>
@@ -178,7 +178,11 @@ const activeGuide = ref<string[]>([fromWorkbench ? "approval" : "activity"]);
             :closable="false"
             class="mt-2"
           />
-          <RouterLink v-if="g.entry" class="guide-entry" :to="g.entry.path">
+          <RouterLink
+            v-if="g.entry"
+            class="guide-entry srvf-list-link"
+            :to="g.entry.path"
+          >
             {{ g.entry.label }}
           </RouterLink>
         </el-collapse-item>
@@ -203,16 +207,6 @@ const activeGuide = ref<string[]>([fromWorkbench ? "approval" : "activity"]);
 .guide-header {
   justify-content: space-between;
   margin-bottom: 12px;
-}
-
-.guide-header h1 {
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.guide-header a,
-.guide-entry {
-  color: var(--el-color-primary);
 }
 
 .guide-entry {

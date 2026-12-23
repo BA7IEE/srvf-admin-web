@@ -52,14 +52,16 @@ onMounted(load);
       :value="item.value"
     />
   </el-select>
-  <div
+  <el-empty
     v-if="!disabled && !loading && !options.length"
     role="status"
-    class="w-full mt-1 text-xs/relaxed text-(--el-text-color-secondary)"
+    class="srvf-empty-compact w-full"
   >
-    暂无可选{{ label }}，{{
-      optional ? "可先留空" : "请联系管理员检查可选内容和查看权限"
-    }}。
+    <template #description
+      >暂无可选{{ label }}，{{
+        optional ? "可先留空" : "请联系管理员检查可选内容和查看权限"
+      }}。</template
+    >
     <el-button link type="primary" @click="load">重新加载</el-button>
-  </div>
+  </el-empty>
 </template>

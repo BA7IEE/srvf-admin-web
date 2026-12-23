@@ -93,7 +93,7 @@ onBeforeUnmount(() => {
     shadow="never"
     data-testid="returned-review"
   >
-    <h2 class="mb-3 text-lg font-semibold">最近一次审核已退回</h2>
+    <h2 class="srvf-section-title mb-3!">最近一次审核已退回</h2>
     <p v-if="loading" role="status">正在读取退回原因…</p>
     <el-alert
       v-if="error"

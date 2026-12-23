@@ -232,7 +232,7 @@ const groups = computed(() => {
 <template>
   <div class="main settings-center">
     <header class="settings-head">
-      <h1>队务设置</h1>
+      <h1 class="srvf-page-title">队务设置</h1>
       <p v-if="groups.some(group => group.advanced)">
         系统配置和日志在下方的「高级设置与日志」里。
       </p>
@@ -258,7 +258,7 @@ const groups = computed(() => {
         "
       >
         <section v-for="section in group.sections" :key="section.title">
-          <h2>{{ section.title }}</h2>
+          <h2 class="srvf-section-title">{{ section.title }}</h2>
           <ul class="settings-links">
             <li v-for="entry in section.entries" :key="entry.path">
               <RouterLink :to="entry.path" class="settings-link">
@@ -287,16 +287,9 @@ const groups = computed(() => {
 .settings-head {
   margin-bottom: 20px;
 
-  h1 {
-    margin: 0;
-    font-size: var(--el-font-size-extra-large);
-    font-weight: 600;
-    line-height: 1.4;
-  }
-
   p {
     margin: 4px 0 0;
-    font-size: var(--el-font-size-small);
+    font-size: var(--srvf-text-help);
     color: var(--el-text-color-secondary);
   }
 }
@@ -308,8 +301,6 @@ const groups = computed(() => {
 
   h2 {
     margin: 0 0 10px;
-    font-size: var(--el-font-size-base);
-    font-weight: 600;
     color: var(--el-text-color-primary);
   }
 }
@@ -340,17 +331,17 @@ const groups = computed(() => {
     box-shadow var(--el-transition-duration);
 
   &:hover {
-    border-color: var(--srvf-navy-mid);
+    border-color: var(--srvf-link-color);
     box-shadow: var(--el-box-shadow-lighter);
 
     .settings-link-arrow {
-      color: var(--srvf-navy-mid);
+      color: var(--srvf-link-color);
       transform: translateX(2px);
     }
   }
 
   &:focus-visible {
-    outline: 2px solid var(--srvf-navy-mid);
+    outline: 2px solid var(--srvf-link-color);
     outline-offset: 2px;
   }
 }
@@ -363,8 +354,8 @@ const groups = computed(() => {
   width: 36px;
   height: 36px;
   font-size: 18px;
-  color: var(--srvf-navy);
-  background: var(--srvf-navy-tint);
+  color: var(--srvf-link-color);
+  background: var(--el-color-primary-light-9);
   border-radius: var(--el-border-radius-base);
 }
 
@@ -389,25 +380,16 @@ const groups = computed(() => {
 .settings-link-title {
   font-size: var(--el-font-size-base);
   font-weight: 500;
-  color: var(--srvf-navy);
+  color: var(--srvf-link-color);
 }
 
 .settings-link-arrow {
   flex-shrink: 0;
-  font-size: var(--el-font-size-small);
+  font-size: var(--srvf-text-help);
   color: var(--el-text-color-placeholder);
   transition:
     color var(--el-transition-duration),
     transform var(--el-transition-duration);
-}
-
-.dark .settings-link-title {
-  color: var(--srvf-navy-tint);
-}
-
-.dark .settings-link-icon {
-  color: var(--srvf-navy-tint);
-  background: rgb(44 91 166 / 25%);
 }
 
 /*

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useMediaQuery } from "@vueuse/core";
 import {
   activityVisibilityLabel,
   gradeLabel,
@@ -36,6 +37,7 @@ import {
   type ReviewReceipt
 } from "./review-state";
 
+const narrow = useMediaQuery("(max-width: 1060px)");
 const props = defineProps<{
   draft: AdminSimpleDraftResponseDto;
   userId: string;
@@ -378,8 +380,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <el-card class="mt-3" shadow="never" data-testid="simple-review">
-    <h2 class="text-lg font-semibold">提交发布审核</h2>
+  <el-card class="srvf-panel mt-3" shadow="never" data-testid="simple-review">
+    <h2 class="srvf-section-title">提交发布审核</h2>
     <p class="my-2">
       核对已保存的活动安排后提交。审核期间不能修改草稿，审核通过后才会发布。
     </p>
@@ -464,7 +466,7 @@ onBeforeUnmount(() => {
         >刷新审核状态</el-button
       >
       <section v-if="opened" class="mt-4" data-testid="review-confirmation">
-        <h3 class="mb-3 font-semibold">提交前核对</h3>
+        <h3 class="srvf-subtitle mb-3!">提交前核对</h3>
         <el-button
           v-if="!preview"
           :loading="busy"
@@ -476,7 +478,12 @@ onBeforeUnmount(() => {
           <p v-if="pending" class="mb-3 text-sm">
             下方为当前已保存内容，仅供核对。恢复仍使用上次已确认的版本，不会以这些新内容替换原提交。
           </p>
-          <el-descriptions :column="1" border>
+          <el-descriptions
+            class="srvf-facts"
+            :column="narrow ? 1 : 2"
+            :label-width="narrow ? 116 : 168"
+            border
+          >
             <el-descriptions-item label="活动">{{
               preview.title
             }}</el-descriptions-item>
@@ -522,7 +529,7 @@ onBeforeUnmount(() => {
                 visiblePlace
               }}）</el-descriptions-item
             >
-            <el-descriptions-item label="场次安排"
+            <el-descriptions-item :span="narrow ? 1 : 2" label="场次安排"
               >{{ preview.session.name }} ·
               {{ preview.session.capacity ?? "不限" }} 人<br />
               {{ displayTime(preview.session.startAt) }} 至
@@ -546,7 +553,7 @@ onBeforeUnmount(() => {
                   : "结束时间继承场次"
               }}
             </el-descriptions-item>
-            <el-descriptions-item label="各用途地点">
+            <el-descriptions-item :span="narrow ? 1 : 2" label="各用途地点">
               <div
                 v-for="place in preview.places"
                 :key="place.roleCode"
@@ -587,12 +594,12 @@ onBeforeUnmount(() => {
                 </p>
               </div>
             </el-descriptions-item>
-            <el-descriptions-item label="活动说明"
+            <el-descriptions-item :span="narrow ? 1 : 2" label="活动说明"
               ><p class="whitespace-pre-wrap">
                 {{ preview.instance.description || "未填写" }}
               </p></el-descriptions-item
             >
-            <el-descriptions-item label="报名说明"
+            <el-descriptions-item :span="narrow ? 1 : 2" label="报名说明"
               ><p class="whitespace-pre-wrap">
                 {{ preview.instance.registrationNotes || "未填写" }}
               </p></el-descriptions-item

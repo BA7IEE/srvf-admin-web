@@ -9,7 +9,7 @@ defineOptions({
   name: "SrvfListPage"
 });
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     /** 读权限门；false 时渲染权限空态（emptyAction/emptyCode），不渲染表格 */
     canRead: boolean;
@@ -33,10 +33,10 @@ withDefaults(
     compactEmpty?: boolean;
     /** 表格空状态的文案；不传时用 Element Plus 默认的「暂无数据」 */
     emptyText?: string;
-    /** 已迁入统一列表规范的页面用左对齐，列定义仍可单独指定。 */
+    /** 正文默认左对齐，列定义可单独指定数字、状态及操作的对齐方式。 */
     contentAlign?: "center" | "left";
   }>(),
-  { rowKey: "id", emptyCode: "", intro: "", contentAlign: "center" }
+  { rowKey: "id", emptyCode: "", intro: "", contentAlign: "left" }
 );
 
 defineEmits<{
@@ -45,6 +45,21 @@ defineEmits<{
   (e: "page-current-change", val: number): void;
   (e: "selection-change", rows: T[]): void;
 }>();
+
+// PureTableBar 管理列顺序、显隐和固定位置。只为没有显式指定的列补上展示对齐。
+const tableColumns = computed<TableColumnList>(() =>
+  props.columns.map(column => {
+    if (column.align) return column;
+    if (column.slot === "operation") return { ...column, align: "right" };
+    if (
+      column.type === "selection" ||
+      ["status", "statusCode", "success"].includes(column.slot ?? "")
+    ) {
+      return { ...column, align: "center" };
+    }
+    return column;
+  })
+);
 
 /** 页面级区域由本组件承载，其他具名插槽转发给表格。 */
 const slots = useSlots();
@@ -62,8 +77,11 @@ const columnSlotNames = computed(() =>
       <slot name="filters" />
       <slot name="banner" />
     </template>
-    <PureTableBar v-if="canRead" :columns="columns" @refresh="$emit('refresh')">
-      <!-- 页面标题：工具栏的 title 插槽渲染成 h1，外观与默认的 <p class="font-bold"> 一致 -->
+    <PureTableBar
+      v-if="canRead"
+      :columns="tableColumns"
+      @refresh="$emit('refresh')"
+    >
       <template #title>
         <h1 class="srvf-page-title truncate">{{ title }}</h1>
       </template>
@@ -115,25 +133,6 @@ const columnSlotNames = computed(() =>
   @media (width <= 760px) {
     margin: 12px 12px 0 !important;
   }
-}
-
-:deep(.srvf-list-link) {
-  font-weight: 400;
-  color: var(--srvf-navy);
-
-  &:hover {
-    color: var(--srvf-navy-mid);
-    text-decoration: underline;
-  }
-
-  &:focus-visible {
-    outline: 2px solid currentcolor;
-    outline-offset: 2px;
-  }
-}
-
-.dark .main :deep(.srvf-list-link) {
-  color: var(--srvf-navy-tint);
 }
 
 :deep(.el-table.compact-empty) {

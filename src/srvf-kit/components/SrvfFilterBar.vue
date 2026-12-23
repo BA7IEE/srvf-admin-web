@@ -1,37 +1,87 @@
 <script setup lang="ts">
-withDefaults(defineProps<{ advancedLabel?: string; loading?: boolean }>(), {
-  advancedLabel: "更多筛选"
-});
+import { ref, useId } from "vue";
+import { useResizeObserver } from "@pureadmin/utils";
+import ArrowDown from "~icons/ep/arrow-down";
+
+defineProps<{
+  advancedLabel?: string;
+  secondaryActive?: boolean;
+  loading?: boolean;
+}>();
 
 const emit = defineEmits<{ apply: []; reset: [] }>();
+const expanded = ref(false);
+const advancedId = useId();
+const secondaryId = useId();
+const fields = ref<HTMLDivElement>();
+const compact = ref(false);
+
+// 以卡片可用宽度为准，侧栏折叠时也能放回次要字段。保留控件实例和已选条件。
+useResizeObserver(fields, ([entry]) => {
+  const width = entry.contentRect.width;
+  if (width) compact.value = width < 976;
+});
 </script>
 
 <template>
   <el-form
+    inline
     class="srvf-filter-bar"
     aria-label="列表筛选"
-    label-position="top"
+    label-position="left"
     @submit.prevent="emit('apply')"
   >
-    <div class="filter-fields">
+    <div ref="fields" class="filter-fields">
       <slot />
-    </div>
-    <el-collapse v-if="$slots.advanced" class="advanced-filters">
-      <el-collapse-item name="advanced" :title="advancedLabel">
-        <div class="filter-fields"><slot name="advanced" /></div>
-      </el-collapse-item>
-    </el-collapse>
-    <slot name="feedback" />
-    <div class="filter-actions">
-      <el-button
-        class="filter-apply"
-        type="primary"
-        native-type="submit"
-        :loading="loading"
+      <div
+        v-if="$slots.secondary"
+        v-show="!compact || expanded"
+        :id="secondaryId"
+        class="secondary-fields"
       >
-        查询
-      </el-button>
-      <el-button native-type="button" @click="emit('reset')">重置</el-button>
+        <slot name="secondary" />
+      </div>
+      <div class="filter-actions">
+        <el-button type="primary" native-type="submit" :loading="loading">
+          查询
+        </el-button>
+        <el-button native-type="button" @click="emit('reset')">重置</el-button>
+        <el-button
+          v-if="$slots.advanced || (compact && $slots.secondary)"
+          link
+          type="primary"
+          native-type="button"
+          :aria-expanded="expanded"
+          :aria-controls="
+            [
+              $slots.advanced && advancedId,
+              compact && $slots.secondary && secondaryId
+            ]
+              .filter(Boolean)
+              .join(' ')
+          "
+          @click="expanded = !expanded"
+        >
+          {{
+            expanded
+              ? "收起筛选"
+              : advancedLabel ||
+                (compact && secondaryActive ? "更多筛选（已选）" : "更多筛选")
+          }}
+          <el-icon class="ml-1" :class="{ 'rotate-180': expanded }">
+            <ArrowDown />
+          </el-icon>
+        </el-button>
+      </div>
+      <slot name="feedback" />
+    </div>
+    <div
+      v-if="$slots.advanced"
+      v-show="expanded"
+      :id="advancedId"
+      class="filter-fields advanced-filters"
+    >
+      <slot name="advanced" />
     </div>
   </el-form>
 </template>
@@ -40,66 +90,88 @@ const emit = defineEmits<{ apply: []; reset: [] }>();
 .srvf-filter-bar {
   padding: 12px 16px;
   margin-bottom: 12px;
+  container-type: inline-size;
   background: var(--el-bg-color);
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 4px;
+  border-radius: var(--el-border-radius-base);
 }
 
-.filter-fields {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px 16px;
-  align-items: start;
+.filter-fields,
+.filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.secondary-fields {
+  display: contents;
+}
+
+.filter-actions {
+  gap: 8px;
+}
+
+.filter-actions .el-button {
+  margin: 0;
 }
 
 .filter-fields :deep(.el-form-item) {
   min-width: 0;
-  margin-bottom: 0;
+  max-width: 100%;
+  margin: 0;
 }
 
 .filter-fields :deep(.el-form-item__label) {
-  margin-bottom: 2px;
+  padding-right: 8px;
+  font-weight: 400;
+  white-space: nowrap;
 }
 
-.filter-fields :deep(.el-select),
-.filter-fields :deep(.el-autocomplete),
-.filter-fields :deep(.el-date-editor) {
+.filter-fields :deep(.el-form-item__content) {
+  width: clamp(128px, 13cqi, 160px);
+  min-width: 0;
+}
+
+.filter-fields
+  :deep(.el-form-item__content:has(> .el-input, > .el-autocomplete)) {
+  width: 184px;
+}
+
+.filter-fields :deep(.el-form-item__content:has(> .el-checkbox)) {
+  width: auto;
+}
+
+.filter-fields :deep(.el-form-item__content:has(> .el-date-editor--date)) {
+  width: 150px;
+}
+
+.filter-fields :deep(.el-form-item__content:has(> .el-date-editor--daterange)) {
+  width: 264px;
+}
+
+.filter-fields
+  :deep(
+    .el-form-item__content
+      > :is(.el-input, .el-select, .el-autocomplete, .el-date-editor)
+  ) {
   width: 100%;
   min-width: 0;
 }
 
-.filter-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  margin-top: 10px;
-}
-
-.filter-apply {
-  --el-button-bg-color: var(--srvf-navy);
-  --el-button-border-color: var(--srvf-navy);
-  --el-button-hover-bg-color: var(--srvf-navy-mid);
-  --el-button-hover-border-color: var(--srvf-navy-mid);
-  --el-button-active-bg-color: var(--srvf-navy-deep);
-  --el-button-active-border-color: var(--srvf-navy-deep);
-}
-
 .advanced-filters {
-  margin-top: 8px;
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid var(--el-border-color-lighter);
 }
 
-.advanced-filters :deep(.el-collapse-item__header) {
-  height: 36px;
-}
+@container (width <= 540px) {
+  .filter-fields :deep(.el-form-item) {
+    flex: 1 1 100%;
+  }
 
-.advanced-filters :deep(.el-collapse-item__content) {
-  padding-bottom: 10px;
-}
-
-@media (width <= 800px) {
-  .filter-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px 12px;
+  .filter-fields :deep(.el-form-item__label) {
+    min-width: 5em;
   }
 }
 </style>

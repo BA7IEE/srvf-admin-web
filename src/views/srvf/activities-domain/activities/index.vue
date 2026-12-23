@@ -2,7 +2,7 @@
 import { onMounted } from "vue";
 import { isPendingCompletion, settlementRoute } from "./utils/closeout";
 import { canReadSettlement } from "./utils/progress";
-import { useRoute } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 import { useActivities } from "./utils/hook";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 
@@ -125,7 +125,11 @@ onMounted(() => {
     @page-current-change="handleCurrentChange"
   >
     <template #filters>
-      <SrvfFilterBar @apply="submitName" @reset="clearFilters">
+      <SrvfFilterBar
+        :secondary-active="initiatedByMe"
+        @apply="submitName"
+        @reset="clearFilters"
+      >
         <el-form-item label="活动名称">
           <el-input
             v-model="nameDraft"
@@ -151,13 +155,15 @@ onMounted(() => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="发起范围">
-          <el-checkbox v-model="initiatedByMe" @change="onFilterChange">
-            我发起的
-          </el-checkbox>
-        </el-form-item>
-        <template v-if="restricted" #feedback>
-          <p class="mb-0 mt-2 text-sm">当前角色可查看已发布和已完结活动。</p>
+        <template #secondary>
+          <el-form-item label="发起范围">
+            <el-checkbox v-model="initiatedByMe" @change="onFilterChange">
+              我发起的
+            </el-checkbox>
+          </el-form-item>
+          <small v-if="restricted" class="text-(--el-text-color-secondary)"
+            >当前角色可查看已发布和已完结活动。</small
+          >
         </template>
       </SrvfFilterBar>
     </template>
@@ -169,28 +175,24 @@ onMounted(() => {
         type="info"
         :closable="false"
       />
-      <RouterLink
-        v-if="!pendingCompletion"
-        :to="{
-          path: route.path,
-          query: { statusCode: 'published', phase: 'ended' }
-        }"
-        class="mb-2 inline-block srvf-list-link"
-      >
-        待完结活动
-      </RouterLink>
       <SimpleEntry
         v-if="!pendingCompletion"
         :quick-create="quickCreate"
         @review-changed="onSearch"
       />
-      <RouterLink
-        v-if="pendingCompletion"
-        :to="{ path: route.path, query: { statusCode: 'published' } }"
-        class="srvf-list-link"
+    </template>
+    <template #buttons>
+      <el-button
+        :tag="RouterLink"
+        :to="{
+          path: route.path,
+          query: pendingCompletion
+            ? { statusCode: 'published' }
+            : { statusCode: 'published', phase: 'ended' }
+        }"
       >
-        查看全部已发布活动
-      </RouterLink>
+        {{ pendingCompletion ? "查看全部已发布活动" : "待完结活动" }}
+      </el-button>
     </template>
     <template #empty>
       <div v-if="loadFailed" role="alert">

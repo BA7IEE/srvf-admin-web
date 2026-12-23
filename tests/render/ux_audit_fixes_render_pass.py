@@ -242,7 +242,17 @@ def desktop(browser):
     tags = page.evaluate(CONTRAST_JS, ".el-table .el-tag__content")
     check("表格里状态标签文字 ≥ 4.5:1", bool(tags) and all(t["ratio"] >= 4.5 for t in tags), str(tags[:3]))
     name = page.evaluate(CONTRAST_JS, "a.member-name")
-    check("成员姓名（盾蓝）≥ 4.5:1", bool(name) and all(t["ratio"] >= 4.5 for t in name), str(name[:1]))
+    check("成员姓名对比度 ≥ 4.5:1", bool(name) and all(t["ratio"] >= 4.5 for t in name), str(name[:1]))
+    filters = page.locator(".srvf-filter-bar").evaluate("""form => ({
+      height: form.getBoundingClientRect().height,
+      button: getComputedStyle(form.querySelector('button[type="submit"]')).backgroundColor,
+      title: getComputedStyle(document.querySelector('.main h1')).fontSize,
+      body: getComputedStyle(document.body).fontSize
+    })""")
+    check("查询与成员姓名共用主题红", filters["button"] == "rgb(196, 0, 27)"
+          and bool(name) and all(t["fg"] == filters["button"] for t in name), str(filters))
+    check("桌面队员筛选单行", 56 <= filters["height"] <= 64, str(filters))
+    check("页面标题 18px，正文 14px", filters["title"] == "18px" and filters["body"] == "14px", str(filters))
     page.screenshot(path=str(SHOTS / f"{LABEL}-members-1440.png"))
 
     # --- 待办铃铛：展开面板里的裸按钮同样不能带浏览器默认灰底，页脚按钮的上边框要保留 ---

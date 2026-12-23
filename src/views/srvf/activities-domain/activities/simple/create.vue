@@ -560,7 +560,7 @@ defineExpose({ busy });
     >
       <section class="form-section">
         <header class="form-section__head">
-          <h3>承办组织</h3>
+          <h3 class="srvf-subtitle">承办组织</h3>
           <el-button
             v-if="hasPerms('activity-template.read.catalog')"
             link
@@ -625,21 +625,25 @@ defineExpose({ busy });
                   >使用模板</el-radio-button
                 >
               </el-radio-group>
-              <p
-                v-if="!pending && fields.organizationId"
-                class="form-hint"
-                role="status"
-              >
-                {{
-                  loadingTemplates
-                    ? "正在查询常用模板…"
-                    : templateError
-                      ? "模板暂时读不到，可以直接创建。"
-                      : templates.length
-                        ? "选模板可带入常用设置，只改这次活动也可以。"
-                        : "还没有可用模板。选好活动类型就能继续。"
-                }}
-              </p>
+              <template v-if="!pending && fields.organizationId">
+                <el-empty
+                  v-if="
+                    !loadingTemplates && !templateError && !templates.length
+                  "
+                  class="srvf-empty-compact w-full"
+                  role="status"
+                  description="还没有可用模板。选好活动类型就能继续。"
+                />
+                <p v-else class="form-hint" role="status">
+                  {{
+                    loadingTemplates
+                      ? "正在查询常用模板…"
+                      : templateError
+                        ? "模板暂时读不到，可以直接创建。"
+                        : "选模板可带入常用设置，只改这次活动也可以。"
+                  }}
+                </p>
+              </template>
             </el-form-item>
           </re-col>
           <re-col v-if="!useTemplate" :value="12" :xs="24">
@@ -715,7 +719,7 @@ defineExpose({ busy });
 
       <section class="form-section">
         <header class="form-section__head">
-          <h3>基本信息</h3>
+          <h3 class="srvf-subtitle">基本信息</h3>
           <span>时间均按北京时间填写</span>
         </header>
         <el-form-item label="活动标题" prop="title">
@@ -831,7 +835,7 @@ defineExpose({ busy });
         </el-row>
         <section class="form-section">
           <header class="form-section__head">
-            <h3>报名与签到</h3>
+            <h3 class="srvf-subtitle">报名与签到</h3>
             <span v-if="useTemplate">没有填写的设置沿用模板</span>
           </header>
           <ActivityInstanceSettings
@@ -897,13 +901,6 @@ defineExpose({ busy });
   gap: 4px 12px;
   align-items: baseline;
   margin-bottom: 12px;
-
-  h3 {
-    margin: 0;
-    font-size: var(--el-font-size-base);
-    font-weight: 600;
-    color: var(--el-text-color-primary);
-  }
 
   span {
     font-size: var(--el-font-size-extra-small);

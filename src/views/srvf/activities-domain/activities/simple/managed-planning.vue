@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useMediaQuery } from "@vueuse/core";
 import {
   computed,
   nextTick,
@@ -55,6 +56,7 @@ import {
   type LocationSelection
 } from "../components/participation-settings";
 
+const narrow = useMediaQuery("(max-width: 960px)");
 const props = defineProps<{
   detail: ManagedChangeState;
   userId: string;
@@ -504,6 +506,7 @@ async function refresh() {
     <el-card
       v-if="editing && editing !== 'metric'"
       ref="editPanel"
+      class="srvf-panel"
       shadow="never"
     >
       <template #header>{{
@@ -583,10 +586,10 @@ async function refresh() {
       >
       <el-button :disabled="busy" @click="cancel">取消</el-button>
     </el-card>
-    <el-card shadow="never">
+    <el-card class="srvf-panel" shadow="never">
       <template #header>
         <div class="flex-bc flex-wrap gap-2">
-          <h2 class="font-medium">基本信息</h2>
+          <h2 class="srvf-section-title">基本信息</h2>
           <el-button
             v-if="editable"
             :disabled="needsProtection"
@@ -596,35 +599,48 @@ async function refresh() {
         </div>
       </template>
       <div class="space-y-2 wrap-break-word">
-        <p>
-          活动可见范围　{{
-            activityVisibilityLabel(activity.visibilityCode) ?? "无法识别"
-          }}
-        </p>
-        <p>
-          {{ displayTime(activity.startAt) }} 至
-          {{ displayTime(activity.endAt) }}（北京时间）
-        </p>
-        <p>
-          {{ activity.isOnline ? "线上参与方式" : "活动地点" }}　{{
-            activity.location
-          }}
-        </p>
-        <p
-          v-if="
-            !activity.isOnline &&
-            activity.locationLongitude != null &&
-            activity.locationLatitude != null
-          "
+        <el-descriptions
+          border
+          class="srvf-facts"
+          :column="narrow ? 1 : 2"
+          :label-width="116"
         >
-          经纬度　{{ activity.locationLongitude }}，{{
-            activity.locationLatitude
-          }}
-        </p>
-        <p v-if="activity.locationSupplement">
-          具体集合点 / 位置补充　{{ activity.locationSupplement }}
-        </p>
-        <p v-if="activity.description">{{ activity.description }}</p>
+          <el-descriptions-item label="活动可见范围">
+            {{ activityVisibilityLabel(activity.visibilityCode) ?? "无法识别" }}
+          </el-descriptions-item>
+          <el-descriptions-item label="活动时间">
+            {{ displayTime(activity.startAt) }} 至
+            {{ displayTime(activity.endAt) }}（北京时间）
+          </el-descriptions-item>
+          <el-descriptions-item
+            :label="activity.isOnline ? '线上参与方式' : '活动地点'"
+          >
+            {{ activity.location }}
+          </el-descriptions-item>
+          <el-descriptions-item
+            v-if="
+              !activity.isOnline &&
+              activity.locationLongitude != null &&
+              activity.locationLatitude != null
+            "
+            label="经纬度"
+          >
+            {{ activity.locationLongitude }}，{{ activity.locationLatitude }}
+          </el-descriptions-item>
+          <el-descriptions-item
+            v-if="activity.locationSupplement"
+            label="具体集合点 / 位置补充"
+            :span="narrow ? 1 : 2"
+          >
+            {{ activity.locationSupplement }}
+          </el-descriptions-item>
+          <el-descriptions-item
+            v-if="activity.description"
+            label="活动说明"
+            :span="narrow ? 1 : 2"
+            >{{ activity.description }}</el-descriptions-item
+          >
+        </el-descriptions>
         <ActivityMarkdownView
           v-if="activity.content && editing !== 'details'"
           :activity-id="id"
@@ -632,10 +648,10 @@ async function refresh() {
         />
       </div>
     </el-card>
-    <el-card shadow="never">
+    <el-card class="srvf-panel" shadow="never">
       <template #header>
         <div class="flex-bc flex-wrap gap-2">
-          <h2 class="font-medium">报名</h2>
+          <h2 class="srvf-section-title">报名</h2>
           <el-button
             v-if="editable"
             type="primary"
@@ -647,40 +663,58 @@ async function refresh() {
         </div>
       </template>
       <div class="mb-3 space-y-1">
-        <p>
-          报名方式　{{
-            registrationModeOptions.find(
-              opt => opt.value === activity.registrationModeCode
-            )?.label ??
-            (activity.isPublicRegistration === false
-              ? "非公开报名"
-              : "公开报名")
-          }}
-        </p>
-        <p>
-          名额　{{ activity.capacity ?? "不限" }}　　报名截止　{{
+        <el-descriptions
+          border
+          class="srvf-facts"
+          :column="narrow ? 1 : 2"
+          :label-width="116"
+        >
+          <el-descriptions-item label="报名方式">
+            {{
+              registrationModeOptions.find(
+                opt => opt.value === activity.registrationModeCode
+              )?.label ??
+              (activity.isPublicRegistration === false
+                ? "非公开报名"
+                : "公开报名")
+            }}
+          </el-descriptions-item>
+          <el-descriptions-item label="名额">{{
+            activity.capacity ?? "不限"
+          }}</el-descriptions-item>
+          <el-descriptions-item label="报名截止">{{
             displayTime(activity.registrationDeadline ?? null)
-          }}
-        </p>
-        <p>
-          性别限制　{{
-            activity.genderRequirementCode === "male"
-              ? "仅男"
-              : activity.genderRequirementCode === "female"
-                ? "仅女"
-                : "不限"
-          }}
-        </p>
-        <p>队员等级限制　{{ gradeLabel(detail.gradeCodes) }}</p>
-        <p v-if="activity.registrationNotes" class="whitespace-pre-wrap">
-          报名说明　{{ activity.registrationNotes }}
-        </p>
+          }}</el-descriptions-item>
+          <el-descriptions-item label="性别限制">
+            {{
+              activity.genderRequirementCode === "male"
+                ? "仅男"
+                : activity.genderRequirementCode === "female"
+                  ? "仅女"
+                  : "不限"
+            }}
+          </el-descriptions-item>
+          <el-descriptions-item label="队员等级限制" :span="narrow ? 1 : 2">{{
+            gradeLabel(detail.gradeCodes)
+          }}</el-descriptions-item>
+          <el-descriptions-item
+            v-if="activity.registrationNotes"
+            label="报名说明"
+            :span="narrow ? 1 : 2"
+          >
+            <span class="whitespace-pre-wrap">{{
+              activity.registrationNotes
+            }}</span>
+          </el-descriptions-item>
+        </el-descriptions>
         <ActivitySetupLink v-if="editable" :activity-id="id" />
       </div>
-      <h3 class="font-medium">场次与岗位（{{ total }}）</h3>
-      <p v-if="!total && !busy" class="text-sm">
-        还没有场次。先添加场次和岗位，再提交审核。
-      </p>
+      <h3 class="srvf-subtitle">场次与岗位（{{ total }}）</h3>
+      <el-empty
+        v-if="!total && !busy"
+        class="srvf-empty-compact"
+        description="还没有场次。先添加场次和岗位，再提交审核。"
+      />
       <ul v-else>
         <li
           v-for="row in sessions"
@@ -721,14 +755,18 @@ async function refresh() {
                 >，另有 {{ remainingPositions }} 个岗位</span
               >
             </p>
-            <p v-else>
-              还没有岗位。<el-button
+            <el-empty
+              v-else
+              class="srvf-empty-compact"
+              description="还没有岗位。"
+            >
+              <el-button
                 v-if="editable && row.statusCode === 'scheduled'"
                 :disabled="busy"
                 @click="perform('position')"
                 >补上队员岗位</el-button
               >
-            </p>
+            </el-empty>
           </template>
         </li>
       </ul>
@@ -742,8 +780,10 @@ async function refresh() {
         @current-change="loadPage"
       />
     </el-card>
-    <el-card shadow="never">
-      <template #header><h2 class="font-medium">签到与考勤</h2></template>
+    <el-card class="srvf-panel" shadow="never">
+      <template #header
+        ><h2 class="srvf-section-title">签到与考勤</h2></template
+      >
       <p>
         {{
           activity.defaultLocationRequired
@@ -757,9 +797,9 @@ async function refresh() {
         }}。每场以各自的签到设置为准。
       </p>
     </el-card>
-    <el-card shadow="never">
-      <template #header><h2 class="font-medium">收尾</h2></template>
-      <h3 class="mb-2">成果要求</h3>
+    <el-card class="srvf-panel" shadow="never">
+      <template #header><h2 class="srvf-section-title">收尾</h2></template>
+      <h3 class="srvf-subtitle mb-2!">成果要求</h3>
       <div class="flex flex-wrap items-center gap-3">
         <template v-if="editing === 'metric'">
           <el-select

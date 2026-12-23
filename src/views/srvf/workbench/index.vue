@@ -168,7 +168,7 @@ const summaryCards = computed<SummaryCard[]>(() => {
       title: "候补中",
       value: current.registrations.waitlisted,
       desc: "名额满后进入候补的报名，点击查看",
-      accent: INFO_ACCENT
+      accent: "var(--el-color-primary)"
     });
   }
 
@@ -299,7 +299,7 @@ onMounted(selectQueue);
 <template>
   <div class="main">
     <div class="summary-header task-queue">
-      <h1 ref="taskQueue" class="summary-title" tabindex="-1">
+      <h1 ref="taskQueue" class="srvf-page-title summary-title" tabindex="-1">
         工作台待办列表
       </h1>
       <div class="summary-header-actions">
@@ -316,9 +316,11 @@ onMounted(selectQueue);
         </el-button>
       </div>
     </div>
-    <p v-if="!queues.length" class="queue-feedback">
-      当前账号没有可查看的审批队列。
-    </p>
+    <el-empty
+      v-if="!queues.length"
+      class="srvf-empty-compact"
+      description="当前账号没有可查看的审批队列。"
+    />
     <p v-else-if="!activeQueue" class="queue-feedback">正在读取审批队列…</p>
     <nav v-if="queues.length" class="queue-nav" aria-label="审批队列">
       <el-button
@@ -397,9 +399,13 @@ onMounted(selectQueue);
                 >重试</el-button
               >
             </div>
-            <p v-else class="queue-feedback" role="status">
-              {{ regLoading ? "正在读取队列…" : "当前筛选没有报名记录" }}
-            </p>
+            <span v-else-if="regLoading" role="status">正在读取队列…</span>
+            <el-empty
+              v-else
+              class="srvf-empty-compact"
+              role="status"
+              description="当前筛选没有报名记录"
+            />
           </template>
           <template #statusCode="{ row }">
             <el-tag :type="regStatusMeta(row.statusCode).type">
@@ -695,8 +701,6 @@ onMounted(selectQueue);
 }
 
 .summary-title {
-  font-size: 16px;
-  font-weight: 600;
   color: var(--el-text-color-primary);
 
   /* 品牌左强调条（救援红），把区块标题从通用后台拉回 SRVF 视觉 */
@@ -724,15 +728,15 @@ onMounted(selectQueue);
   gap: 12px;
 }
 
-/* 骨架屏和卡片一样高，数据回来时下面的内容不会被顶下去（.summary-item 的高度：内边距 32 + 标题 20 + 数字 36 + 说明 26） */
+/* 骨架屏预留统计卡片位置，避免加载后下方内容跳动。 */
 .summary-skeleton {
-  min-height: 114px;
+  min-height: 105px;
 }
 
 .summary-item {
   /* --card-accent 由模板按语义注入（告警红/待命琥珀/进行绿/信息盾蓝）；
-     缺省兜底盾蓝，保证无 token 环境也不塌成透明。 */
-  --card-accent: var(--srvf-navy, var(--el-color-primary));
+     缺省使用主题色，保证无 token 环境也不塌成透明。 */
+  --card-accent: var(--el-color-primary);
 
   position: relative;
   padding: 16px 16px 16px 20px;
@@ -839,15 +843,15 @@ onMounted(selectQueue);
 }
 
 .summary-item-title {
-  font-size: 13px;
+  font-size: var(--srvf-text-body);
   color: var(--el-text-color-secondary);
 }
 
 .summary-item-value {
   margin-top: 8px;
-  font-size: 28px;
+  font-size: var(--srvf-text-page);
   font-weight: 700;
-  line-height: 1;
+  line-height: 1.25;
 
   /* 数字取语义强调色——色即信息（红=紧急/琥珀=待办/绿=活跃/盾蓝=信息） */
   color: var(--card-accent);
@@ -855,7 +859,7 @@ onMounted(selectQueue);
 
 /* 深色底上盾蓝 / 品牌红只有 1.85 / 2.7:1，统一提亮；不支持 color-mix 的浏览器保持上面的颜色 */
 .dark .summary-item-value {
-  color: color-mix(in srgb, var(--card-accent), #fff 55%);
+  color: color-mix(in srgb, var(--card-accent), var(--el-color-white) 55%);
 }
 
 .summary-item-desc {

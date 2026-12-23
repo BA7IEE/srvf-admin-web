@@ -298,8 +298,12 @@ defineExpose({ canClose });
       <p>
         模板启用后，各部门有活动创建权限和发起资格的队员都能选用。在手机端使用模板还需要全队范围的活动创建权限。普通队员可以使用快速创建。
       </p>
-      <div v-if="canManage && !failed && !identityError" class="template-block">
-        <h3>新建常用模板</h3>
+      <el-card
+        v-if="canManage && !failed && !identityError"
+        shadow="never"
+        class="template-block"
+      >
+        <h3 class="srvf-subtitle">新建常用模板</h3>
         <p class="hint">
           点一个常用类型带入初始值，核对后保存。这里只设置单场次、单岗位、先到先得的活动。
         </p>
@@ -318,7 +322,7 @@ defineExpose({ canClose });
             >自定义模板</el-button
           >
         </div>
-      </div>
+      </el-card>
       <el-alert
         v-if="announce"
         :title="announce"
@@ -326,7 +330,7 @@ defineExpose({ canClose });
         type="success"
       />
       <div class="list-heading">
-        <h3>共用模板</h3>
+        <h3 class="srvf-subtitle">共用模板</h3>
         <el-select
           v-model="filter"
           aria-label="按状态筛选模板"
@@ -344,9 +348,11 @@ defineExpose({ canClose });
           />
         </el-select>
       </div>
-      <p v-if="!items.length && !failed && !busy" class="hint">
-        这里还没有符合条件的模板。发起活动时可以直接创建。
-      </p>
+      <el-empty
+        v-if="!items.length && !failed && !busy"
+        class="srvf-empty-compact"
+        description="这里还没有符合条件的模板。发起活动时可以直接创建。"
+      />
       <article v-for="row in items" :key="row.id" class="template-row">
         <div>
           <strong>{{ templateLabel(row, items, (page - 1) * size) }}</strong>
@@ -379,7 +385,7 @@ defineExpose({ canClose });
       <el-button v-if="failed" @click="load(1)">重新加载</el-button>
     </template>
     <template v-else>
-      <h3>
+      <h3 class="srvf-subtitle">
         {{ action === "new" ? "新建模板" : detail?.name }} · 第 {{ version }} 版
         <el-tag v-if="detail && viewing">{{
           labels[detail.statusCode]
@@ -582,20 +588,9 @@ defineExpose({ canClose });
   overflow-wrap: anywhere;
 }
 
-h3 {
-  font-size: 16px;
-  font-weight: 600;
-}
-
 .hint {
   font-size: 14px;
   color: var(--el-text-color-regular);
-}
-
-.template-block {
-  padding: 14px;
-  border: 1px solid var(--el-border-color);
-  border-radius: 8px;
 }
 
 .template-block .hint {

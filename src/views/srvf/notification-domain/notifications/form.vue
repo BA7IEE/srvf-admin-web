@@ -128,13 +128,12 @@ defineExpose({ getRef });
           >重试加载类型</el-button
         >
       </div>
-      <p
+      <el-empty
         v-else-if="typeStatus === 'ready' && !typeOptions.length"
         role="status"
-        class="mt-1 w-full text-xs/relaxed"
-      >
-        暂无可选通知类型，请联系管理员启用后再选择。
-      </p>
+        class="srvf-empty-compact w-full"
+        description="暂无可选通知类型，请联系管理员启用后再选择。"
+      />
     </el-form-item>
     <el-form-item label="目标受众" prop="visibilityCode">
       <el-select v-model="model.visibilityCode" class="w-full!">

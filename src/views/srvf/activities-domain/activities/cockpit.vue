@@ -8,6 +8,7 @@ import {
   onBeforeRouteLeave,
   onBeforeRouteUpdate
 } from "vue-router";
+import { useMediaQuery } from "@vueuse/core";
 import { ElMessageBox } from "element-plus";
 import { activityListPath, activityListQuery } from "./utils/list-context";
 import dayjs from "dayjs";
@@ -63,6 +64,10 @@ defineOptions({
 });
 
 /** 实体 id 来自路由参数（该路由不入 keepAlive → 每次进来重新挂载，setup 取一次即可靠） */
+const narrow = useMediaQuery("(max-width: 760px)");
+const wide = useMediaQuery("(min-width: 1160px)");
+const factColumns = computed(() => (narrow.value ? 1 : wide.value ? 3 : 2));
+
 const route = useRoute();
 const router = useRouter();
 const activityId = route.params.id as string;
@@ -474,6 +479,7 @@ onMounted(async () => {
     <SrvfDetailShell
       :loading="detailLoading"
       :found="!!detail"
+      compact
       wrap
       not-found-text="未找到该活动或无权查看"
       back-text="返回活动列表"
@@ -485,7 +491,7 @@ onMounted(async () => {
       "
     >
       <template #title>
-        <h1 class="cockpit-header__name" :title="detail.title">
+        <h1 class="srvf-page-title cockpit-header__name" :title="detail.title">
           {{ detail.title }}
         </h1>
         <el-tag
@@ -518,7 +524,6 @@ onMounted(async () => {
         >
         <el-button
           v-if="canPublish && detail.statusCode === 'draft'"
-          class="cockpit-primary"
           type="primary"
           :disabled="questionsPending"
           @click="handlePublish"
@@ -527,7 +532,6 @@ onMounted(async () => {
         </el-button>
         <el-button
           v-else-if="showComplete"
-          class="cockpit-primary"
           type="primary"
           :disabled="blocked"
           @click="handleComplete"
@@ -536,7 +540,6 @@ onMounted(async () => {
         </el-button>
         <el-button
           v-else-if="nextTab"
-          class="cockpit-primary"
           type="primary"
           @click="activeTab = nextTab.name"
         >
@@ -559,76 +562,89 @@ onMounted(async () => {
         </el-dropdown>
       </template>
       <template #overview>
-        <div
-          v-if="['published', 'completed'].includes(detail.statusCode)"
-          class="mb-3 flex flex-wrap items-center gap-3"
-          role="status"
+        <el-descriptions
+          border
+          :column="factColumns"
+          :label-width="116"
+          class="srvf-facts mt-3"
+          aria-label="活动摘要"
         >
-          <strong>结算进度</strong>
-          <el-tag
-            :type="
-              closeout?.blocked
-                ? 'warning'
-                : closeout?.label === '已入账'
-                  ? 'success'
-                  : 'info'
-            "
+          <el-descriptions-item label="活动类型">
+            {{
+              detail.activityTypeDisplayName ||
+              activityTypeText(detail.activityTypeCode)
+            }}
+          </el-descriptions-item>
+          <el-descriptions-item label="开始时间">{{
+            formatTime(detail.startAt)
+          }}</el-descriptions-item>
+          <el-descriptions-item label="结束时间">{{
+            formatTime(detail.endAt)
+          }}</el-descriptions-item>
+          <el-descriptions-item label="名额">{{
+            detail.capacity ?? "不限"
+          }}</el-descriptions-item>
+          <el-descriptions-item label="报名截止">{{
+            formatTime(detail.registrationDeadline)
+          }}</el-descriptions-item>
+          <el-descriptions-item
+            :label="detail.isOnline ? '线上参与方式' : '地点'"
           >
-            {{ closeout?.label ?? "读取中…" }}
-          </el-tag>
-          <span>{{ closeoutHint }}</span>
-          <RouterLink
-            v-if="canReadSettlement()"
-            class="text-(--srvf-navy)! dark:text-(--el-color-primary-light-3)! hover:underline"
-            :to="settlementRoute(activityId)"
-            >去结算审核</RouterLink
-          >
-          <el-button
-            v-if="canReadSettlement()"
-            link
-            :disabled="!closeout"
-            @click="refreshProgress"
-            >刷新进度</el-button
-          >
-        </div>
-        <dl class="cockpit-facts" aria-label="活动摘要">
-          <div>
-            <dt>活动类型</dt>
-            <dd>
-              {{
-                detail.activityTypeDisplayName ||
-                activityTypeText(detail.activityTypeCode)
-              }}
-            </dd>
-          </div>
-          <div>
-            <dt>{{ detail.isOnline ? "线上参与方式" : "地点" }}</dt>
-            <dd>{{ detail.location || "—" }}</dd>
-            <template
+            {{ detail.location || "—" }}
+            <small
               v-if="
                 !detail.isOnline && detail.location && detail.locationSupplement
               "
-              ><dt>具体集合点</dt>
-              <dd>{{ detail.locationSupplement }}</dd></template
+              class="block text-(--el-text-color-secondary)"
+            >
+              具体集合点 · {{ detail.locationSupplement }}
+            </small>
+          </el-descriptions-item>
+        </el-descriptions>
+        <div class="activity-progress">
+          <SrvfFlowSteps
+            v-if="lifecycle"
+            simple
+            class="cockpit-flow"
+            :steps="lifecycle.steps"
+            :active="lifecycle.active"
+            :process-status="lifecycle.status"
+          />
+          <div
+            v-if="['published', 'completed'].includes(detail.statusCode)"
+            class="settlement-progress"
+            role="status"
+          >
+            <strong>结算进度</strong>
+            <el-tag
+              :type="
+                closeout?.blocked
+                  ? 'warning'
+                  : closeout?.label === '已入账'
+                    ? 'success'
+                    : 'info'
+              "
+            >
+              {{ closeout?.label ?? "读取中…" }}
+            </el-tag>
+            <small class="text-(--el-text-color-secondary)">{{
+              closeoutHint
+            }}</small>
+            <RouterLink
+              v-if="canReadSettlement()"
+              class="srvf-list-link"
+              :to="settlementRoute(activityId)"
+              >去结算审核</RouterLink
+            >
+            <el-button
+              v-if="canReadSettlement()"
+              link
+              :disabled="!closeout"
+              @click="refreshProgress"
+              >刷新进度</el-button
             >
           </div>
-          <div>
-            <dt>开始时间</dt>
-            <dd>{{ formatTime(detail.startAt) }}</dd>
-          </div>
-          <div>
-            <dt>结束时间</dt>
-            <dd>{{ formatTime(detail.endAt) }}</dd>
-          </div>
-          <div>
-            <dt>名额</dt>
-            <dd>{{ detail.capacity ?? "不限" }}</dd>
-          </div>
-          <div>
-            <dt>报名截止</dt>
-            <dd>{{ formatTime(detail.registrationDeadline) }}</dd>
-          </div>
-        </dl>
+        </div>
         <SessionLocationEditor
           v-if="
             detail.statusCode === 'draft' || detail.statusCode === 'published'
@@ -637,681 +653,698 @@ onMounted(async () => {
           :activity-id="activityId"
           :status="detail.statusCode"
         />
-        <SrvfFlowSteps
-          v-if="lifecycle"
-          class="cockpit-flow"
-          :steps="lifecycle.steps"
-          :active="lifecycle.active"
-          :process-status="lifecycle.status"
-        />
       </template>
 
-      <el-tabs v-if="detail" v-model="activeTab" class="cockpit-tabs">
-        <el-tab-pane label="基本信息" name="overview">
-          <el-card shadow="never" class="mb-2">
-            <dl class="cockpit-facts cockpit-overview-facts">
-              <div v-if="detail.allocationModeCode">
-                <dt>录取方式</dt>
-                <dd>{{ allocationText(detail.allocationModeCode) }}</dd>
-              </div>
-              <div>
-                <dt>活动可见范围</dt>
-                <dd>
-                  {{
-                    activityVisibilityLabel(detail.visibilityCode) ?? "无法识别"
-                  }}
-                </dd>
-              </div>
-              <div>
-                <dt>报名方式</dt>
-                <dd>
-                  {{
-                    registrationModeOptions.find(
-                      option => option.value === detail?.registrationModeCode
-                    )?.label ??
-                    (detail.isPublicRegistration ? "公开报名" : "仅管理员")
-                  }}
-                </dd>
-              </div>
-              <div>
-                <dt>性别限制</dt>
-                <dd>
-                  {{
-                    detail.genderRequirementCode === "male"
-                      ? "仅男"
-                      : detail.genderRequirementCode === "female"
-                        ? "仅女"
-                        : "不限"
-                  }}
-                </dd>
-              </div>
-              <div v-if="detail.gradeCodes">
-                <dt>队员等级限制</dt>
-                <dd>{{ gradeLabel(detail.gradeCodes) }}</dd>
-              </div>
-              <div>
-                <dt>需保险</dt>
-                <dd>{{ detail.requiresInsurance ? "需要" : "不需要" }}</dd>
-              </div>
-            </dl>
-            <div class="cockpit-related">
-              <el-button
-                v-if="regCanRead"
-                link
-                @click="activeTab = 'registrations'"
+      <el-card v-if="detail" shadow="never" class="activity-sections">
+        <el-tabs v-model="activeTab" class="cockpit-tabs">
+          <el-tab-pane label="基本信息" name="overview">
+            <el-descriptions
+              border
+              :column="factColumns"
+              :label-width="116"
+              class="srvf-facts"
+              aria-label="基本信息"
+            >
+              <el-descriptions-item
+                v-if="detail.allocationModeCode"
+                label="录取方式"
               >
-                {{ countedLabel("查看报名", regPagination.total) }}
-              </el-button>
-              <el-button v-if="ciCanRead" link @click="activeTab = 'checkins'">
-                {{ countedLabel("查看打卡", ciPagination.total) }}
-              </el-button>
+                {{ allocationText(detail.allocationModeCode) }}
+              </el-descriptions-item>
+              <el-descriptions-item label="活动可见范围">
+                {{
+                  activityVisibilityLabel(detail.visibilityCode) ?? "无法识别"
+                }}
+              </el-descriptions-item>
+              <el-descriptions-item label="报名方式">
+                {{
+                  registrationModeOptions.find(
+                    option => option.value === detail?.registrationModeCode
+                  )?.label ??
+                  (detail.isPublicRegistration ? "公开报名" : "仅管理员")
+                }}
+              </el-descriptions-item>
+              <el-descriptions-item label="性别限制">
+                {{
+                  detail.genderRequirementCode === "male"
+                    ? "仅男"
+                    : detail.genderRequirementCode === "female"
+                      ? "仅女"
+                      : "不限"
+                }}
+              </el-descriptions-item>
+              <el-descriptions-item
+                v-if="detail.gradeCodes"
+                label="队员等级限制"
+              >
+                {{ gradeLabel(detail.gradeCodes) }}
+              </el-descriptions-item>
+              <el-descriptions-item label="需保险">
+                {{ detail.requiresInsurance ? "需要" : "不需要" }}
+              </el-descriptions-item>
+            </el-descriptions>
+
+            <div class="activity-reading">
+              <section v-if="markdownBody(detail.content)">
+                <h2 class="srvf-section-title mb-2!">详情正文</h2>
+                <ActivityMarkdownView
+                  :activity-id="activityId"
+                  :content="detail.content"
+                />
+              </section>
+              <section
+                v-if="
+                  detail.coverImageUrl ||
+                  (detail.statusCode === 'draft' &&
+                    hasPerms('activity.update.record'))
+                "
+              >
+                <h2 class="srvf-section-title mb-2!">活动封面</h2>
+                <ActivityCover
+                  :activity-id="activityId"
+                  :cover-url="detail.coverImageUrl"
+                  :editable="
+                    detail.statusCode === 'draft' &&
+                    hasPerms('activity.update.record')
+                  "
+                  @changed="fetchDetail"
+                />
+              </section>
             </div>
-          </el-card>
-          <el-card
-            v-if="
-              detail.coverImageUrl ||
-              (detail.statusCode === 'draft' &&
-                hasPerms('activity.update.record'))
-            "
-            shadow="never"
-            class="mb-2"
-          >
-            <template #header>活动封面</template>
-            <ActivityCover
+            <PublishedBodyChange
+              v-if="detail.statusCode === 'published'"
               :activity-id="activityId"
-              :cover-url="detail.coverImageUrl"
-              :editable="
+            />
+            <section
+              v-if="
                 detail.statusCode === 'draft' &&
                 hasPerms('activity.update.record')
               "
-              @changed="fetchDetail"
-            />
-          </el-card>
-          <el-card
-            v-if="markdownBody(detail.content)"
-            shadow="never"
-            class="mb-2"
-          >
-            <template #header>详情正文</template>
-            <ActivityMarkdownView
-              :activity-id="activityId"
-              :content="detail.content"
-            />
-          </el-card>
-          <PublishedBodyChange
-            v-if="detail.statusCode === 'published'"
-            :activity-id="activityId"
-          />
-          <el-card
-            v-if="
-              detail.statusCode === 'draft' &&
-              hasPerms('activity.update.record')
-            "
-            shadow="never"
-            class="mb-2"
-          >
-            <template #header>报名表</template>
-            <ActivityRegistrationQuestions
-              :key="activityId"
-              ref="questions"
-              :activity-id="activityId"
-            />
-          </el-card>
-          <PureTableBar
-            title="活动岗位"
-            :columns="posColumns"
-            @refresh="posOnSearch"
-          >
-            <template #buttons>
-              <el-button
-                v-if="posCanWrite"
-                type="primary"
-                :icon="useRenderIcon(AddFill)"
-                @click="posOpenDialog('新建')"
-              >
-                新建岗位
-              </el-button>
-            </template>
-            <template v-slot="{ size, dynamicColumns }">
-              <pure-table
-                row-key="activityPositionId"
-                adaptive
-                class="srvf-adaptive-table"
-                :adaptiveConfig="{ offsetBottom: 108 }"
-                align-whole="center"
-                table-layout="auto"
-                :loading="posLoading"
-                :size="size"
-                :data="posDataList"
-                :columns="dynamicColumns"
-                :header-cell-style="{
-                  background: 'var(--el-fill-color-light)',
-                  color: 'var(--el-text-color-primary)'
-                }"
-              >
-                <template #empty>
-                  <ActivityReadState
-                    :loading="posLoading"
-                    :failed="posLoadFailed"
-                    empty-text="还没有岗位"
-                    error-text="暂时无法读取活动岗位"
-                    @retry="posOnSearch"
-                  />
-                </template>
-                <template #operation="{ row, size: btnSize }">
-                  <el-button
-                    v-if="posCanWrite"
-                    class="reset-margin"
-                    link
-                    :size="btnSize"
-                    :icon="useRenderIcon(EditPen)"
-                    @click="posOpenDialog('编辑', row)"
-                  >
-                    编辑
-                  </el-button>
-                  <el-button
-                    v-if="posCanWrite"
-                    class="reset-margin"
-                    link
-                    type="danger"
-                    :size="btnSize"
-                    @click="posHandleDelete(row)"
-                  >
-                    删除
-                  </el-button>
-                </template>
-              </pure-table>
-            </template>
-          </PureTableBar>
-        </el-tab-pane>
-
-        <el-tab-pane
-          :label="
-            countedLabel('报名', regCanRead ? regPagination.total : undefined)
-          "
-          name="registrations"
-        >
-          <template v-if="regCanRead">
-            <el-alert
-              v-if="detail.allocationModeCode === 'first_come'"
-              class="mb-3"
-              type="info"
-              :closable="false"
-              show-icon
-              title="名额满了会自动转候补"
+              class="activity-questions"
             >
-              <span class="text-xs/5">
-                有人取消报名或增加名额时，系统会按候补顺序自动递补。
-              </span>
-            </el-alert>
-
+              <h2 class="srvf-section-title mb-2!">报名表</h2>
+              <ActivityRegistrationQuestions
+                :key="activityId"
+                ref="questions"
+                :activity-id="activityId"
+              />
+            </section>
             <PureTableBar
-              title="报名记录"
-              :columns="regColumns"
-              @refresh="regOnSearch"
+              class="activity-table"
+              title="活动岗位"
+              :columns="posColumns"
+              @refresh="posOnSearch"
             >
               <template #buttons>
                 <el-button
-                  v-if="regCanCreate"
+                  v-if="posCanWrite"
                   type="primary"
                   :icon="useRenderIcon(AddFill)"
-                  @click="regOpenCreateDialog"
+                  @click="posOpenDialog('新建')"
                 >
-                  代报名
-                </el-button>
-                <el-button v-if="regCanRead" @click="regHandleExport('pass')">
-                  导出通过名单
-                </el-button>
-                <el-button v-if="regCanRead" @click="regHandleExport('all')">
-                  导出全部
+                  新建岗位
                 </el-button>
               </template>
               <template v-slot="{ size, dynamicColumns }">
-                <div
-                  v-if="
-                    (regCanApprove || regCanReject) &&
-                    regDataList.length &&
-                    !regLoading
-                  "
-                  class="registration-bulk"
-                >
-                  <span role="status">
-                    <template v-if="regSelectedPendingIds.length">
-                      已选 {{ regSelectedPendingIds.length }} 条待审核报名
-                      <span v-if="registrationBulkLimitReached">
-                        ，每次最多处理 {{ REGISTRATION_BULK_MAX }} 条
-                      </span>
-                    </template>
-                    <template v-else-if="hasPendingRegistrations">
-                      勾选待审核的报名后可批量处理
-                    </template>
-                    <template v-else>本页没有待审核的报名</template>
-                  </span>
-                  <div
-                    v-if="regSelectedPendingIds.length"
-                    class="registration-bulk__actions"
-                  >
-                    <el-button
-                      v-if="regCanApprove"
-                      type="primary"
-                      :loading="regBulkSubmitting"
-                      :disabled="registrationBulkLimitReached"
-                      @click="regHandleBulkApprove"
-                    >
-                      批量通过
-                    </el-button>
-                    <el-button
-                      v-if="regCanReject"
-                      type="danger"
-                      plain
-                      :disabled="
-                        regBulkSubmitting || registrationBulkLimitReached
-                      "
-                      @click="regHandleBulkReject"
-                    >
-                      批量驳回
-                    </el-button>
-                  </div>
-                </div>
                 <pure-table
-                  row-key="id"
+                  row-key="activityPositionId"
                   adaptive
                   class="srvf-adaptive-table"
+                  :class="{ 'compact-empty': !posDataList.length }"
                   :adaptiveConfig="{ offsetBottom: 108 }"
-                  align-whole="center"
+                  align-whole="left"
                   table-layout="auto"
-                  :loading="regLoading"
+                  :loading="posLoading"
                   :size="size"
-                  :data="regDataList"
+                  :data="posDataList"
                   :columns="dynamicColumns"
-                  :pagination="regPagination"
-                  :paginationSmall="size === 'small' ? true : false"
                   :header-cell-style="{
                     background: 'var(--el-fill-color-light)',
                     color: 'var(--el-text-color-primary)'
                   }"
-                  @selection-change="regOnSelectionChange"
-                  @page-size-change="regHandleSizeChange"
-                  @page-current-change="regHandleCurrentChange"
-                >
-                  <template #statusCode="{ row }">
-                    <el-tag :type="regStatusMeta(row.statusCode).type">
-                      {{ regStatusMeta(row.statusCode).text }}
-                    </el-tag>
-                  </template>
-                  <template #operation="{ row }">
-                    <RegistrationAttachmentsButton
-                      v-if="regCanApprove"
-                      :activity-id="row.activityId"
-                      :registration-id="row.id"
-                    />
-                    <el-button
-                      v-if="regCanApprove && row.statusCode === 'pending'"
-                      class="reset-margin"
-                      link
-                      type="success"
-                      :size="size"
-                      @click="regHandleApprove(row)"
-                    >
-                      审核通过
-                    </el-button>
-                    <el-button
-                      v-if="
-                        regCanReject && registrationIsRejectable(row.statusCode)
-                      "
-                      class="reset-margin"
-                      link
-                      type="danger"
-                      :size="size"
-                      @click="regHandleReject(row)"
-                    >
-                      审核拒绝
-                    </el-button>
-                    <el-dropdown
-                      v-if="
-                        (regCanReopen && row.statusCode === 'reject') ||
-                        (regCanCancel &&
-                          registrationIsCancellable(row.statusCode))
-                      "
-                      trigger="click"
-                    >
-                      <el-button link :size="size">更多</el-button>
-                      <template #dropdown>
-                        <el-dropdown-menu>
-                          <el-dropdown-item
-                            v-if="regCanReopen && row.statusCode === 'reject'"
-                            @click="regHandleReopen(row)"
-                          >
-                            退回待审
-                          </el-dropdown-item>
-                          <el-dropdown-item
-                            v-if="
-                              regCanCancel &&
-                              registrationIsCancellable(row.statusCode)
-                            "
-                            @click="regHandleCancel(row)"
-                          >
-                            代取消
-                          </el-dropdown-item>
-                        </el-dropdown-menu>
-                      </template>
-                    </el-dropdown>
-                  </template>
-                </pure-table>
-              </template>
-            </PureTableBar>
-          </template>
-          <SrvfPermEmpty
-            v-else
-            action="查看报名记录"
-            code="activity-registration.read.record"
-          />
-        </el-tab-pane>
-
-        <el-tab-pane
-          :label="
-            countedLabel(
-              '签到与考勤',
-              ciCanRead ? ciPagination.total : undefined
-            )
-          "
-          name="checkins"
-        >
-          <template v-if="ciCanRead">
-            <p class="ci-privacy">
-              队员在移动端扫描场次二维码签到、签退。本页仅供查看打卡凭据，不显示具体坐标。
-            </p>
-
-            <PureTableBar
-              title="打卡记录"
-              :columns="ciColumns"
-              @refresh="ciOnSearch"
-            >
-              <template v-slot="{ size, dynamicColumns }">
-                <!-- 同上：上方有说明文字，不用自适应高度 -->
-                <pure-table
-                  row-key="id"
-                  :max-height="480"
-                  align-whole="center"
-                  table-layout="auto"
-                  :loading="ciLoading"
-                  :size="size"
-                  :data="ciDataList"
-                  :columns="dynamicColumns"
-                  :pagination="{
-                    ...ciPagination,
-                    hideOnSinglePage: !ciPagination.total
-                  }"
-                  :header-cell-style="{
-                    background: 'var(--el-fill-color-light)',
-                    color: 'var(--el-text-color-primary)'
-                  }"
-                  @page-size-change="ciHandleSizeChange"
-                  @page-current-change="ciHandleCurrentChange"
                 >
                   <template #empty>
                     <ActivityReadState
-                      :loading="ciLoading"
-                      :failed="ciLoadFailed"
-                      empty-text="还没有打卡记录"
-                      error-text="暂时无法读取打卡记录"
-                      @retry="ciRetryFailedLoad"
+                      :loading="posLoading"
+                      :failed="posLoadFailed"
+                      empty-text="还没有岗位"
+                      error-text="暂时无法读取活动岗位"
+                      @retry="posOnSearch"
                     />
                   </template>
-                  <template #flags="{ row }">
-                    <template v-if="ciRowFlags(row).length">
-                      <el-tooltip
-                        v-for="f in ciRowFlags(row)"
-                        :key="f.key"
-                        :content="f.tip"
-                        placement="top"
-                      >
-                        <el-tag type="warning" size="small" class="mr-1">
-                          {{ f.text }}
-                        </el-tag>
-                      </el-tooltip>
-                    </template>
-                    <el-tag v-else type="success" size="small">正常</el-tag>
+                  <template #operation="{ row, size: btnSize }">
+                    <el-button
+                      v-if="posCanWrite"
+                      class="reset-margin"
+                      link
+                      :size="btnSize"
+                      :icon="useRenderIcon(EditPen)"
+                      @click="posOpenDialog('编辑', row)"
+                    >
+                      编辑
+                    </el-button>
+                    <el-button
+                      v-if="posCanWrite"
+                      class="reset-margin"
+                      link
+                      type="danger"
+                      :size="btnSize"
+                      @click="posHandleDelete(row)"
+                    >
+                      删除
+                    </el-button>
                   </template>
                 </pure-table>
               </template>
             </PureTableBar>
-          </template>
-          <SrvfPermEmpty
-            v-else
-            action="查看打卡记录"
-            code="attendance.read.sheet"
-          />
-        </el-tab-pane>
+          </el-tab-pane>
 
-        <el-tab-pane label="参与核对与评价" name="reconciliation">
-          <h2 class="mb-3 text-base font-medium">参与核对</h2>
-          <template v-if="recCanRead">
-            <el-card v-loading="recLoading" shadow="never" class="mb-4">
-              <template #header>
-                <span>参与合计</span>
-                <el-tooltip placement="top">
-                  <template #content>
-                    <div class="rec-tip">
-                      活动完结后，报名已通过且没有任何考勤记录的队员计为未到场。<br />
-                      已取消的报名不计入未到场。<br />
-                      没有报名记录但有考勤记录的队员计为临时参加。<br />
-                      这里显示已生效的时长与贡献值。
-                    </div>
-                  </template>
-                  <el-icon class="rec-tip__icon"><InfoFilled /></el-icon>
-                </el-tooltip>
-              </template>
-              <div v-if="recSummary" class="fb-summary rec-summary">
-                <el-statistic
-                  title="报名总数"
-                  :value="recSummary.registrationCounts.total"
-                />
-                <el-statistic
-                  title="已通过"
-                  :value="recSummary.registrationCounts.pass"
-                />
-                <el-statistic
-                  title="候补中"
-                  :value="recSummary.registrationCounts.waitlisted"
-                />
-                <el-statistic
-                  title="实际到场"
-                  :value="recSummary.attendeeCount"
-                />
-                <el-statistic title="未到场" :value="recSummary.noShowCount" />
-                <el-statistic
-                  title="到场率"
-                  :value="recAttendanceRate"
-                  suffix="%"
-                />
-              </div>
-              <section
-                v-if="recSummary"
-                class="duration-summary"
-                aria-labelledby="approved-duration-heading"
+          <el-tab-pane
+            :label="
+              countedLabel('报名', regCanRead ? regPagination.total : undefined)
+            "
+            name="registrations"
+          >
+            <template v-if="regCanRead">
+              <el-alert
+                v-if="detail.allocationModeCode === 'first_come'"
+                class="mb-3"
+                type="info"
+                :closable="false"
+                show-icon
+                title="名额满了会自动转候补"
               >
-                <div class="duration-summary__heading">
-                  <h3 id="approved-duration-heading">正式服务时长</h3>
-                  <span>合计 {{ recSummary.totalServiceHours }} 小时</span>
-                  <span>贡献值 {{ recSummary.totalContributionPoints }}</span>
-                </div>
-                <dl
-                  v-if="durationBuckets.length"
-                  class="duration-summary__buckets"
-                >
-                  <div v-for="bucket in durationBuckets" :key="bucket.label">
-                    <dt>{{ bucket.label }}</dt>
-                    <dd>{{ bucket.count }} 人</dd>
-                    <div class="duration-summary__track" aria-hidden="true">
-                      <span :style="{ width: bucket.share + '%' }" />
+                <span class="text-xs/5">
+                  有人取消报名或增加名额时，系统会按候补顺序自动递补。
+                </span>
+              </el-alert>
+
+              <PureTableBar
+                class="activity-table"
+                title="报名记录"
+                :columns="regColumns"
+                @refresh="regOnSearch"
+              >
+                <template #buttons>
+                  <el-button
+                    v-if="regCanCreate"
+                    type="primary"
+                    :icon="useRenderIcon(AddFill)"
+                    @click="regOpenCreateDialog"
+                  >
+                    代报名
+                  </el-button>
+                  <el-button v-if="regCanRead" @click="regHandleExport('pass')">
+                    导出通过名单
+                  </el-button>
+                  <el-button v-if="regCanRead" @click="regHandleExport('all')">
+                    导出全部
+                  </el-button>
+                </template>
+                <template v-slot="{ size, dynamicColumns }">
+                  <div
+                    v-if="
+                      (regCanApprove || regCanReject) &&
+                      regDataList.length &&
+                      !regLoading
+                    "
+                    class="registration-bulk"
+                  >
+                    <span role="status">
+                      <template v-if="regSelectedPendingIds.length">
+                        已选 {{ regSelectedPendingIds.length }} 条待审核报名
+                        <span v-if="registrationBulkLimitReached">
+                          ，每次最多处理 {{ REGISTRATION_BULK_MAX }} 条
+                        </span>
+                      </template>
+                      <template v-else-if="hasPendingRegistrations">
+                        勾选待审核的报名后可批量处理
+                      </template>
+                      <template v-else>本页没有待审核的报名</template>
+                    </span>
+                    <div
+                      v-if="regSelectedPendingIds.length"
+                      class="registration-bulk__actions"
+                    >
+                      <el-button
+                        v-if="regCanApprove"
+                        type="primary"
+                        :loading="regBulkSubmitting"
+                        :disabled="registrationBulkLimitReached"
+                        @click="regHandleBulkApprove"
+                      >
+                        批量通过
+                      </el-button>
+                      <el-button
+                        v-if="regCanReject"
+                        type="danger"
+                        plain
+                        :disabled="
+                          regBulkSubmitting || registrationBulkLimitReached
+                        "
+                        @click="regHandleBulkReject"
+                      >
+                        批量驳回
+                      </el-button>
                     </div>
                   </div>
-                </dl>
-                <p v-else class="duration-summary__empty">暂无已认定时长。</p>
-              </section>
-              <div v-else-if="!recLoading" class="rec-retry" role="status">
-                <span>暂时读不到参与合计。</span>
-                <el-button link type="primary" @click="recOnSearch">
-                  重新加载
-                </el-button>
-              </div>
-            </el-card>
-
-            <!-- 核对名单只有完结活动才有:后端该端点仅 completed 可调 -->
-            <PureTableBar
-              v-if="recIsCompleted"
-              title="报名与实到核对"
-              :columns="recColumns"
-              @refresh="recOnSearch"
-            >
-              <template v-slot="{ size, dynamicColumns }">
-                <!-- 表格上方有汇总卡片，自适应高度会把它压到只剩表头；改为随内容展开，超过 480px 在表内滚动 -->
-                <pure-table
-                  row-key="memberId"
-                  :max-height="480"
-                  align-whole="center"
-                  table-layout="auto"
-                  :loading="recLoading"
-                  :size="size"
-                  :data="recParticipants"
-                  :columns="dynamicColumns"
-                  :header-cell-style="{
-                    background: 'var(--el-fill-color-light)',
-                    color: 'var(--el-text-color-primary)'
-                  }"
-                >
-                  <template #empty>
-                    <el-empty description="没有需要核对的人员" />
-                  </template>
-                  <template #outcome="{ row }">
-                    <el-tag :type="recOutcomeMeta(row.outcome).type">
-                      {{ recOutcomeMeta(row.outcome).text }}
-                    </el-tag>
-                  </template>
-                </pure-table>
-              </template>
-            </PureTableBar>
-            <el-empty
+                  <pure-table
+                    row-key="id"
+                    adaptive
+                    class="srvf-adaptive-table"
+                    :class="{
+                      'compact-empty':
+                        !regDataList.length && !regPagination.total
+                    }"
+                    :adaptiveConfig="{ offsetBottom: 108 }"
+                    align-whole="left"
+                    table-layout="auto"
+                    :loading="regLoading"
+                    :size="size"
+                    :data="regDataList"
+                    :columns="dynamicColumns"
+                    :pagination="{
+                      ...regPagination,
+                      hideOnSinglePage: !regPagination.total
+                    }"
+                    :paginationSmall="size === 'small' ? true : false"
+                    :header-cell-style="{
+                      background: 'var(--el-fill-color-light)',
+                      color: 'var(--el-text-color-primary)'
+                    }"
+                    @selection-change="regOnSelectionChange"
+                    @page-size-change="regHandleSizeChange"
+                    @page-current-change="regHandleCurrentChange"
+                  >
+                    <template #empty>
+                      <el-empty
+                        v-if="!regLoading"
+                        class="srvf-empty-compact"
+                        description="暂无报名记录"
+                      />
+                    </template>
+                    <template #statusCode="{ row }">
+                      <el-tag :type="regStatusMeta(row.statusCode).type">
+                        {{ regStatusMeta(row.statusCode).text }}
+                      </el-tag>
+                    </template>
+                    <template #operation="{ row }">
+                      <RegistrationAttachmentsButton
+                        v-if="regCanApprove"
+                        :activity-id="row.activityId"
+                        :registration-id="row.id"
+                      />
+                      <el-button
+                        v-if="regCanApprove && row.statusCode === 'pending'"
+                        class="reset-margin"
+                        link
+                        type="success"
+                        :size="size"
+                        @click="regHandleApprove(row)"
+                      >
+                        审核通过
+                      </el-button>
+                      <el-button
+                        v-if="
+                          regCanReject &&
+                          registrationIsRejectable(row.statusCode)
+                        "
+                        class="reset-margin"
+                        link
+                        type="danger"
+                        :size="size"
+                        @click="regHandleReject(row)"
+                      >
+                        审核拒绝
+                      </el-button>
+                      <el-dropdown
+                        v-if="
+                          (regCanReopen && row.statusCode === 'reject') ||
+                          (regCanCancel &&
+                            registrationIsCancellable(row.statusCode))
+                        "
+                        trigger="click"
+                      >
+                        <el-button link :size="size">更多</el-button>
+                        <template #dropdown>
+                          <el-dropdown-menu>
+                            <el-dropdown-item
+                              v-if="regCanReopen && row.statusCode === 'reject'"
+                              @click="regHandleReopen(row)"
+                            >
+                              退回待审
+                            </el-dropdown-item>
+                            <el-dropdown-item
+                              v-if="
+                                regCanCancel &&
+                                registrationIsCancellable(row.statusCode)
+                              "
+                              @click="regHandleCancel(row)"
+                            >
+                              代取消
+                            </el-dropdown-item>
+                          </el-dropdown-menu>
+                        </template>
+                      </el-dropdown>
+                    </template>
+                  </pure-table>
+                </template>
+              </PureTableBar>
+            </template>
+            <SrvfPermEmpty
               v-else
-              description="活动完结后，这里会列出每个人到场没到场"
+              action="查看报名记录"
+              code="activity-registration.read.record"
             />
-          </template>
-          <SrvfPermEmpty
-            v-else
-            action="查看参与核对"
-            code="attendance.read.sheet 与 activity-registration.read.record"
-          />
+          </el-tab-pane>
 
-          <h2 class="mt-4 mb-3 text-base font-medium">
-            {{
-              countedLabel("评价", fbCanRead ? fbPagination.total : undefined)
-            }}
-          </h2>
-          <template v-if="fbCanRead">
-            <el-card v-loading="fbSummaryLoading" shadow="never" class="mb-4">
-              <template #header>
-                <span>评价汇总</span>
-              </template>
-              <ActivityReadState
-                v-if="!fbSummary"
-                :loading="fbSummaryLoading"
-                :failed="fbSummaryFailed"
-                empty-text="暂无评价汇总"
-                error-text="暂时无法读取评价汇总"
-                @retry="fbFetchSummary"
-              />
-              <template v-else>
-                <div class="fb-summary">
+          <el-tab-pane
+            :label="
+              countedLabel(
+                '签到与考勤',
+                ciCanRead ? ciPagination.total : undefined
+              )
+            "
+            name="checkins"
+          >
+            <template v-if="ciCanRead">
+              <p class="ci-privacy">
+                队员在移动端扫描场次二维码签到、签退。本页仅供查看打卡凭据，不显示具体坐标。
+              </p>
+
+              <PureTableBar
+                class="activity-table"
+                title="打卡记录"
+                :columns="ciColumns"
+                @refresh="ciOnSearch"
+              >
+                <template v-slot="{ size, dynamicColumns }">
+                  <!-- 同上：上方有说明文字，不用自适应高度 -->
+                  <pure-table
+                    row-key="id"
+                    :max-height="480"
+                    align-whole="left"
+                    table-layout="auto"
+                    :loading="ciLoading"
+                    :size="size"
+                    :data="ciDataList"
+                    :columns="dynamicColumns"
+                    :pagination="{
+                      ...ciPagination,
+                      hideOnSinglePage: !ciPagination.total
+                    }"
+                    :header-cell-style="{
+                      background: 'var(--el-fill-color-light)',
+                      color: 'var(--el-text-color-primary)'
+                    }"
+                    @page-size-change="ciHandleSizeChange"
+                    @page-current-change="ciHandleCurrentChange"
+                  >
+                    <template #empty>
+                      <ActivityReadState
+                        :loading="ciLoading"
+                        :failed="ciLoadFailed"
+                        empty-text="还没有打卡记录"
+                        error-text="暂时无法读取打卡记录"
+                        @retry="ciRetryFailedLoad"
+                      />
+                    </template>
+                    <template #flags="{ row }">
+                      <template v-if="ciRowFlags(row).length">
+                        <el-tooltip
+                          v-for="f in ciRowFlags(row)"
+                          :key="f.key"
+                          :content="f.tip"
+                          placement="top"
+                        >
+                          <el-tag type="warning" size="small" class="mr-1">
+                            {{ f.text }}
+                          </el-tag>
+                        </el-tooltip>
+                      </template>
+                      <el-tag v-else type="success" size="small">正常</el-tag>
+                    </template>
+                  </pure-table>
+                </template>
+              </PureTableBar>
+            </template>
+            <SrvfPermEmpty
+              v-else
+              action="查看打卡记录"
+              code="attendance.read.sheet"
+            />
+          </el-tab-pane>
+
+          <el-tab-pane label="参与核对与评价" name="reconciliation">
+            <h2 class="srvf-section-title mb-3!">参与核对</h2>
+            <template v-if="recCanRead">
+              <el-card v-loading="recLoading" shadow="never" class="mb-4">
+                <template #header>
+                  <span>参与合计</span>
+                  <el-tooltip placement="top">
+                    <template #content>
+                      <div class="rec-tip">
+                        活动完结后，报名已通过且没有任何考勤记录的队员计为未到场。<br />
+                        已取消的报名不计入未到场。<br />
+                        没有报名记录但有考勤记录的队员计为临时参加。<br />
+                        这里显示已生效的时长与贡献值。
+                      </div>
+                    </template>
+                    <el-icon class="rec-tip__icon"><InfoFilled /></el-icon>
+                  </el-tooltip>
+                </template>
+                <div v-if="recSummary" class="fb-summary rec-summary">
                   <el-statistic
-                    title="评价人数"
-                    :value="fbSummary?.count ?? 0"
+                    title="报名总数"
+                    :value="recSummary.registrationCounts.total"
                   />
-                  <!--
+                  <el-statistic
+                    title="已通过"
+                    :value="recSummary.registrationCounts.pass"
+                  />
+                  <el-statistic
+                    title="候补中"
+                    :value="recSummary.registrationCounts.waitlisted"
+                  />
+                  <el-statistic
+                    title="实际到场"
+                    :value="recSummary.attendeeCount"
+                  />
+                  <el-statistic
+                    title="未到场"
+                    :value="recSummary.noShowCount"
+                  />
+                  <el-statistic
+                    title="到场率"
+                    :value="recAttendanceRate"
+                    suffix="%"
+                  />
+                </div>
+                <section
+                  v-if="recSummary"
+                  class="duration-summary"
+                  aria-labelledby="approved-duration-heading"
+                >
+                  <div class="duration-summary__heading">
+                    <h3 id="approved-duration-heading" class="srvf-subtitle">
+                      正式服务时长
+                    </h3>
+                    <span>合计 {{ recSummary.totalServiceHours }} 小时</span>
+                    <span>贡献值 {{ recSummary.totalContributionPoints }}</span>
+                  </div>
+                  <dl
+                    v-if="durationBuckets.length"
+                    class="duration-summary__buckets"
+                  >
+                    <div v-for="bucket in durationBuckets" :key="bucket.label">
+                      <dt>{{ bucket.label }}</dt>
+                      <dd>{{ bucket.count }} 人</dd>
+                      <div class="duration-summary__track" aria-hidden="true">
+                        <span :style="{ width: bucket.share + '%' }" />
+                      </div>
+                    </div>
+                  </dl>
+                  <el-empty
+                    v-else
+                    class="srvf-empty-compact"
+                    description="暂无已认定时长。"
+                  />
+                </section>
+                <div v-else-if="!recLoading" class="rec-retry" role="status">
+                  <span>暂时读不到参与合计。</span>
+                  <el-button link type="primary" @click="recOnSearch">
+                    重新加载
+                  </el-button>
+                </div>
+              </el-card>
+
+              <!-- 核对名单只有完结活动才有:后端该端点仅 completed 可调 -->
+              <PureTableBar
+                v-if="recIsCompleted"
+                class="activity-table"
+                title="报名与实到核对"
+                :columns="recColumns"
+                @refresh="recOnSearch"
+              >
+                <template v-slot="{ size, dynamicColumns }">
+                  <!-- 表格上方有汇总卡片，自适应高度会把它压到只剩表头；改为随内容展开，超过 480px 在表内滚动 -->
+                  <pure-table
+                    row-key="memberId"
+                    :max-height="480"
+                    align-whole="left"
+                    table-layout="auto"
+                    :loading="recLoading"
+                    :size="size"
+                    :data="recParticipants"
+                    :columns="dynamicColumns"
+                    :header-cell-style="{
+                      background: 'var(--el-fill-color-light)',
+                      color: 'var(--el-text-color-primary)'
+                    }"
+                  >
+                    <template #empty>
+                      <el-empty
+                        class="srvf-empty-compact"
+                        description="没有需要核对的人员"
+                      />
+                    </template>
+                    <template #outcome="{ row }">
+                      <el-tag :type="recOutcomeMeta(row.outcome).type">
+                        {{ recOutcomeMeta(row.outcome).text }}
+                      </el-tag>
+                    </template>
+                  </pure-table>
+                </template>
+              </PureTableBar>
+              <el-empty
+                v-else
+                description="活动完结后，这里会列出每个人到场没到场"
+              />
+            </template>
+            <SrvfPermEmpty
+              v-else
+              action="查看参与核对"
+              code="attendance.read.sheet 与 activity-registration.read.record"
+            />
+
+            <h2 class="srvf-section-title mt-4! mb-3!">
+              {{
+                countedLabel("评价", fbCanRead ? fbPagination.total : undefined)
+              }}
+            </h2>
+            <template v-if="fbCanRead">
+              <el-card v-loading="fbSummaryLoading" shadow="never" class="mb-4">
+                <template #header>
+                  <span>评价汇总</span>
+                </template>
+                <ActivityReadState
+                  v-if="!fbSummary"
+                  :loading="fbSummaryLoading"
+                  :failed="fbSummaryFailed"
+                  empty-text="暂无评价汇总"
+                  error-text="暂时无法读取评价汇总"
+                  @retry="fbFetchSummary"
+                />
+                <template v-else>
+                  <div class="fb-summary">
+                    <el-statistic
+                      title="评价人数"
+                      :value="fbSummary?.count ?? 0"
+                    />
+                    <!--
                   无评价时 avgRating 是 null,必须显示占位而不是 0 分——
                   「0 分」和「还没人评」是两个完全不同的意思。
                   值本身走 value 属性(类型只收数字),占位靠 formatter 出——
                   默认插槽覆盖不了它,会退回属性默认值 0。
                 -->
-                  <el-statistic
-                    title="平均星级"
-                    :value="fbSummary?.avgRating ?? 0"
-                    :formatter="avgRatingFormatter"
-                  />
-                  <el-statistic
-                    title="评价率"
-                    :value="fbRatePercent"
-                    suffix="%"
-                  />
-                </div>
-                <div v-if="fbSummary.count > 0" class="fb-bars">
-                  <div v-for="b in fbRatingBars" :key="b.rating" class="fb-bar">
-                    <span class="fb-bar__label">{{ b.rating }} 星</span>
-                    <el-progress
-                      :percentage="b.percent"
-                      :stroke-width="10"
-                      :show-text="false"
-                      class="fb-bar__track"
+                    <el-statistic
+                      title="平均星级"
+                      :value="fbSummary?.avgRating ?? 0"
+                      :formatter="avgRatingFormatter"
                     />
-                    <span class="fb-bar__count">{{ b.count }}</span>
+                    <el-statistic
+                      title="评价率"
+                      :value="fbRatePercent"
+                      suffix="%"
+                    />
                   </div>
-                </div>
-                <p v-if="fbSummary.count > 0" class="fb-hint">
-                  计算评价率时，每位队员只计一次。
-                </p>
-              </template>
-            </el-card>
+                  <div v-if="fbSummary.count > 0" class="fb-bars">
+                    <div
+                      v-for="b in fbRatingBars"
+                      :key="b.rating"
+                      class="fb-bar"
+                    >
+                      <span class="fb-bar__label">{{ b.rating }} 星</span>
+                      <el-progress
+                        :percentage="b.percent"
+                        :stroke-width="10"
+                        :show-text="false"
+                        class="fb-bar__track"
+                      />
+                      <span class="fb-bar__count">{{ b.count }}</span>
+                    </div>
+                  </div>
+                  <p v-if="fbSummary.count > 0" class="fb-hint">
+                    计算评价率时，每位队员只计一次。
+                  </p>
+                </template>
+              </el-card>
 
-            <PureTableBar
-              title="评价明细"
-              :columns="fbColumns"
-              @refresh="fbRefresh"
-            >
-              <template v-slot="{ size, dynamicColumns }">
-                <pure-table
-                  adaptive
-                  class="srvf-adaptive-table"
-                  :adaptiveConfig="{ offsetBottom: 108 }"
-                  align-whole="center"
-                  table-layout="auto"
-                  :loading="fbLoading"
-                  :size="size"
-                  :data="fbDataList"
-                  :columns="dynamicColumns"
-                  :pagination="{
-                    ...fbPagination,
-                    hideOnSinglePage: !fbPagination.total
-                  }"
-                  :header-cell-style="{
-                    background: 'var(--el-fill-color-light)',
-                    color: 'var(--el-text-color-primary)'
-                  }"
-                  @page-size-change="fbHandleSizeChange"
-                  @page-current-change="fbHandleCurrentChange"
-                >
-                  <template #empty>
-                    <ActivityReadState
-                      :loading="fbLoading"
-                      :failed="fbLoadFailed"
-                      empty-text="还没有评价记录"
-                      error-text="暂时无法读取评价明细"
-                      @retry="fbRetryFailedLoad"
-                    />
-                  </template>
-                  <template #rating="{ row }">
-                    <el-rate :model-value="row.rating" disabled />
-                  </template>
-                </pure-table>
-              </template>
-            </PureTableBar>
-          </template>
-          <SrvfPermEmpty
-            v-else
-            action="查看活动评价"
-            code="attendance.read.sheet"
-          />
-        </el-tab-pane>
-      </el-tabs>
+              <PureTableBar
+                class="activity-table"
+                title="评价明细"
+                :columns="fbColumns"
+                @refresh="fbRefresh"
+              >
+                <template v-slot="{ size, dynamicColumns }">
+                  <pure-table
+                    adaptive
+                    class="srvf-adaptive-table"
+                    :class="{
+                      'compact-empty': !fbDataList.length && !fbPagination.total
+                    }"
+                    :adaptiveConfig="{ offsetBottom: 108 }"
+                    align-whole="left"
+                    table-layout="auto"
+                    :loading="fbLoading"
+                    :size="size"
+                    :data="fbDataList"
+                    :columns="dynamicColumns"
+                    :pagination="{
+                      ...fbPagination,
+                      hideOnSinglePage: !fbPagination.total
+                    }"
+                    :header-cell-style="{
+                      background: 'var(--el-fill-color-light)',
+                      color: 'var(--el-text-color-primary)'
+                    }"
+                    @page-size-change="fbHandleSizeChange"
+                    @page-current-change="fbHandleCurrentChange"
+                  >
+                    <template #empty>
+                      <ActivityReadState
+                        :loading="fbLoading"
+                        :failed="fbLoadFailed"
+                        empty-text="还没有评价记录"
+                        error-text="暂时无法读取评价明细"
+                        @retry="fbRetryFailedLoad"
+                      />
+                    </template>
+                    <template #rating="{ row }">
+                      <el-rate :model-value="row.rating" disabled />
+                    </template>
+                  </pure-table>
+                </template>
+              </PureTableBar>
+            </template>
+            <SrvfPermEmpty
+              v-else
+              action="查看活动评价"
+              code="attendance.read.sheet"
+            />
+          </el-tab-pane>
+        </el-tabs>
+      </el-card>
     </SrvfDetailShell>
   </div>
 </template>
@@ -1347,9 +1380,6 @@ onMounted(async () => {
   margin: 0;
   overflow: hidden;
   -webkit-line-clamp: 2;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.35;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
 }
@@ -1363,69 +1393,95 @@ onMounted(async () => {
   white-space: normal;
 }
 
-.cockpit-primary {
-  --el-button-bg-color: var(--srvf-navy);
-  --el-button-border-color: var(--srvf-navy);
-  --el-button-hover-bg-color: var(--srvf-navy-mid);
-  --el-button-hover-border-color: var(--srvf-navy-mid);
-}
-
 .cockpit-danger {
   color: var(--el-color-danger);
 }
 
-.cockpit-flow {
-  margin-top: 8px;
-}
-
-.cockpit-related {
+.activity-progress,
+.settlement-progress {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
-  margin-top: 8px;
+  gap: 8px 12px;
+  align-items: center;
+}
 
-  :deep(.el-button) {
-    margin: 0;
-    color: var(--srvf-navy);
+.activity-progress {
+  justify-content: space-between;
+  margin-top: 12px;
+}
+
+.cockpit-flow {
+  flex: 0 1 360px;
+  min-width: 0;
+}
+
+.activity-sections {
+  --el-card-padding: 16px;
+
+  > :deep(.el-card__body) {
+    padding-top: 4px;
   }
 }
 
-/* 深色底上盾蓝只有 2.03:1，换成浅蓝（与设置中心一致） */
-.dark .cockpit-related :deep(.el-button) {
-  color: var(--srvf-navy-tint);
+.cockpit-tabs {
+  :deep(.el-tabs__header) {
+    margin-bottom: 16px;
+  }
+
+  :deep(.el-tabs__nav-wrap::after) {
+    height: 1px;
+  }
+
+  :deep(.activity-table:not(.fixed)) {
+    padding-inline: 0;
+    margin-top: 0;
+
+    > .justify-between {
+      padding-inline: 0;
+    }
+
+    > .justify-between > p {
+      font-size: var(--srvf-text-section);
+      font-weight: 600;
+    }
+  }
+
+  :deep(.el-table.compact-empty) {
+    height: auto !important;
+    min-height: 0;
+  }
 }
 
-.cockpit-facts {
+.activity-reading:has(> section),
+.activity-questions {
+  padding-block: 16px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.activity-reading {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px 16px;
-  margin: 8px 0 0;
+  gap: 16px;
   overflow-wrap: anywhere;
 
-  dt {
-    color: var(--el-text-color-secondary);
+  @media (width >= 1024px) {
+    &:has(> section + section) {
+      grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr);
+      gap: 24px;
+    }
   }
 
-  dd {
-    margin: 0;
+  > section {
+    min-width: 0;
   }
 }
 
-.cockpit-overview-facts {
-  margin-top: 0;
-}
-
-@media (width <= 600px) {
+@media (width <= 760px) {
   .main {
     margin: 12px 8px 0 !important;
   }
 
   .cockpit-header__name {
     -webkit-line-clamp: 3;
-  }
-
-  .cockpit-facts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .cockpit-tabs :deep(.el-tabs__item) {
@@ -1523,7 +1579,7 @@ onMounted(async () => {
 }
 
 .duration-summary__buckets dt {
-  font-size: 13px;
+  font-size: var(--srvf-text-help);
   color: var(--el-text-color-regular);
 }
 
@@ -1547,16 +1603,11 @@ onMounted(async () => {
   background: var(--el-color-primary);
 }
 
-.duration-summary__empty,
 .ci-privacy {
-  margin: 0;
-  font-size: 13px;
+  margin: 0 0 8px;
+  font-size: var(--srvf-text-help);
   line-height: 1.5;
   color: var(--el-text-color-secondary);
-}
-
-.ci-privacy {
-  margin-bottom: 8px;
 }
 
 @media (width <= 760px) {

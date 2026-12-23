@@ -197,7 +197,7 @@ onMounted(() => {
         @current-change="coverageCurrentChange"
       />
       <section v-if="canAddMember && !coverageError" class="bulk-actions">
-        <h3>批量加入</h3>
+        <h3 class="srvf-subtitle">批量加入</h3>
         <el-button
           plain
           type="warning"

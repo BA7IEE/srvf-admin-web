@@ -84,8 +84,9 @@ const advancedCount = computed(
   >
     <template #filters>
       <SrvfFilterBar
+        :secondary-active="!!searchForm.organizationId"
         :advanced-label="
-          advancedCount ? `更多筛选（已选 ${advancedCount} 项）` : '更多筛选'
+          advancedCount ? `更多筛选（已选 ${advancedCount} 项）` : undefined
         "
         :loading="loading"
         @apply="onFilterApply"
@@ -115,14 +116,16 @@ const advancedCount = computed(
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="组织">
-          <SrvfRemoteSelect
-            v-model="searchForm.organizationId"
-            :options="orgSelectOptions"
-            placeholder="全部组织"
-            @change="onFilterApply"
-          />
-        </el-form-item>
+        <template #secondary>
+          <el-form-item label="组织">
+            <SrvfRemoteSelect
+              v-model="searchForm.organizationId"
+              :options="orgSelectOptions"
+              placeholder="全部组织"
+              @change="onFilterApply"
+            />
+          </el-form-item>
+        </template>
         <template #advanced>
           <el-form-item label="组织范围">
             <el-checkbox
@@ -187,7 +190,7 @@ const advancedCount = computed(
               <el-option label="招新发号" value="RECRUITMENT" />
             </el-select>
           </el-form-item>
-          <el-form-item class="certificate-date-range" label="发证日">
+          <el-form-item label="发证日">
             <el-date-picker
               v-model="searchForm.issuedRange"
               type="daterange"
@@ -197,7 +200,7 @@ const advancedCount = computed(
               @change="onFilterApply"
             />
           </el-form-item>
-          <el-form-item class="certificate-date-range" label="到期日">
+          <el-form-item label="到期日">
             <el-date-picker
               v-model="searchForm.expiresRange"
               type="daterange"
@@ -383,12 +386,8 @@ const advancedCount = computed(
   }
 }
 
-.certificate-date-range {
-  grid-column: span 2;
-}
-
 .filter-note {
-  grid-column: 1 / -1;
+  flex-basis: 100%;
   margin: 0;
   font-size: 12px;
   color: var(--el-text-color-secondary);

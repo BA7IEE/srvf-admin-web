@@ -4,7 +4,7 @@ import dayjs from "dayjs";
 import { message } from "@/utils/message";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { hasPerms } from "@/utils/auth";
-import { SrvfPageIntro, SrvfPermEmpty, SrvfRemoteSelect } from "@/srvf-kit";
+import { SrvfFilterBar, SrvfPermEmpty, SrvfRemoteSelect } from "@/srvf-kit";
 import { getOrgOptions, type OrgOptionItem } from "@/api/srvf-organization";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
 import {
@@ -129,11 +129,13 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="main">
-    <h1 class="srvf-page-title mb-2!">参与月报</h1>
-    <SrvfPageIntro
-      title="按月查看活动、参与和服务时长。单场活动的考勤明细可在活动详情的「参与核对」查看。"
-    />
+  <div class="main monthly-report">
+    <header class="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <h1 class="srvf-page-title">参与月报</h1>
+      <el-text type="info" size="small">
+        按月查看活动、参与和服务时长。单场活动的考勤明细可在活动详情的「参与核对」查看。
+      </el-text>
+    </header>
 
     <SrvfPermEmpty
       v-if="!canRead"
@@ -142,37 +144,41 @@ onMounted(() => {
     />
 
     <template v-else>
-      <el-card shadow="never" class="mb-3">
-        <el-form label-position="top" class="filter-form">
-          <el-form-item label="活动日期">
-            <el-date-picker
-              v-model="dateRange"
-              class="filter-control"
-              type="daterange"
-              value-format="YYYY-MM-DD"
-              start-placeholder="开始"
-              end-placeholder="结束"
-              :clearable="false"
+      <SrvfFilterBar
+        :secondary-active="!!(organizationId || activityTypeCode)"
+        :loading="loading"
+        @apply="onSearch"
+        @reset="onReset"
+      >
+        <el-form-item label="活动日期">
+          <el-date-picker
+            v-model="dateRange"
+            type="daterange"
+            value-format="YYYY-MM-DD"
+            start-placeholder="开始"
+            end-placeholder="结束"
+            :clearable="false"
+          />
+        </el-form-item>
+        <template #secondary>
+          <el-form-item label="组织" for="report-organization">
+            <SrvfRemoteSelect
+              id="report-organization"
+              v-model="organizationId"
+              :options="orgSelectOptions"
+              placeholder="全部组织"
             />
           </el-form-item>
-          <el-form-item label="组织" for="report-organization">
-            <div class="organization-fields">
-              <SrvfRemoteSelect
-                id="report-organization"
-                v-model="organizationId"
-                :options="orgSelectOptions"
-                placeholder="全部组织"
-              />
-              <el-checkbox
-                v-model="includeDescendants"
-                :disabled="!organizationId"
-              >
-                含下级组织
-              </el-checkbox>
-            </div>
+          <el-form-item>
+            <el-checkbox
+              v-model="includeDescendants"
+              :disabled="!organizationId"
+            >
+              含下级组织
+            </el-checkbox>
           </el-form-item>
           <el-form-item label="活动类型">
-            <el-select v-model="activityTypeCode" class="filter-control">
+            <el-select v-model="activityTypeCode" placeholder="全部活动类型">
               <el-option
                 v-for="o in activityTypeOptions"
                 :key="o.value"
@@ -181,18 +187,12 @@ onMounted(() => {
               />
             </el-select>
           </el-form-item>
-          <el-form-item class="filter-actions">
-            <el-button type="primary" :loading="loading" @click="onSearch">
-              查询
-            </el-button>
-            <el-button @click="onReset">重置</el-button>
-          </el-form-item>
-        </el-form>
-      </el-card>
+        </template>
+      </SrvfFilterBar>
 
-      <el-card shadow="never" class="mb-3">
+      <el-card v-if="months.length" shadow="never" class="srvf-panel mb-3">
         <template #header>
-          <span class="card-title">趋势</span>
+          <h2 class="srvf-section-title">趋势</h2>
         </template>
         <MonthlyChart
           :months="chartMonths"
@@ -203,45 +203,47 @@ onMounted(() => {
         />
       </el-card>
 
-      <el-card shadow="never">
+      <el-card shadow="never" class="srvf-panel">
         <template #header>
-          <span class="card-title">按月明细</span>
+          <h2 class="srvf-section-title">按月明细</h2>
         </template>
-        <el-table
-          v-loading="loading"
-          :data="months"
-          border
-          size="small"
-          row-key="month"
-        >
+        <el-table v-loading="loading" :data="months" border row-key="month">
           <el-table-column label="月份" prop="month" min-width="90" fixed />
-          <el-table-column label="活动数" prop="activityCount" min-width="80" />
           <el-table-column
+            align="right"
+            label="活动数"
+            prop="activityCount"
+            min-width="80"
+          />
+          <el-table-column
+            align="right"
             label="已完结"
             prop="completedActivityCount"
             min-width="80"
           />
           <el-table-column
+            align="right"
             label="参与人次"
             prop="participationCount"
             min-width="90"
           />
-          <el-table-column label="服务时长" min-width="100">
+          <el-table-column align="right" label="服务时长" min-width="100">
             <template #default="{ row }"
               >{{ row.totalServiceHours }} h</template
             >
           </el-table-column>
-          <el-table-column label="到场率" min-width="90">
+          <el-table-column align="right" label="到场率" min-width="90">
             <template #default="{ row }">
               {{ pct(row.averageAttendanceRate) }}
             </template>
           </el-table-column>
-          <el-table-column label="缺席率" min-width="90">
+          <el-table-column align="right" label="缺席率" min-width="90">
             <template #default="{ row }">{{ pct(row.noShowRate) }}</template>
           </el-table-column>
           <el-table-column
             v-for="b in DURATION_BUCKETS"
             :key="b.key"
+            align="right"
             :label="b.label"
             min-width="90"
           >
@@ -250,7 +252,7 @@ onMounted(() => {
             </template>
           </el-table-column>
           <template #empty>
-            <el-empty description="这段时间没有命中的活动" />
+            <el-empty :image-size="72" description="这段时间没有命中的活动" />
           </template>
         </el-table>
         <div class="table-note">
@@ -262,50 +264,13 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.card-title {
-  font-weight: 600;
+.monthly-report.main-content {
+  margin: 24px 24px 0 !important;
 }
 
-.filter-form {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.15fr) minmax(0, 1fr) auto;
-  gap: 12px 16px;
-  align-items: start;
-}
-
-.filter-form :deep(.el-form-item) {
-  min-width: 0;
-  margin: 0;
-}
-
-.filter-form .filter-control,
-.organization-fields {
-  width: 100%;
-  min-width: 0;
-}
-
-.organization-fields {
-  display: grid;
-  gap: 4px;
-}
-
-.filter-form .filter-actions {
-  margin-top: 30px;
-}
-
-@media (width <= 1050px) {
-  .filter-form {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (width <= 600px) {
-  .filter-form {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .filter-form .filter-actions {
-    margin-top: 0;
+@media (width <= 760px) {
+  .monthly-report.main-content {
+    margin: 12px 12px 0 !important;
   }
 }
 

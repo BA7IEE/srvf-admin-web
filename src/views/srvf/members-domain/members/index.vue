@@ -192,7 +192,11 @@ watch(
       </el-alert>
     </template>
     <template #filters>
-      <SrvfFilterBar @apply="applyFilters" @reset="resetFilters">
+      <SrvfFilterBar
+        :secondary-active="!!(searchForm.status || searchForm.hasAccount)"
+        @apply="applyFilters"
+        @reset="resetFilters"
+      >
         <el-form-item label="队员">
           <el-input
             v-model="searchForm.q"
@@ -216,28 +220,30 @@ watch(
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="在队状态">
-          <el-select
-            v-model="searchForm.status"
-            aria-label="在队状态"
-            placeholder="全部状态"
-            clearable
-          >
-            <el-option label="在队" value="ACTIVE" />
-            <el-option label="离队" value="INACTIVE" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="账号状态">
-          <el-select
-            v-model="searchForm.hasAccount"
-            aria-label="账号状态"
-            placeholder="全部账号"
-            clearable
-          >
-            <el-option label="已开通" value="true" />
-            <el-option label="未开通" value="false" />
-          </el-select>
-        </el-form-item>
+        <template #secondary>
+          <el-form-item label="在队状态">
+            <el-select
+              v-model="searchForm.status"
+              aria-label="在队状态"
+              placeholder="全部状态"
+              clearable
+            >
+              <el-option label="在队" value="ACTIVE" />
+              <el-option label="离队" value="INACTIVE" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="账号状态">
+            <el-select
+              v-model="searchForm.hasAccount"
+              aria-label="账号状态"
+              placeholder="全部账号"
+              clearable
+            >
+              <el-option label="已开通" value="true" />
+              <el-option label="未开通" value="false" />
+            </el-select>
+          </el-form-item>
+        </template>
       </SrvfFilterBar>
     </template>
     <template #buttons>
@@ -265,7 +271,7 @@ watch(
         custom
       >
         <a
-          class="member-name"
+          class="member-name srvf-list-link"
           :href="href"
           @click="openMemberLink($event, row)"
         >
@@ -328,21 +334,6 @@ watch(
 </template>
 
 <style scoped>
-.member-name {
-  color: var(--srvf-navy);
-}
-
-/* 深色底上盾蓝只有 2.03:1，换成浅蓝（与设置中心一致） */
-.dark .member-name {
-  color: var(--srvf-navy-tint);
-}
-
-.member-name:hover,
-.member-name:focus-visible {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
 .member-menu {
   margin-left: 8px;
   vertical-align: middle;

@@ -6,7 +6,7 @@ See the root `AGENTS.md` and `docs/pure-admin/02-ai-rules.md` for routing rules.
 ## Do
 
 - Add business routes as new `srvf-*.ts` modules (✅ in 02-ai-rules.md §13.1).
-- `meta.roles`: use **real NestJS role names** — never demo roles (`admin` / `common` / `*:*:*`).
+- Use `meta.auths` with real permission codes for new SRVF routes. Keep page-level checks and empty states. The existing `SrvfUsers` route is the sole `meta.roles` exception.
 - Route `name` MUST equal the page's `defineOptions({ name })` (§13.3.6).
 - Order with `meta.rank`; set `meta.icon` / `meta.title` (Chinese — i18n is disabled, §13.3.7).
 

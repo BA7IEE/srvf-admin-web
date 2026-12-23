@@ -65,6 +65,7 @@ export function useActivityPositions(externalActivityId: string) {
       // null 是「不限名额」这个明确语义,不能显示成「—」让人以为没配
       label: "名额",
       prop: "capacity",
+      align: "right",
       minWidth: 100,
       formatter: ({ capacity }) =>
         capacity === null || capacity === undefined ? "不限" : `${capacity} 人`
@@ -88,12 +89,13 @@ export function useActivityPositions(externalActivityId: string) {
           ? optionLabel(dict, "gender_requirement", genderRequirementCode)
           : "不限"
     },
-    { label: "排序", prop: "sortOrder", minWidth: 80 },
+    { label: "排序", prop: "sortOrder", align: "right", minWidth: 80 },
     ...(canWrite
       ? [
           {
             label: "操作",
             fixed: "right" as const,
+            align: "right" as const,
             width: 160,
             slot: "operation"
           }

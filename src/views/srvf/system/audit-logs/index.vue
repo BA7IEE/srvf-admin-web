@@ -45,7 +45,16 @@ const {
     @page-current-change="handleCurrentChange"
   >
     <template #filters>
-      <SrvfFilterBar @apply="apply" @reset="clear">
+      <SrvfFilterBar
+        :secondary-active="!!filters.event"
+        :advanced-label="
+          filters.resourceType || filters.resourceId
+            ? '更多筛选（已选）'
+            : undefined
+        "
+        @apply="apply"
+        @reset="clear"
+      >
         <el-form-item label="开始日期" for="audit-start-date">
           <el-date-picker
             id="audit-start-date"
@@ -58,10 +67,11 @@ const {
             :value-on-clear="''"
           />
         </el-form-item>
-        <el-form-item label="结束日期（含当日）" for="audit-end-date">
+        <el-form-item label="结束日期" for="audit-end-date">
           <el-date-picker
             id="audit-end-date"
             v-model="filters.end"
+            aria-label="结束日期（含当日）"
             type="date"
             value-format="YYYY-MM-DD"
             format="YYYY-MM-DD"
@@ -70,29 +80,31 @@ const {
             :value-on-clear="''"
           />
         </el-form-item>
-        <el-form-item label="事件" for="audit-event-filter">
-          <el-autocomplete
-            id="audit-event-filter"
-            v-model="filters.event"
-            :fetch-suggestions="input => auditSuggestions(auditEvents, input)"
-            :debounce="0"
-            :maxlength="128"
-            placeholder="选择或输入事件"
-          />
-        </el-form-item>
-        <el-form-item label="记录类型" for="audit-resource-filter">
-          <el-autocomplete
-            id="audit-resource-filter"
-            v-model="filters.resourceType"
-            :fetch-suggestions="
-              input => auditSuggestions(auditResources, input)
-            "
-            :debounce="0"
-            :maxlength="64"
-            placeholder="选择或输入记录类型"
-          />
-        </el-form-item>
+        <template #secondary>
+          <el-form-item label="事件" for="audit-event-filter">
+            <el-autocomplete
+              id="audit-event-filter"
+              v-model="filters.event"
+              :fetch-suggestions="input => auditSuggestions(auditEvents, input)"
+              :debounce="0"
+              :maxlength="128"
+              placeholder="选择或输入事件"
+            />
+          </el-form-item>
+        </template>
         <template #advanced>
+          <el-form-item label="记录类型" for="audit-resource-filter">
+            <el-autocomplete
+              id="audit-resource-filter"
+              v-model="filters.resourceType"
+              :fetch-suggestions="
+                input => auditSuggestions(auditResources, input)
+              "
+              :debounce="0"
+              :maxlength="64"
+              placeholder="选择或输入记录类型"
+            />
+          </el-form-item>
           <el-form-item label="记录编号" for="audit-resource-id">
             <el-input
               id="audit-resource-id"
@@ -102,10 +114,12 @@ const {
               clearable
             />
           </el-form-item>
+          <small class="text-(--el-text-color-secondary)"
+            >日期按北京时间计算，含结束当日。</small
+          >
         </template>
         <template #feedback>
-          <p class="filter-timezone">日期按北京时间计算。</p>
-          <p v-if="formError" class="filter-error" role="alert">
+          <p v-if="formError" class="text-(--el-color-danger)" role="alert">
             {{ formError }}
           </p>
         </template>
@@ -140,16 +154,6 @@ const {
 :deep(.el-pagination) {
   flex-wrap: wrap;
   row-gap: 6px;
-}
-
-.filter-error {
-  margin: 8px 0 0;
-  color: var(--el-color-danger);
-}
-
-.filter-timezone {
-  margin: 8px 0 0;
-  color: var(--el-text-color-secondary);
 }
 
 .event-code {

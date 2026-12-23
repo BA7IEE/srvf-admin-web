@@ -11,13 +11,29 @@
   min-height: 260px;
 }
 
-/*
- * 页面标题：列表页通过 PureTableBar 的 title 插槽渲染成 <h1 class="srvf-page-title">，
- * 外观沿用工具栏默认的 <p class="font-bold">（字号、行高随工具栏）。
- */
-.srvf-page-title {
-  margin: 0;
-  font-size: inherit;
-  font-weight: 700;
-  line-height: inherit;
+.el-card.srvf-panel {
+  --el-card-padding: 16px;
+
+  > .el-card__header {
+    padding-block: 12px;
+  }
+}
+
+/* 同一实体的摘要、基本信息和审核快照保持标签与数据列对齐。 */
+.el-descriptions.srvf-facts {
+  overflow-wrap: anywhere;
+
+  .el-descriptions__table {
+    table-layout: fixed;
+  }
+
+  .el-descriptions__table.is-bordered .el-descriptions__cell {
+    padding: 6px 12px;
+    line-height: 1.5;
+  }
+
+  .el-descriptions__label.is-bordered-label {
+    font-weight: 400;
+    color: var(--el-text-color-regular);
+  }
 }

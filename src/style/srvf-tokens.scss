@@ -1,11 +1,7 @@
 /* ============================================================
    SRVF · 深圳公益救援队 品牌 tokens
    来源：SRVF-web-admin参考/SRVF ADMIN UI参考.zip → assets/srvf-tokens.css
-   （设计稿原文件，本文件为忠实移植 —— 颜色 / 间距 / 圆角 / 阴影 / 字号刻度
-   逐值照搬，未改动任何数值）。
-
-   本文件只声明 CSS 变量，不对任何原生标签（h1/body/a 等）做全局样式应用——
-   那属于"工作台按设计稿升级"下一步的范畴，这里只建立可复用的词汇表。
+   颜色和间距来自品牌设计稿，后台字号统一为四档。
 
    `--el-color-primary` 已经在 `public/platform-config.json` 的
    `EpThemeColor: "#C4001B"` 正确指向救援红，并由 Pure Admin 自身的
@@ -111,19 +107,12 @@
   --srvf-font-cjk: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   --srvf-font-mono: "JetBrains Mono", ui-monospace, "SF Mono", menlo, monospace;
 
-  /* 字号刻度 */
-  --srvf-text-xs: 12px;
-  --srvf-text-sm: 14px;
-  --srvf-text-base: 16px;
-  --srvf-text-md: 18px;
-  --srvf-text-lg: 22px;
-  --srvf-text-xl: 28px;
-  --srvf-text-2xl: 36px;
-  --srvf-text-3xl: 48px;
-  --srvf-text-4xl: 64px;
-  --srvf-lh-tight: 1.1;
-  --srvf-lh-snug: 1.25;
-  --srvf-lh-normal: 1.5;
+  /* 后台字号与 Element Plus 共用同一套刻度。 */
+  --srvf-text-page: var(--el-font-size-large);
+  --srvf-text-section: var(--el-font-size-medium);
+  --srvf-text-body: var(--el-font-size-base);
+  --srvf-text-help: var(--el-font-size-extra-small);
+  --srvf-link-color: var(--srvf-red-on-dark, var(--el-color-primary));
 
   /* =====================================================
      间距 / 圆角 / 阴影

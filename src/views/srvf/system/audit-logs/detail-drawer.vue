@@ -233,7 +233,7 @@ onBeforeUnmount(() => {
 
 .section-title {
   margin: 16px 0 8px;
-  font-size: 13px;
+  font-size: var(--srvf-text-body);
   font-weight: 600;
   color: var(--el-text-color-primary);
 }

@@ -494,8 +494,14 @@ export function useCertificateStandards() {
   // 主从布局下右侧可用宽度有限（左侧导航固定占位），列宽按「够读就行」压到最小，
   // 避免整表被撑出横向滚动、再被 fixed 操作列长期盖住内容。
   const policyColumns: TableColumnList = [
-    { label: "版本", prop: "version", minWidth: 60, slot: "policyVersion" },
-    { label: "状态", prop: "status", minWidth: 80, slot: "policyStatus" },
+    { label: "版本", prop: "version", minWidth: 80, slot: "policyVersion" },
+    {
+      label: "状态",
+      prop: "status",
+      align: "center",
+      minWidth: 96,
+      slot: "policyStatus"
+    },
     {
       label: "机构策略",
       minWidth: 90,
@@ -526,7 +532,8 @@ export function useCertificateStandards() {
           {
             label: "操作",
             fixed: "right" as const,
-            width: 150,
+            width: 188,
+            align: "right" as const,
             slot: "policyOperation"
           }
         ]

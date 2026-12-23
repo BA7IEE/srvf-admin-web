@@ -6,6 +6,7 @@ Run against this worktree's dev server:
 All API calls are intercepted; this does not exercise a real backend.
 """
 import json
+import re
 import sys
 from urllib.parse import urlsplit
 
@@ -43,11 +44,11 @@ def main():
         row = page.locator(".el-table tbody tr").filter(has_text="测试活动标题")
         expect(row).to_have_count(1)
         expect(page.locator(".el-table .el-loading-mask")).to_be_hidden()
-        title = row.get_by_text("测试活动标题", exact=True)
+        title = row.get_by_role("button", name="测试活动标题", exact=True)
         expect(title).to_be_visible()
         title.scroll_into_view_if_needed()
         assert title.evaluate("e => { const r=e.getBoundingClientRect(); return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('td') === e.closest('td') }")
-        action = row.get_by_role("button", name="管理", exact=True)
+        action = row.get_by_role("button", name="编辑", exact=True)
         action.scroll_into_view_if_needed()
         expect(action).to_be_visible()
         assert action.evaluate("e => { const r=e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)) }")
@@ -55,6 +56,12 @@ def main():
         expect(title).to_be_visible()
         expect(action).to_be_visible()
         assert action.evaluate("e => getComputedStyle(e.closest('td')).position") == "sticky"
+        assert title.evaluate("e => getComputedStyle(e).color") == "rgb(196, 0, 27)"
+        expect(page.locator(".draft-card .el-empty")).to_contain_text("还没有草稿")
+        link = page.get_by_role("link", name="待完结活动", exact=True)
+        expect(link).to_have_class(re.compile(r"\bel-button\b"))
+        target = link.get_attribute("href")
+        assert "statusCode=published" in target and "phase=ended" in target
         assert not page.page_errors()
         browser.close()
     print("PASS: narrow title and action reachable; desktop fixed action retained")
