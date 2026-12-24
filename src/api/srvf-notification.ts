@@ -153,7 +153,7 @@ export const archiveNotification = (id: string) =>
 
 /**
  * 短信兜底 `POST .../notifications/{id}/send-sms`(rbac: `notification.send.sms`)。
- * **计费二次确认**:先 `confirmed:false` 预览 recipientCount(零发送),用户确认后 `confirmed:true` 真发。
+ * **计费二次确认**:先 `confirmed:false` 预览 recipientCount(零发送),用户确认后 `confirmed:true` 提交后台处理，统计不代表最终送达。
  * 前置:已发布 + channels 含 sms(否则 31013);通道未配 24030。
  */
 export const sendNotificationSms = (id: string, confirmed: boolean) =>
