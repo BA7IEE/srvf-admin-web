@@ -1,7 +1,6 @@
 import { bizErrorMessage } from "@/api/srvf-error";
-import { canReadDictionary } from "@/store/modules/srvfDict";
-import { getDictItems, getDictTypes } from "@/api/srvf-dict";
-import { h, ref } from "vue";
+import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
+import { computed, h, ref } from "vue";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
@@ -22,10 +21,6 @@ import {
   type OrgTreeSummaryNode,
   type OrgTreeOptionItem
 } from "@/api/srvf-organization";
-
-function nodeTypeFailure(status?: number, code?: number): NodeTypeState {
-  return status === 403 || code === 30100 ? "forbidden" : "failed";
-}
 
 /** 递归拍平 tree-with-summary 结果为 id → 计数 的映射，供合并进主树展示。 */
 function flattenSummaryCounts(
@@ -60,74 +55,20 @@ export function useOrganizations() {
   const loading = ref(false);
   /** 读权限（后端真实 RBAC 码）；无权限不请求、不渲染表格 */
   const canRead = hasPerms("org.read.node");
-  // 表格和对话框共用请求，但关闭弹窗只使弹窗的结果失效。
+  const dict = useSrvfDictStoreHook();
+  const nodeTypeOptions = computed(() => dict.options("node_type"));
   const nodeTypeState = ref<NodeTypeState>("loading");
-  const nodeTypeOptions = ref<Array<{ label: string; value: string }>>([]);
-  const tableNodeTypeOptions = ref<typeof nodeTypeOptions.value>([]);
-  let typeId: string | undefined;
-  let pendingNodeTypes: Promise<NodeTypeState> | undefined;
-  let nodeTypesForbidden = false;
   let nodeTypeGeneration = 0;
   let needsNodeTypes = true;
 
   async function loadNodeTypes(retry = false) {
     if (retry ? nodeTypeState.value !== "failed" : !needsNodeTypes) return;
     needsNodeTypes = false;
-    if (!hasPerms("dict.read.type") || !hasPerms("dict.read.item")) {
-      nodeTypeState.value = "forbidden";
-      return;
-    }
-
     const generation = ++nodeTypeGeneration;
-    const isCurrent = () => generation === nodeTypeGeneration;
     nodeTypeState.value = "loading";
-    // 关闭后重开也不并发读取；旧结果不会写入新对话框。
-    if (pendingNodeTypes) await pendingNodeTypes;
-    if (!isCurrent()) return;
-    if (nodeTypesForbidden) {
-      nodeTypeState.value = "forbidden";
-      return;
-    }
-
-    async function read(): Promise<NodeTypeState> {
-      try {
-        if (!(await canReadDictionary("options"))) return "forbidden";
-        if (!isCurrent()) return "failed";
-        if (!typeId) {
-          const { code, data } = await getDictTypes({
-            status: "ACTIVE",
-            pageSize: 100
-          });
-          if (code !== 0) return nodeTypeFailure(undefined, code);
-          typeId = data.items.find(item => item.code === "node_type")?.id;
-          if (!typeId) return "empty";
-        }
-        const { code, data } = await getDictItems({
-          typeId,
-          status: "ACTIVE",
-          pageSize: 100
-        });
-        if (code !== 0) return nodeTypeFailure(undefined, code);
-        tableNodeTypeOptions.value = data.items
-          .filter(item => item.status === "ACTIVE")
-          .map(item => ({ label: item.label, value: item.code }));
-        return tableNodeTypeOptions.value.length ? "ready" : "empty";
-      } catch (error) {
-        const response = (
-          error as { response?: { status?: number; data?: { code?: number } } }
-        )?.response;
-        return nodeTypeFailure(response?.status, response?.data?.code);
-      }
-    }
-
-    const task = read();
-    pendingNodeTypes = task;
-    const state = await task;
-    pendingNodeTypes = undefined;
-    nodeTypesForbidden = state === "forbidden";
-    if (!isCurrent()) return;
-    nodeTypeOptions.value = state === "ready" ? tableNodeTypeOptions.value : [];
-    nodeTypeState.value = state;
+    // 对话框关闭后不再写回它的状态，表格仍可复用同一次请求取得的标签。
+    const state = await dict.ensureType("node_type");
+    if (generation === nodeTypeGeneration) nodeTypeState.value = state;
   }
 
   if (canRead) void loadNodeTypes();
@@ -168,10 +109,7 @@ export function useOrganizations() {
       align: "left",
       prop: "nodeTypeCode",
       minWidth: 130,
-      formatter: ({ nodeTypeCode }) =>
-        tableNodeTypeOptions.value.find(option => option.value === nodeTypeCode)
-          ?.label ??
-        (nodeTypeCode || "—")
+      formatter: ({ nodeTypeCode }) => dict.label("node_type", nodeTypeCode)
     },
     { label: "排序", prop: "sortOrder", align: "right", width: 72 },
     {
@@ -293,6 +231,7 @@ export function useOrganizations() {
           nodeTypeState: nodeTypeState.value,
           nodeTypeOptions: nodeTypeOptions.value,
           originalNodeType: row?.nodeTypeCode,
+          originalNodeLabel: dict.label("node_type", row?.nodeTypeCode),
           retryNodeTypes: () => {
             if (!closed) void loadNodeTypes(true);
           }

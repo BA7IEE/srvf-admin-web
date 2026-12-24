@@ -94,7 +94,8 @@ export type CreateMemberBody = {
 export type UpdateMemberBody = {
   realName?: string;
   nickname?: string | null;
-  gradeCode?: string;
+  /** 省略时保留原等级，显式传 null 时清空。 */
+  gradeCode?: string | null;
 };
 
 export type MemberMutationResult = Envelope<MemberItem>;

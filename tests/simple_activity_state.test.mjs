@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { simpleChangeChildren } from "../src/views/srvf/activities-domain/activities/simple/published-layout.ts";
 import {
   canReadAdminDraft, useLegacyDraftEditor, departmentFieldsChanged, departmentEditAllowed, activityFields, activityChanges, canKeepPreviousPlace, sameFields, templateSettings, templateHasOverrides, beijingInput, beijingIso, timeProblem, fieldsFromDraft, placeLabel, saveBody,
-  matchesTarget, recoveryStore, canEditPrimaryPlace, policyLine, reviewLabel
+  matchesTarget, recoveryStore, canEditPrimaryPlace, policyLine, reviewLabel, simpleDraftSaveAccess
 } from "../src/views/srvf/activities-domain/activities/simple/state.ts";
 
 const draft = {
@@ -18,6 +18,45 @@ const draft = {
     { roleCode: "meeting", visibilityCode: "staff", inline: { name: "集合", addressText: "集合地址", checkInEligible: true, radiusMeters: 30, coordinate: { longitude: 112, latitude: 23, coordinateSystemCode: "gcj02" }, instruction: "保留说明" } }
   ]
 };
+
+const ownDraft = { ...draft, statusCode: "draft", editable: true, review: null };
+const creationAccess = {
+  canUpdate: false,
+  canCreate: true,
+  creationOrganizationId: draft.organizationId,
+  accountInvalid: false
+};
+
+test("本人简单草稿可凭原组织创建权限保存，退回后可改，不能据此办理其他更新", () => {
+  assert.equal(simpleDraftSaveAccess(ownDraft, creationAccess), "create");
+  const returned = { ...ownDraft, selectedTemplateVersionId: "v5", review: { status: "returned" } };
+  assert.equal(simpleDraftSaveAccess(returned, creationAccess), "create");
+  assert.equal(saveBody(returned, fieldsFromDraft(returned)).organizationId, draft.organizationId);
+  for (const denied of [
+    { canCreate: false },
+    { creationOrganizationId: undefined },
+    { creationOrganizationId: "another" }
+  ]) {
+    assert.equal(simpleDraftSaveAccess(ownDraft, { ...creationAccess, ...denied }), null);
+  }
+});
+
+test("原有修改权限不依赖可发起组织，两条路径都尊重只读、待审、非草稿和账号切换", () => {
+  const update = { canCreate: false, canUpdate: true, accountInvalid: false };
+  assert.equal(simpleDraftSaveAccess(ownDraft, update), "update");
+  assert.equal(simpleDraftSaveAccess(ownDraft, { ...creationAccess, canUpdate: true }), "update");
+  for (const access of [creationAccess, update]) {
+    assert.equal(simpleDraftSaveAccess(ownDraft, { ...access, accountInvalid: true }), null);
+    for (const blocked of [
+      null,
+      { ...ownDraft, editable: false },
+      { ...ownDraft, statusCode: "published" },
+      { ...ownDraft, review: { status: "pending" } }
+    ]) {
+      assert.equal(simpleDraftSaveAccess(blocked, access), null);
+    }
+  }
+});
 
 test("Beijing timestamps round-trip independently of machine timezone, retaining milliseconds", () => {
   assert.equal(beijingInput(draft.startAt), "2026-12-01T09:00:00.123");

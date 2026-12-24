@@ -53,6 +53,7 @@ import {
   activityListPath,
   departmentEditAllowed,
   canReadAdminDraft,
+  simpleDraftSaveAccess,
   useLegacyDraftEditor,
   departmentFieldsChanged,
   activityFields,
@@ -114,6 +115,7 @@ const organizations = ref<{ value: string; label: string }[]>([]);
 const dict = useSrvfDictStoreHook();
 const userId = ref("");
 const organizationName = ref("");
+const creationOrganizationId = ref<string>();
 const loading = ref(false);
 const saving = ref(false);
 const editing = ref(false);
@@ -141,12 +143,17 @@ const uncertainTarget = ref<AdminSaveSimpleActivityDto | null>(null);
 const conflict = ref(false);
 const checking = ref(false);
 const reviewState = ref({ busy: false, locked: false, pending: false });
-const canSave = computed(
-  () =>
-    !!draft.value?.editable &&
-    hasPerms("activity.update.record") &&
-    !accountInvalid.value
+const saveAccess = computed(() =>
+  simpleDraftSaveAccess(draft.value, {
+    accountInvalid: accountInvalid.value,
+    canUpdate: hasPerms("activity.update.record"),
+    canCreate: hasPerms("activity.create.record"),
+    creationOrganizationId: creationOrganizationId.value
+  })
 );
+const canSave = computed(() => saveAccess.value !== null);
+// 场次、封面、报名表和其他设置各用独立接口，不能沿用简单草稿的创建权限。
+const canManageDraft = computed(() => saveAccess.value === "update");
 const departmentDirty = computed(() => {
   const a = departmentDraft.value;
   return (
@@ -283,6 +290,7 @@ async function load(edit = false, ownershipOnly = false) {
   startEditing.value = false;
   ownDraft.value = undefined;
   organizationName.value = "";
+  creationOrganizationId.value = undefined;
   editing.value = false;
   latest.value = null;
   uncertainTarget.value = null;
@@ -434,32 +442,43 @@ async function load(edit = false, ownershipOnly = false) {
     accountInvalid.value = false;
     if (result.code !== 0) throw new Error("未能读取有效草稿，请重试。");
     draft.value = reviewDraft(result.data, id.value);
+    // 组织选项已经由后端按当前成员的发起资格和创建权限过滤。
+    // 仅用创建权保存时必须等核对完成，原有修改权不依赖组织名称加载。
+    const checkCreationScope =
+      draft.value.editable &&
+      !!me.data.memberId &&
+      (!detail || mine) &&
+      hasPerms("activity.create.record") &&
+      !hasPerms("activity.update.record");
+    const organizationRequest = getSimpleOrganizations()
+      .then(({ code, data }) => {
+        if (round !== generation || accountInvalid.value) return;
+        if (code !== 0 || !Array.isArray(data)) throw new Error();
+        const option = data.find(
+          o => o.organizationId === result.data.organizationId
+        );
+        organizationName.value = option?.pathLabel ?? "";
+        if (checkCreationScope)
+          creationOrganizationId.value = option?.organizationId;
+      })
+      .catch(() => {
+        if (checkCreationScope && round === generation && !accountInvalid.value)
+          error.value = "暂时无法核对可发起的组织，请刷新状态后重试。";
+      });
+    if (checkCreationScope) {
+      await organizationRequest;
+      if (round !== generation || accountInvalid.value) return;
+    }
     // 提审组件在挂载时取回本标签页尚未收到结果的请求。先等锁恢复，再决定是否自动展开表单。
     if (edit) {
       await nextTick();
       if (round !== generation) return;
-      if (
-        draft.value &&
-        canSave.value &&
-        !reviewState.value.locked &&
-        draft.value.statusCode === "draft" &&
-        draft.value.review?.status !== "pending"
-      ) {
+      if (draft.value && canSave.value && !reviewState.value.locked) {
         Object.assign(fields, fieldsFromDraft(draft.value));
         editing.value = true;
       }
     }
     rememberOpenedDraft();
-    getSimpleOrganizations()
-      .then(({ data }) => {
-        if (round === generation)
-          organizationName.value =
-            data.find(o => o.organizationId === result.data.organizationId)
-              ?.pathLabel ?? "";
-      })
-      .catch(() => {
-        /* Draft remains readable if the optional organization label is unavailable. */
-      });
   } catch (e) {
     if (round === generation && prior && !accountInvalid.value) {
       draft.value = prior.draft;
@@ -484,7 +503,7 @@ async function startSession() {
     editing.value ||
     loading.value ||
     questionsPending.value ||
-    !canSave.value ||
+    !canManageDraft.value ||
     reviewState.value.locked
   )
     return;
@@ -494,7 +513,7 @@ async function startSession() {
     loading.value ||
     reviewState.value.locked ||
     !draft.value ||
-    !canSave.value ||
+    !canManageDraft.value ||
     !planningSource.value ||
     draft.value.review?.status === "pending" ||
     draft.value.statusCode !== "draft"
@@ -723,11 +742,7 @@ async function submit() {
     saving.value = false;
     return;
   }
-  if (
-    round !== generation ||
-    accountInvalid.value ||
-    reviewState.value.locked
-  ) {
+  if (round !== generation || !canSave.value || reviewState.value.locked) {
     saving.value = false;
     return;
   }
@@ -754,7 +769,8 @@ async function submit() {
   let sent = false;
   try {
     await verifyAccount();
-    if (round !== generation || accountInvalid.value) return;
+    if (round !== generation || !canSave.value || reviewState.value.locked)
+      return;
     sent = true;
     const result = await saveSimpleDraft(id.value, target);
     if (round !== generation || accountInvalid.value) return;
@@ -785,7 +801,15 @@ async function submit() {
     const response = (
       e as { response?: { status: number; data?: { code?: number } } }
     )?.response;
-    if (sent && response?.data?.code === 20255) {
+    if (
+      sent &&
+      saveAccess.value === "create" &&
+      (response?.status === 403 || response?.data?.code === 30100)
+    ) {
+      creationOrganizationId.value = undefined;
+      error.value =
+        "当前账号不能凭创建权限保存这份草稿。接手他人的草稿需要修改权限，本次输入已保留。";
+    } else if (sent && response?.data?.code === 20255) {
       conflict.value = true;
       error.value =
         "草稿已被其他操作修改，本次没有覆盖。请读取最新版本核对，本次编辑已保留。";
@@ -895,14 +919,7 @@ onBeforeUnmount(() => {
           @click="beginEdit"
           >编辑活动</el-button
         ><el-button
-          v-if="
-            planningSource &&
-            !editing &&
-            !ownDraft &&
-            canSave &&
-            draft?.statusCode === 'draft' &&
-            draft.review?.status !== 'pending'
-          "
+          v-if="planningSource && !editing && !ownDraft && canManageDraft"
           :disabled="loading || reviewState.locked || questionsPending"
           @click="startSession"
           >添加场次和岗位</el-button
@@ -1283,7 +1300,7 @@ onBeforeUnmount(() => {
           </el-descriptions>
         </el-card>
         <el-card
-          v-if="coverImageUrl || canSave"
+          v-if="coverImageUrl || canManageDraft"
           shadow="never"
           class="srvf-panel mb-3"
         >
@@ -1293,7 +1310,7 @@ onBeforeUnmount(() => {
           <ActivityCover
             :activity-id="id"
             :cover-url="coverImageUrl"
-            :editable="canSave && !reviewState.locked"
+            :editable="canManageDraft && !reviewState.locked"
             managed
           />
         </el-card>
@@ -1352,7 +1369,7 @@ onBeforeUnmount(() => {
           </el-descriptions>
         </el-card>
         <el-card
-          v-if="canSave && !reviewState.locked"
+          v-if="canManageDraft && !reviewState.locked"
           shadow="never"
           class="srvf-panel mb-3"
         >
@@ -1421,12 +1438,12 @@ onBeforeUnmount(() => {
             >
           </el-descriptions>
           <ActivitySetupLink
-            v-if="canSave && !reviewState.locked"
+            v-if="canManageDraft && !reviewState.locked"
             :activity-id="id"
             class="mt-3"
           />
           <p v-if="!canSave" class="mt-3">
-            只有发起人能修改草稿，且须有该组织的修改权限。审核中不能修改。{{
+            发起人可凭原组织的创建权限保存自己创建的草稿。接手他人的草稿需要修改权限。审核中不能修改。{{
               draft.selectedTemplateVersionId
                 ? "已选模板还需要处于启用状态。"
                 : ""

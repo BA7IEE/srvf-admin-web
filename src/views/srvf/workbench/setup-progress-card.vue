@@ -2,7 +2,7 @@
 import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { hasPerms } from "@/utils/auth";
-import { canReadDictionary } from "@/store/modules/srvfDict";
+import { canReadDictionaryTypes } from "@/store/modules/srvfDict";
 import { getDictTypes } from "@/api/srvf-dict";
 import { getOrgOptions } from "@/api/srvf-organization";
 import { getPositionOptions, getPositionRules } from "@/api/srvf-position";
@@ -104,7 +104,7 @@ async function probeAll() {
   await Promise.all(
     items.value.map(async item => {
       try {
-        if (item.key === "dict" && !(await canReadDictionary("type"))) return;
+        if (item.key === "dict" && !(await canReadDictionaryTypes())) return;
         item.configured = await item.probe();
       } catch {
         // 探测失败按「未知」处理:不误报未配置,该项不显示

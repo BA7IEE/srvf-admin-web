@@ -97,6 +97,18 @@ export type DictItem = {
   updatedAt: string;
 };
 
+/** 登录后按类型读取业务选项，停用项仅供历史记录回显。 */
+export type DictOption = Pick<
+  DictItem,
+  "code" | "label" | "status" | "sortOrder"
+>;
+
+export const getDictOptions = (typeCode: string) =>
+  http.request<Envelope<DictOption[]>>(
+    "get",
+    `/api/system/v1/dict-options/${encodeURIComponent(typeCode)}`
+  );
+
 /** 字典条目分页查询（后端 `typeId` 必填） */
 export type DictItemListQuery = {
   typeId: string;
