@@ -1,10 +1,15 @@
+import { getMyGlobalPermissions } from "@/api/srvf-authz";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { h, ref } from "vue";
 import dayjs from "dayjs";
 import { ElButton, ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
-import { hasPerms } from "@/utils/auth";
+import {
+  hasPerms,
+  isCurrentSessionEpoch,
+  recentSessionEpoch
+} from "@/utils/auth";
 import { addDialog, closeDialog } from "@/components/ReDialog";
 import { useSrvfList } from "@/srvf-kit";
 import { getOrganizations } from "@/api/srvf-organization";
@@ -32,6 +37,12 @@ import {
 } from "@/api/srvf-notification";
 
 type Option = { label: string; value: string };
+type SmsErrorResponse = {
+  status?: number;
+  data?: { code?: number; message?: string };
+};
+const previousSmsBusy =
+  "上次发布的短信仍在处理中，本次未提交，请稍后重新预览并确认";
 
 export function useNotifications() {
   const canRead = hasPerms("notification.read.record");
@@ -39,7 +50,6 @@ export function useNotifications() {
   const canUpdate = hasPerms("notification.update.record");
   const canDelete = hasPerms("notification.delete.record");
   const canPublish = hasPerms("notification.publish.record");
-  const canSendSms = hasPerms("notification.send.sms");
 
   const statusFilter = ref<string>("");
   const typeFilter = ref<string>("");
@@ -441,52 +451,137 @@ export function useNotifications() {
       .catch(() => {});
   }
 
-  /**
-   * 短信兜底:先 confirmed:false 预览 recipientCount(零发送)→ 二次确认计费 → confirmed:true 真发。
-   * 仅对「已发布 + 渠道含 sms」可用(按钮处已门控);受众为 0 时直接提示不进确认。
-   */
+  const smsBusy = ref(false);
+
+  function canSendRowSms(row: NotificationListItem) {
+    return (
+      hasPerms("notification.send.sms") &&
+      row.statusCode === "published" &&
+      row.channels?.includes("sms")
+    );
+  }
+
+  function smsProblem(
+    confirming: boolean,
+    response?: SmsErrorResponse,
+    logHint = ""
+  ) {
+    const status = response?.status;
+    const code = response?.data?.code;
+    // 24030 使用 HTTP 503，但指明通道未就绪。普通超时或网关错误不能据此推断提交失败。
+    if (code === 24030) {
+      message("短信服务未配置或未启用，请联系管理员核对", { type: "error" });
+      return;
+    }
+    if (code === 31013 && response?.data?.message === previousSmsBusy) {
+      message(previousSmsBusy, { type: "error", duration: 6000 });
+      return;
+    }
+    const rejected =
+      (status && status >= 400 && status < 500 && status !== 408) ||
+      (status === 200 && typeof code === "number" && code > 0 && code < 50000);
+    if (confirming && !rejected) {
+      message(
+        "短信提交结果暂时无法确认，请勿重复提交" +
+          (logHint || "。请联系管理员核对"),
+        { type: "warning", duration: 0, showClose: true, grouping: true }
+      );
+      return;
+    }
+    message(
+      bizErrorMessage(
+        { response },
+        confirming ? "短信提交失败" : "短信预览失败"
+      ),
+      { type: "error" }
+    );
+  }
+
+  // 整段只允许一次操作。确认请求没有可供客户端安全重放的操作键。
   async function openSendSms(row: NotificationListItem) {
-    let recipientCount = 0;
+    if (smsBusy.value || !canSendRowSms(row)) return;
+    const epoch = recentSessionEpoch.value;
+    smsBusy.value = true;
+    let confirming = false;
+    let logHint = "";
     try {
-      const { code, data } = await sendNotificationSms(row.id, false);
-      if (code !== 0) return;
-      recipientCount = data.recipientCount;
-    } catch (error: any) {
-      message(bizErrorMessage(error, "短信预览失败"), {
-        type: "error"
-      });
-      return;
-    }
-    if (recipientCount <= 0) {
-      message("无可发送收件人（可见且有手机的队员为 0）", { type: "warning" });
-      return;
-    }
-    ElMessageBox.confirm(
-      `预览：${recipientCount} 位可见且有手机号的队员，预计 ${recipientCount} 条计费。预览未发送；确认后才发起短信发送，不代表全部送达。确认发送？`,
-      "发送短信 · 计费确认",
-      {
-        confirmButtonText: `确认发送 ${recipientCount} 条`,
-        cancelButtonText: "取消",
-        type: "warning"
+      const preview = await sendNotificationSms(row.id, false);
+      if (!isCurrentSessionEpoch(epoch)) return;
+      if (preview?.code !== 0 || preview.data?.confirmed !== false)
+        return smsProblem(false, { status: 200, data: preview });
+      const { recipientCount } = preview.data;
+      if (!Number.isSafeInteger(recipientCount) || recipientCount < 0) {
+        message("短信预览人数有误，请重新预览", { type: "error" });
+        return;
       }
-    )
-      .then(async () => {
-        try {
-          const { code, data } = await sendNotificationSms(row.id, true);
-          if (code === 0) {
-            message(
-              `短信已发送:成功 ${data.sent} / 失败 ${data.failed} / 跳过 ${data.skipped}`,
-              { type: "success" }
-            );
-            onSearch();
-          }
-        } catch (error: any) {
-          message(bizErrorMessage(error, "短信发送失败"), {
-            type: "error"
-          });
+      if (recipientCount === 0) {
+        message("无可发送收件人（可见且有手机的队员为 0）", {
+          type: "warning"
+        });
+        return;
+      }
+      // 日志接口只认全局授权。趁用户确认时核对，未查到或尚未返回就不显示入口。
+      const logPermission = "sms-send-log.read.list";
+      if (hasPerms(logPermission)) {
+        void getMyGlobalPermissions()
+          .then(({ code, data }) => {
+            if (
+              code === 0 &&
+              Array.isArray(data?.permissions) &&
+              data.permissions.includes(logPermission)
+            )
+              logHint = "。可在「队务设置」的「短信日志」中核对通道记录";
+          })
+          .catch(() => {});
+      }
+      const action = await ElMessageBox.confirm(
+        `预览：${recipientCount} 位可见且有手机号的队员，预计 ${recipientCount} 条计费。预览未发送，确认后由系统在后台处理，不代表全部送达。确认发送？`,
+        "发送短信 · 计费确认",
+        {
+          confirmButtonText: `确认发送 ${recipientCount} 条`,
+          cancelButtonText: "取消",
+          type: "warning"
         }
-      })
-      .catch(() => {});
+      ).catch(() => null);
+      if (action !== "confirm" || !isCurrentSessionEpoch(epoch)) return;
+      if (!canSendRowSms(row)) {
+        message("当前无法发送短信，请刷新后核对", { type: "error" });
+        return;
+      }
+
+      confirming = true;
+      const result = await sendNotificationSms(row.id, true);
+      if (!isCurrentSessionEpoch(epoch)) return;
+      if (result?.code !== 0 || result.data?.confirmed !== true)
+        return smsProblem(true, { status: 200, data: result }, logHint);
+      const { sent, failed, skipped } = result.data;
+      // 新入队任务可全为零，旧版首轮统计也不能当成最终送达结果。
+      const summary =
+        [sent, failed, skipped].every(n => Number.isSafeInteger(n) && n >= 0) &&
+        sent + failed + skipped > 0
+          ? `。当前统计：已提交通道 ${sent} 条、尚未确认成功 ${failed} 条、跳过 ${skipped} 条，不代表最终送达情况`
+          : "";
+      message(
+        "短信发送请求已提交，系统将在后台处理，请勿重复提交" +
+          summary +
+          logHint,
+        {
+          type: failed > 0 ? "warning" : "success",
+          duration: 8000,
+          showClose: true
+        }
+      );
+      onSearch();
+    } catch (error) {
+      if (isCurrentSessionEpoch(epoch))
+        smsProblem(
+          confirming,
+          (error as { response?: SmsErrorResponse })?.response,
+          logHint
+        );
+    } finally {
+      smsBusy.value = false;
+    }
   }
 
   function handleDelete(row: NotificationListItem) {
@@ -515,7 +610,8 @@ export function useNotifications() {
     canUpdate,
     canDelete,
     canPublish,
-    canSendSms,
+    canSendRowSms,
+    smsBusy,
     loading,
     statusFilter,
     statusOptions,

@@ -32,7 +32,8 @@ const {
   canUpdate,
   canDelete,
   canPublish,
-  canSendSms,
+  canSendRowSms,
+  smsBusy,
   loading,
   statusFilter,
   statusOptions,
@@ -52,14 +53,6 @@ const {
   handleSizeChange,
   handleCurrentChange
 } = useNotifications();
-
-function canSendRowSms(row: NotificationListItem) {
-  return (
-    canSendSms &&
-    row.statusCode === "published" &&
-    row.channels?.includes("sms")
-  );
-}
 
 function canManagePublished(row: NotificationListItem) {
   return (canPublish && row.statusCode === "published") || canSendRowSms(row);
@@ -182,6 +175,7 @@ onMounted(() => {
             </template>
             <el-dropdown-item
               v-if="canSendRowSms(row)"
+              :disabled="smsBusy"
               @click="openSendSms(row)"
             >
               发送短信（按条计费）
