@@ -90,6 +90,26 @@ test("已登录且无字典权限时按类型去重，停用项只回显，启�
   ]);
 });
 
+test("仅有部分字典管理权限也能加载完整选项，不额外查询全局授权", async () => {
+  const data = Array.from({ length: 105 }, (_, i) => ({
+    code: "type-" + i,
+    label: "类别" + i,
+    status: i === 103 ? "INACTIVE" : "ACTIVE",
+    sortOrder: i
+  }));
+  for (const permissions of [[typePermission], ["dict.read.item"]]) {
+    const { dict, calls } = fixture({
+      permissions,
+      read: () => ({ code: 0, data })
+    });
+    await dict.ensureTypes(["node_type", "node_type"]);
+    assert.deepEqual(calls, [["get", "/api/system/v1/dict-options/node_type"]]);
+    assert.equal(dict.label("node_type", "type-103"), "类别103");
+    assert.equal(dict.options("node_type").length, 104);
+    assert.equal(dict.options("node_type").at(-1).value, "type-104");
+  }
+});
+
 test("未登录不发请求，登录后将类型编码为单个路径参数", async () => {
   const { dict, calls, epoch, session } = fixture();
   session.accessToken = "";

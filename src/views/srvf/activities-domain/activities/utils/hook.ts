@@ -13,6 +13,7 @@ import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
 import { useSrvfList, useActionStates } from "@/srvf-kit";
+import { fetchAllPages } from "@/srvf-kit/composables/fetchAllPages";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import ActivityForm, {
   type ActivityFormModel,
@@ -101,13 +102,67 @@ export function useActivities() {
   // 后端按组织授权范围过滤，无授权时只列本人发起的活动，并保留 Q-A7 状态限制。
   // 写操作按真实 RBAC 码做按钮级显隐（SUPER_ADMIN 拥有全部码故全部可见）。
   const canUpdate = hasPerms("activity.update.record");
+  const canCreate = hasPerms("activity.create.record");
   const canDelete = hasPerms("activity.delete.record");
   const canPublish = hasPerms("activity.publish.record");
   const canCancel = hasPerms("activity.cancel.record");
   const canComplete = hasPerms("activity.complete.record");
   // 列表中可见的活动可通过标题进入详情，办理操作按各自权限显示。
   const canAct =
-    canUpdate || canDelete || canPublish || canCancel || canComplete;
+    canUpdate ||
+    canCreate ||
+    canDelete ||
+    canPublish ||
+    canCancel ||
+    canComplete;
+  const ownDraftIds = ref(new Set<string>());
+
+  function canEdit(row: ActivityItem) {
+    return (
+      canUpdate ||
+      (canCreate && row.statusCode === "draft" && ownDraftIds.value.has(row.id))
+    );
+  }
+
+  // 列表项没有发起人字段。混合授权下可能看到别人的草稿，按“我发起的”核对。
+  async function loadOwnDrafts(rows: ActivityItem[], isCurrent: () => boolean) {
+    ownDraftIds.value.clear();
+    if (!canCreate || canUpdate) return;
+    const visibleDrafts = rows.filter(row => row.statusCode === "draft");
+    if (!visibleDrafts.length) return;
+    try {
+      const onlyMine =
+        initiatedByMe.value || !(canPublish || canCancel || canComplete);
+      // 只查本页草稿覆盖的开始时间，翻页后不再继续旧查询。
+      const starts = visibleDrafts.map(row => row.startAt).sort();
+      const [organizations, drafts] = await Promise.all([
+        getSimpleOrganizations(),
+        onlyMine
+          ? { items: visibleDrafts }
+          : fetchAllPages((page, pageSize) => {
+              if (!isCurrent()) throw Error("筛选条件已改变");
+              return getActivities({
+                page,
+                pageSize,
+                initiatedByMe: true,
+                statusCode: "draft",
+                dateFrom: starts[0],
+                dateTo: starts.at(-1),
+                q: appliedName.value || undefined
+              });
+            })
+      ]);
+      if (!isCurrent() || organizations.code !== 0) return;
+      const allowed = new Set(organizations.data.map(o => o.organizationId));
+      ownDraftIds.value = new Set(
+        drafts.items
+          .filter(row => allowed.has(row.organizationId))
+          .map(row => row.id)
+      );
+    } catch {
+      // 无法确认发起人或组织范围时，仍可通过标题查看活动。
+    }
+  }
 
   /** 下拉选项（懒加载；空数组 = 表单退化为文本输入） */
   const activityTypeOptions = ref<ActivityOption[]>([]);
@@ -172,12 +227,15 @@ export function useActivities() {
     }),
     clearRowsOnLoad: true,
     errorMessage: "加载活动列表失败",
-    onLoaded: () => {
+    onLoaded: (rows, isCurrent) => {
       const lastPage = Math.max(
         1,
         Math.ceil(pagination.total / pagination.pageSize)
       );
-      if (pagination.currentPage <= lastPage) return;
+      if (pagination.currentPage <= lastPage) {
+        void loadOwnDrafts(rows, isCurrent);
+        return;
+      }
 
       // Only an accepted success can prove the saved page no longer exists.
       pagination.currentPage = lastPage;
@@ -416,7 +474,7 @@ export function useActivities() {
 
   /** 编辑时读取完整活动详情，按实际变更提交。 */
   async function editActivity(row: ActivityItem) {
-    if (!canUpdate) return;
+    if (!canEdit(row)) return;
     if (row.statusCode === "draft")
       return router.push({
         path: simpleDraftPath(row.id),
@@ -603,7 +661,7 @@ export function useActivities() {
   }
 
   return {
-    canUpdate,
+    canEdit,
     canDelete,
     canPublish,
     canCancel,

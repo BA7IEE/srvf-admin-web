@@ -10,6 +10,7 @@ import {
 } from "vue";
 import { ElMessageBox } from "element-plus";
 import { getAdminMe } from "@/api/user";
+import { getSimpleOrganizations } from "@/api/srvf-simple-activity";
 import { hasPerms } from "@/utils/auth";
 import { bizErrorMessage } from "@/api/srvf-error";
 import {
@@ -92,7 +93,7 @@ async function readMetric() {
   metric.value = data;
 }
 async function chooseMetric() {
-  if (needsProtection.value || !editable.value) return;
+  if (needsProtection.value || !canEditMetric.value) return;
   busy.value = true;
   error.value = notice.value = "";
   try {
@@ -130,8 +131,39 @@ const remainingPositions = ref(0);
 const error = ref(""),
   notice = ref("");
 const pending = computed(() => props.detail.publishReview.status === "pending");
+const creationOrganizationId = ref<string>();
+// 父页已核对当前发起人。用创建权续编时，原承办组织还须在本人可发起范围内。
+async function checkCreationScope() {
+  if (
+    pending.value ||
+    hasPerms("activity.update.record") ||
+    !hasPerms("activity.create.record")
+  )
+    return;
+  const { code, data } = await getSimpleOrganizations();
+  if (!active) return;
+  if (code !== 0 || !Array.isArray(data))
+    throw new DraftIssue("暂时无法核对可发起的组织，请刷新状态后重试。");
+  creationOrganizationId.value = data.find(
+    org => org.organizationId === activity.value.organizationId
+  )?.organizationId;
+}
+const canEditDraft = computed(
+  () =>
+    hasPerms("activity.update.record") ||
+    (hasPerms("activity.create.record") &&
+      !!creationOrganizationId.value &&
+      creationOrganizationId.value === activity.value.organizationId)
+);
 const editable = computed(
-  () => !pending.value && !stale.value && hasPerms("activity.update.record")
+  () =>
+    activity.value.statusCode === "draft" &&
+    !pending.value &&
+    !stale.value &&
+    canEditDraft.value
+);
+const canEditMetric = computed(
+  () => editable.value && hasPerms("activity.update.record")
 );
 // 从单场草稿临时打开的添加页，不能在此改走多场提审。
 const addingFromSingle = ref(!!props.addSessionOnOpen);
@@ -258,9 +290,16 @@ async function loadPage(target: number) {
   busy.value = true;
   error.value = "";
   try {
-    await Promise.all([readSessions(target), readMetric()]);
+    await Promise.all([
+      readSessions(target),
+      readMetric(),
+      checkCreationScope()
+    ]);
   } catch (e) {
-    error.value = bizErrorMessage(e, "场次读取失败，请刷新。");
+    error.value =
+      e instanceof DraftIssue
+        ? e.message
+        : bizErrorMessage(e, "暂时无法读取草稿，请刷新状态后重试。");
     stale.value = true;
   } finally {
     busy.value = false;
@@ -388,17 +427,19 @@ async function perform(kind: "save" | "submit" | "position") {
   let sent = false,
     completed = false;
   try {
-    const state = await current();
+    const [state] = await Promise.all([current(), checkCreationScope()]);
     if (
       !active ||
       !editable.value ||
       state.publishReview.status === "pending" ||
-      state.activity.updatedAt !== activity.value.updatedAt
+      state.activity.updatedAt !== activity.value.updatedAt ||
+      state.activity.organizationId !== activity.value.organizationId
     ) {
       stale.value = true;
       throw new DraftIssue("草稿或审核状态有变化，请刷新核对后再操作。");
     }
     const mode = editing.value;
+    if (mode === "metric" && !canEditMetric.value) return;
     sent = true;
     if (kind === "submit") {
       const result = await submitManagedDraft(id);
@@ -492,8 +533,8 @@ async function refresh() {
       :closable="false"
     />
     <el-alert
-      v-if="!pending && !hasPerms('activity.update.record')"
-      title="当前账号只能在这里查看。如需修改，请联系活动管理员。"
+      v-if="!pending && !busy && !stale && !canEditDraft"
+      title="当前账号只能查看。请联系管理员核对承办组织的活动创建或修改权限。"
       type="info"
       :closable="false"
     />
@@ -837,7 +878,7 @@ async function refresh() {
               : "请在提交审核前选好成果要求。"
           }}</span>
           <el-button
-            v-if="editable && metric"
+            v-if="canEditMetric && metric"
             :disabled="needsProtection"
             @click="chooseMetric"
             >选择成果要求</el-button
