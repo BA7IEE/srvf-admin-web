@@ -101,6 +101,15 @@ test("未登录不发请求，登录后将类型编码为单个路径参数", as
   assert.deepEqual(calls, [["get", "/api/system/v1/dict-options/a%2Fb"]]);
 });
 
+test("访问凭证到期且仍能续签时，字典请求交由现有 HTTP 层处理", async () => {
+  const { dict, calls, session } = fixture();
+  delete session.accessToken;
+  session.refreshToken = "refresh-fixture";
+  assert.equal(await dict.ensureType("node_type"), "ready");
+  assert.deepEqual(calls, [["get", "/api/system/v1/dict-options/node_type"]]);
+  assert.equal(dict.options("node_type").length, 2);
+});
+
 test("只剩停用项也能回显，空列表不会重复请求", async () => {
   const { dict, calls } = fixture({
     read: path => ({

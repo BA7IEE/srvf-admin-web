@@ -82,7 +82,12 @@ export const useSrvfDictStore = defineStore("srvf-dict", {
         this.activeOptionsByType = Object.create(null);
         pendingOptions.clear();
       }
-      if (!isCurrentSessionEpoch(epoch) || !getToken()?.accessToken)
+      // 访问凭证到期时仍由现有 HTTP 层统一续签，避免首次加载误报无权。
+      const token = getToken();
+      if (
+        !isCurrentSessionEpoch(epoch) ||
+        (!token?.accessToken && !token?.refreshToken)
+      )
         return Promise.resolve("forbidden");
       const cached = this.activeOptionsByType[typeCode];
       if (cached) return Promise.resolve(cached.length ? "ready" : "empty");
