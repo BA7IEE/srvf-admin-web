@@ -2,6 +2,7 @@
 import Motion from "./utils/motion";
 import { useRoute, useRouter } from "vue-router";
 import { message } from "@/utils/message";
+import { bizErrorMessage, friendlyText } from "@/api/srvf-error";
 import { loginRules } from "./utils/rule";
 import { ref, toRaw, reactive } from "vue";
 import { debounce } from "@pureadmin/utils";
@@ -74,11 +75,12 @@ const onLogin = async (formEl: FormInstance | undefined) => {
             message("登录成功", { type: "success" });
           });
         })
-        .catch(reason => {
+        .catch((reason: unknown) => {
+          // 登录动作通常只传回错误文案，网络错误和技术信息仍用统一提示。
           loginError.value =
             reason === "账号或密码错误"
               ? "账号或密码错误，请核对后重试"
-              : "登录失败";
+              : friendlyText(reason, bizErrorMessage(reason, "登录失败"));
         })
         .finally(() => {
           disabled.value = false;

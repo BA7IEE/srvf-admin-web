@@ -5,7 +5,7 @@ import type { FormRules } from "element-plus";
 import { SrvfRemoteSelect } from "@/srvf-kit";
 import { RESOURCE_TYPE_LABEL } from "@/api/srvf-authz";
 import type { RoleOptionItem } from "@/api/srvf-role";
-import type { UserOptionItem } from "@/api/srvf-user";
+import type { createPrincipalSearch } from "./utils/create-binding";
 import MemberSearchSelect from "@/views/srvf/components/member-search-select.vue";
 import type { OrgOptionItem } from "@/api/srvf-organization";
 import type { ActivityOptionItem } from "@/api/srvf-activity";
@@ -40,8 +40,7 @@ const props = withDefaults(
     formInline?: RoleBindingFormModel;
     principalLabel?: string;
     roleOptions?: RoleOptionItem[];
-    userOptions?: UserOptionItem[];
-    positionAssignmentOptions?: Array<{ id: string; label: string }>;
+    principalSearch: ReturnType<typeof createPrincipalSearch>;
     orgOptions?: OrgOptionItem[];
     activityOptions?: ActivityOptionItem[];
     /** 预检 conflicts（beforeSure 校验不通过时写回,同一份 options.props,响应式内联展示） */
@@ -62,8 +61,6 @@ const props = withDefaults(
       note: ""
     }),
     roleOptions: () => [],
-    userOptions: () => [],
-    positionAssignmentOptions: () => [],
     orgOptions: () => [],
     activityOptions: () => [],
     conflicts: () => []
@@ -72,6 +69,14 @@ const props = withDefaults(
 
 const form = props.formInline;
 const formRef = ref();
+const principal = props.principalSearch.state;
+function resetPrincipal() {
+  form.principalId = "";
+  props.principalSearch.reset();
+}
+function searchPrincipal(q: string) {
+  return props.principalSearch.search(form.principalType, q);
+}
 
 /** SrvfRemoteSelect 吃 {value,label}；本页 activityOptions 是 {id,label}（对齐 el-option :value="opt.id" 原写法） */
 const activitySelectOptions = computed(() =>
@@ -195,7 +200,7 @@ defineExpose({ getRef });
             v-model="form.principalType"
             :disabled="!!props.principalLabel"
             class="w-full"
-            @change="form.principalId = ''"
+            @change="resetPrincipal"
           >
             <el-option label="队员" value="MEMBER" />
             <el-option label="用户" value="USER" />
@@ -214,32 +219,28 @@ defineExpose({ getRef });
             v-model="form.principalId"
           />
           <el-select
-            v-else-if="form.principalType === 'USER'"
-            v-model="form.principalId"
-            filterable
-            placeholder="选择用户"
-            class="w-full"
-          >
-            <el-option
-              v-for="opt in props.userOptions"
-              :key="opt.id"
-              :label="
-                opt.label === opt.username
-                  ? opt.label
-                  : `${opt.label}（${opt.username}）`
-              "
-              :value="opt.id"
-            />
-          </el-select>
-          <el-select
             v-else
+            :key="form.principalType"
             v-model="form.principalId"
             filterable
-            placeholder="选择任职记录"
+            remote
+            clearable
+            value-on-clear=""
+            :remote-method="searchPrincipal"
+            :loading="principal.loading"
+            :no-data-text="
+              principal.failed ? '读取失败，请重新搜索' : '没有匹配的记录'
+            "
+            :placeholder="
+              form.principalType === 'USER'
+                ? '搜索用户名、昵称、邮箱或手机号'
+                : '搜索队员姓名、编号、职务或组织'
+            "
             class="w-full"
+            @visible-change="open => open && searchPrincipal('')"
           >
             <el-option
-              v-for="opt in props.positionAssignmentOptions"
+              v-for="opt in principal.options"
               :key="opt.id"
               :label="opt.label"
               :value="opt.id"
