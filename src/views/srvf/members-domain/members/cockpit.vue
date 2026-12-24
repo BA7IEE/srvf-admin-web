@@ -10,6 +10,8 @@ import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
 import { useMediaQuery } from "@vueuse/core";
 import { message } from "@/utils/message";
+import MemberPhoneChange from "./MemberPhoneChange.vue";
+import { useUserStoreHook } from "@/store/modules/user";
 import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
 import { PureTableBar } from "@/components/RePureTableBar";
@@ -207,6 +209,13 @@ async function fetchLinkedAccountDetail() {
 
 /* --------------- Tab：账号（队员账号闭环；字段随 fetchDetail 一并到手，无需单独 GET） --------------- */
 /** 开号/退号重开码（绑 ops-admin，与本页其余按钮的 biz-admin 归属不同，单独判显隐） */
+const canChangeLoginPhone = computed(
+  () =>
+    activeTab.value === "account" &&
+    detail.value?.status === "ACTIVE" &&
+    useUserStoreHook().roles.includes("SUPER_ADMIN") &&
+    hasPerms("member.change.login-phone")
+);
 const canGrantAccount = hasPerms("member.grant.account");
 /** 绑定/解绑码（同上绑 ops-admin） */
 const canBindAccount = hasPerms("member.bind.account");
@@ -326,7 +335,7 @@ function handleUnbindAccount() {
 async function handleReopenAccount() {
   const phone = await promptForPhone(
     "作废旧账号并重新开通",
-    `「${formatVisibleMember(detail.value)}」的旧账号将作废。请输入用于重新开通的新手机号（须与原手机号不同）。`
+    `「${formatVisibleMember(detail.value)}」的旧账号将作废，原账号授权不会转移，原手机号可能继续占用。仅需换号请取消并联系超级管理员办理「更换登录手机号」。如确需重新开通，请输入另一手机号。`
   );
   if (!phone) return;
   try {
@@ -803,7 +812,7 @@ onMounted(() => {
           type="primary"
           @click="editProfile"
         >
-          {{ profileData ? "编辑档案" : "完善档案" }}
+          {{ profileData ? "编辑档案" : "新建档案" }}
         </el-button>
         <el-button
           v-if="canViewAccess()"
@@ -992,7 +1001,7 @@ onMounted(() => {
                 v-else-if="profileReadStatus === 'ready'"
                 class="profile-pane__read-state"
               >
-                <span>该队员尚未填写扩展档案</span>
+                <span>尚未建立个人档案，有一项已核实的资料即可建档</span>
                 <el-button
                   v-if="profileCanCreate"
                   type="primary"
@@ -1842,6 +1851,13 @@ onMounted(() => {
                   >
                     权限与职务
                   </el-button>
+                  <MemberPhoneChange
+                    v-if="canChangeLoginPhone && detail.userId"
+                    :key="detail.userId"
+                    :member-id="memberId"
+                    :user-id="detail.userId"
+                    @updated="fetchDetail"
+                  />
                   <el-dropdown
                     v-if="canChangeLinkedAccount"
                     trigger="click"

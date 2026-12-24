@@ -105,11 +105,15 @@ const events = [
   "permission.delete",
   "permission.update",
   "phone.bind.self",
+  "phone.change.by-admin",
   "phone.clear.by-admin",
+  "phone.isolate.by-admin",
   "phone.rebind.self",
+  "phone.verify-request.by-admin",
   "position-assignment.create",
   "position-assignment.revoke",
   "profile.read.other",
+  "profile.write",
   "rbac-role.create",
   "rbac-role.delete",
   "rbac-role.update",
@@ -245,8 +249,8 @@ const resources = [
   "wecom_setting"
 ];
 
-test("174 种审计操作与记录类型逐项翻译，按中文查询仍能匹配原值", () => {
-  assert.equal(auditEvents.size, 174);
+test("178 种审计操作与记录类型逐项翻译，按中文查询仍能匹配原值", () => {
+  assert.equal(auditEvents.size, 178);
   for (const [keys, options, label] of [
     [events, auditEvents, eventLabel],
     [resources, auditResources, auditResourceLabel]
