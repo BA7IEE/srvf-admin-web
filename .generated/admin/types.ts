@@ -3,7 +3,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:44556c6eab68185efca96bffd9b125bcc32f764eac8518136087f312ef99ce7e
+// inputDigest: sha256:dd297beb68185667670a9cfe55ee0d7c1758bf74b69378af0849fb673664fe1b
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, IdParamDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -2000,41 +2000,41 @@ export interface CreateMemberDto {
 }
 
 export interface CreateMemberProfileDto {
-  "genderCode": string;
-  "birthDate": string;
-  "documentTypeCode": string;
-  "documentNumber": string;
-  "mobile": string;
-  "email": string;
-  "privacyConsentSigned": boolean;
-  "ethnicityCode"?: string;
-  "politicalStatusCode"?: string;
-  "isVeteran"?: boolean;
-  "maritalStatusCode"?: string;
-  "educationCode"?: string;
-  "major"?: string;
-  "workNatureCode"?: string;
-  "residenceArea"?: string;
-  "workArea"?: string;
-  "landline"?: string;
-  "qq"?: string;
-  "wechat"?: string;
-  "heightCm"?: number;
-  "weightKg"?: number;
-  "bloodTypeCode"?: string;
-  "eyesight"?: string;
-  "medicalNotes"?: MedicalNoteItemDto[];
-  "hasVehicle"?: boolean;
-  "vehicleType"?: string;
-  "exerciseFrequencyCode"?: string;
-  "exerciseSportCode"?: string;
-  "exerciseMethods"?: string[];
-  "firstAidKnowledgeCode"?: string;
-  "firstAidSkills"?: string[];
-  "otherSkills"?: string;
-  "noCriminalRecordSigned"?: boolean;
-  "privacyConsentSignedAt"?: string;
-  "volunteerNo"?: string;
+  "genderCode"?: string | null;
+  "birthDate"?: string | null;
+  "documentTypeCode"?: string | null;
+  "documentNumber"?: string | null;
+  "mobile"?: string | null;
+  "email"?: string | null;
+  "privacyConsentSigned"?: boolean | null;
+  "ethnicityCode"?: string | null;
+  "politicalStatusCode"?: string | null;
+  "isVeteran"?: boolean | null;
+  "maritalStatusCode"?: string | null;
+  "educationCode"?: string | null;
+  "major"?: string | null;
+  "workNatureCode"?: string | null;
+  "residenceArea"?: string | null;
+  "workArea"?: string | null;
+  "landline"?: string | null;
+  "qq"?: string | null;
+  "wechat"?: string | null;
+  "heightCm"?: number | null;
+  "weightKg"?: number | null;
+  "bloodTypeCode"?: string | null;
+  "eyesight"?: string | null;
+  "medicalNotes"?: MedicalNoteItemDto[] | null;
+  "hasVehicle"?: boolean | null;
+  "vehicleType"?: string | null;
+  "exerciseFrequencyCode"?: string | null;
+  "exerciseSportCode"?: string | null;
+  "exerciseMethods"?: string[] | null;
+  "firstAidKnowledgeCode"?: string | null;
+  "firstAidSkills"?: string[] | null;
+  "otherSkills"?: string | null;
+  "noCriminalRecordSigned"?: boolean | null;
+  "privacyConsentSignedAt"?: string | null;
+  "volunteerNo"?: string | null;
 }
 
 export interface CreateMembershipDto {
@@ -2294,6 +2294,20 @@ export interface GrantMemberAccountResponseDto {
   "phoneVerifiedAt": string;
   "role": "SUPER_ADMIN" | "ADMIN" | "USER";
   "memberId": string;
+}
+
+export interface GroupRosterMemberDto {
+  "memberNo": string;
+  "realName": string;
+  "gradeLabel": string | null;
+  "departmentName": string | null;
+  "groupName": string;
+}
+
+export interface GroupRosterOptionDto {
+  "groupId": string;
+  "groupName": string;
+  "departmentName": string;
 }
 
 export interface IdCardImageUrlResponseDto {
@@ -2582,44 +2596,88 @@ export interface MemberParticipationSummaryDto {
   "ledgerTotals": MemberParticipationLedgerTotalsDto;
 }
 
+export interface MemberPhoneChallengeResponseDto {
+  "expiresInSeconds": number;
+}
+
+export interface MemberPhoneChangeDto {
+  "memberNo": string;
+  "expectedVersion": string;
+  "stepUpToken": string;
+  "operationKey": string;
+  "phone": string;
+  "reason": "NORMAL" | "LOST" | "SUSPECTED";
+  "identityCheck": "ORIGINAL_DOCUMENT" | "TEAM_ID_AND_WITNESS";
+  "accessReviewed": boolean;
+}
+
+export interface MemberPhoneIsolationDto {
+  "memberNo": string;
+  "expectedVersion": string;
+  "stepUpToken": string;
+}
+
+export interface MemberPhoneReviewDto {
+  "operationKey"?: string;
+}
+
+export interface MemberPhoneReviewResponseDto {
+  "userId": string;
+  "memberNo": string;
+  "realName": string;
+  "maskedPhone": string;
+  "disabled": boolean;
+  "isolated": boolean;
+  "isolationVersion": string | null;
+  "wechatBound": boolean;
+  "wecomBound": boolean;
+  "wechatMasked": string | null;
+  "wecomMasked": string | null;
+  "wecomBoundAt": string | null;
+  "roleNames": string[];
+  "expectedVersion": string;
+  "verification": "NONE" | "PENDING" | "VERIFIED" | "INVALID" | "APPLIED";
+}
+
 export interface MemberProfileResponseDto {
   "id": string;
   "memberId": string;
-  "genderCode": string;
-  "birthDate": Record<string, unknown> | null;
-  "documentTypeCode": string;
-  "documentNumber": string;
-  "ethnicityCode"?: Record<string, unknown> | null;
-  "politicalStatusCode"?: Record<string, unknown> | null;
-  "isVeteran"?: Record<string, unknown> | null;
-  "maritalStatusCode"?: Record<string, unknown> | null;
-  "educationCode"?: Record<string, unknown> | null;
-  "major"?: Record<string, unknown> | null;
-  "workNatureCode"?: Record<string, unknown> | null;
-  "residenceArea"?: Record<string, unknown> | null;
-  "workArea"?: Record<string, unknown> | null;
-  "mobile": string;
-  "landline"?: Record<string, unknown> | null;
-  "email"?: Record<string, unknown> | null;
-  "qq"?: Record<string, unknown> | null;
-  "wechat"?: Record<string, unknown> | null;
-  "heightCm"?: Record<string, unknown> | null;
-  "weightKg"?: Record<string, unknown> | null;
-  "bloodTypeCode"?: Record<string, unknown> | null;
-  "eyesight"?: Record<string, unknown> | null;
+  "sensitiveMasked": boolean;
+  "genderCode": string | null;
+  "birthDate": string | null;
+  "documentTypeCode": string | null;
+  "documentNumber": string | null;
+  "ethnicityCode"?: string | null;
+  "politicalStatusCode"?: string | null;
+  "isVeteran"?: boolean | null;
+  "maritalStatusCode"?: string | null;
+  "educationCode"?: string | null;
+  "major"?: string | null;
+  "workNatureCode"?: string | null;
+  "residenceArea"?: string | null;
+  "workArea"?: string | null;
+  "mobile": string | null;
+  "landline"?: string | null;
+  "email"?: string | null;
+  "qq"?: string | null;
+  "wechat"?: string | null;
+  "heightCm"?: number | null;
+  "weightKg"?: number | null;
+  "bloodTypeCode"?: string | null;
+  "eyesight"?: string | null;
   "medicalNotes"?: MedicalNoteItemDto[] | null;
-  "hasVehicle"?: Record<string, unknown> | null;
-  "vehicleType"?: Record<string, unknown> | null;
-  "exerciseFrequencyCode"?: Record<string, unknown> | null;
-  "exerciseSportCode"?: Record<string, unknown> | null;
+  "hasVehicle"?: boolean | null;
+  "vehicleType"?: string | null;
+  "exerciseFrequencyCode"?: string | null;
+  "exerciseSportCode"?: string | null;
   "exerciseMethods": string[];
-  "firstAidKnowledgeCode"?: Record<string, unknown> | null;
+  "firstAidKnowledgeCode"?: string | null;
   "firstAidSkills": string[];
-  "otherSkills"?: Record<string, unknown> | null;
-  "noCriminalRecordSigned"?: Record<string, unknown> | null;
-  "privacyConsentSigned": boolean;
-  "privacyConsentSignedAt"?: Record<string, unknown> | null;
-  "volunteerNo"?: Record<string, unknown> | null;
+  "otherSkills"?: string | null;
+  "noCriminalRecordSigned"?: boolean | null;
+  "privacyConsentSigned": boolean | null;
+  "privacyConsentSignedAt"?: string | null;
+  "volunteerNo"?: string | null;
   "createdAt": string;
   "updatedAt": string;
 }
@@ -3601,41 +3659,42 @@ export interface UpdateMemberDto {
 }
 
 export interface UpdateMemberProfileDto {
-  "genderCode"?: string;
-  "birthDate"?: string;
-  "documentTypeCode"?: string;
-  "documentNumber"?: string;
-  "ethnicityCode"?: string;
-  "politicalStatusCode"?: string;
-  "isVeteran"?: boolean;
-  "maritalStatusCode"?: string;
-  "educationCode"?: string;
-  "major"?: string;
-  "workNatureCode"?: string;
-  "residenceArea"?: string;
-  "workArea"?: string;
-  "mobile"?: string;
-  "landline"?: string;
-  "email"?: string;
-  "qq"?: string;
-  "wechat"?: string;
-  "heightCm"?: number;
-  "weightKg"?: number;
-  "bloodTypeCode"?: string;
-  "eyesight"?: string;
-  "medicalNotes"?: MedicalNoteItemDto[];
-  "hasVehicle"?: boolean;
-  "vehicleType"?: string;
-  "exerciseFrequencyCode"?: string;
-  "exerciseSportCode"?: string;
-  "exerciseMethods"?: string[];
-  "firstAidKnowledgeCode"?: string;
-  "firstAidSkills"?: string[];
-  "otherSkills"?: string;
-  "noCriminalRecordSigned"?: boolean;
-  "privacyConsentSigned"?: boolean;
-  "privacyConsentSignedAt"?: string;
-  "volunteerNo"?: string;
+  "genderCode"?: string | null;
+  "birthDate"?: string | null;
+  "documentTypeCode"?: string | null;
+  "documentNumber"?: string | null;
+  "mobile"?: string | null;
+  "email"?: string | null;
+  "privacyConsentSigned"?: boolean | null;
+  "ethnicityCode"?: string | null;
+  "politicalStatusCode"?: string | null;
+  "isVeteran"?: boolean | null;
+  "maritalStatusCode"?: string | null;
+  "educationCode"?: string | null;
+  "major"?: string | null;
+  "workNatureCode"?: string | null;
+  "residenceArea"?: string | null;
+  "workArea"?: string | null;
+  "landline"?: string | null;
+  "qq"?: string | null;
+  "wechat"?: string | null;
+  "heightCm"?: number | null;
+  "weightKg"?: number | null;
+  "bloodTypeCode"?: string | null;
+  "eyesight"?: string | null;
+  "medicalNotes"?: MedicalNoteItemDto[] | null;
+  "hasVehicle"?: boolean | null;
+  "vehicleType"?: string | null;
+  "exerciseFrequencyCode"?: string | null;
+  "exerciseSportCode"?: string | null;
+  "exerciseMethods"?: string[] | null;
+  "firstAidKnowledgeCode"?: string | null;
+  "firstAidSkills"?: string[] | null;
+  "otherSkills"?: string | null;
+  "noCriminalRecordSigned"?: boolean | null;
+  "privacyConsentSignedAt"?: string | null;
+  "volunteerNo"?: string | null;
+  "writeMode"?: "fill_empty";
 }
 
 export interface UpdateMemberStatusDto {

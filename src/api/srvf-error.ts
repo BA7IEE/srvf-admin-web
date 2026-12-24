@@ -61,6 +61,8 @@ const GLOBAL_BIZ_ERROR_MESSAGE: Record<number, string> = {
   15012: "修改队员编号前，请再次确认",
   15031: "请先解除队员和登录账号的关联，再删除档案",
   15036: "请到账号管理中处理这个账号",
+  15041: "核验已失效或账号已变化，请先回读并核对当前号码",
+  15042: "请先完成疑似错绑的隔离和核验，换号后再单独审核启用",
   16010: "所选性别选项不可用，请重新选择",
   16011: "所选证件类型不可用，请重新选择",
   16012: "所选政治面貌不可用，请重新选择",
@@ -348,7 +350,7 @@ const GLOBAL_BIZ_ERROR_MESSAGE: Record<number, string> = {
   28044: "志愿者所属部门尚未设置或已停用，请先处理再发号",
   28045: "证件已核验，不能再修改身份资料",
   28046: "微信或手机号未绑定或已被占用，请先让申请人核对绑定情况",
-  28047: "请补齐姓名、出生日期和性别，再建立档案",
+  28047: "请核对姓名、出生日期、性别、证件号和联系电话，再建立档案",
   28052: "报名已发号、未通过或已撤销，无法再次撤销",
   28063: "这项要求由证书审核结果自动确定，不能手动修改",
   28243: "考核完成日期不能晚于今天",
@@ -434,11 +436,27 @@ export function friendlyText(
   return text.replaceAll("; ", "。");
 }
 
+// 同一报名错误码也表示“不匹配”。仅允许后端约定的两句缺项提示覆盖通用文案。
+export function missingProfileHint(
+  code: unknown,
+  message: unknown
+): string | undefined {
+  if (
+    (code === 21034 || code === 21040) &&
+    message === "本活动有性别要求，请先补充性别资料。"
+  )
+    return message;
+  if (code === 21040 && message === "本活动有年龄要求，请先补充出生日期。")
+    return message;
+}
+
 export function businessMessage(
   code: unknown,
   message: unknown,
   fallback: string
 ): string {
+  const hint = missingProfileHint(code, message);
+  if (hint) return hint;
   if (typeof code === "number" && GLOBAL_BIZ_ERROR_MESSAGE[code])
     return GLOBAL_BIZ_ERROR_MESSAGE[code];
   return friendlyText(

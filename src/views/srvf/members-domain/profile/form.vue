@@ -1,144 +1,38 @@
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { ref } from "vue";
 import DictionarySelect from "@/views/srvf/components/dictionary-select.vue";
 import ReCol from "@/components/ReCol";
-import type { FormRules } from "element-plus";
+import NullableChoice from "./NullableChoice.vue";
+import { profileForm, type ProfileFormModel } from "./utils/fields";
 
-/** 下拉选项（字典共用；为空数组 = 单选退化文本输入 / 多选退化 allow-create，不臆造 code） */
-export type ProfileOption = { label: string; value: string };
-
-/**
- * 队员档案弹窗表单模型（字段对齐后端 Create/Update DTO，见 @/api/srvf-member-profile）。
- * **本轮（3b）= Create DTO 全字段减 medicalNotes**（必填 7 + 可选 27）。
- * medicalNotes（高敏感医疗嵌套数组）本轮不放进表单、不提交，留作后续。
- * 系统字段（id / memberId / 时间戳）由后端维护，前端不提交。
- */
-export type ProfileFormModel = {
-  isEdit: boolean;
-  /* 必填 7 */
-  /** 性别字典 code（typeCode=gender；必填） */
-  genderCode: string;
-  /** 出生日期（YYYY-MM-DD；必填） */
-  birthDate: string;
-  /** 证件类型字典 code（typeCode=document_type；必填） */
-  documentTypeCode: string;
-  documentNumber: string;
-  mobile: string;
-  email: string;
-  /** 是否授权个人信息使用（必填；switch） */
-  privacyConsentSigned: boolean;
-  /* 可选 27（medicalNotes 除外） */
-  /** 民族字典 code（typeCode=ethnicity） */
-  ethnicityCode: string;
-  /** 政治面貌字典 code（typeCode=political_status） */
-  politicalStatusCode: string;
-  isVeteran: boolean;
-  /** 婚姻状况字典 code（typeCode=marital_status） */
-  maritalStatusCode: string;
-  /** 学历字典 code（typeCode=education） */
-  educationCode: string;
-  major: string;
-  /** 工作性质字典 code（typeCode=work_nature） */
-  workNatureCode: string;
-  residenceArea: string;
-  workArea: string;
-  landline: string;
-  qq: string;
-  wechat: string;
-  /** 身高（厘米）（undefined = 未填） */
-  heightCm: number | undefined;
-  /** 体重（公斤）（undefined = 未填） */
-  weightKg: number | undefined;
-  /** 血型字典 code（typeCode=blood_type） */
-  bloodTypeCode: string;
-  eyesight: string;
-  hasVehicle: boolean;
-  vehicleType: string;
-  /** 运动频率字典 code（typeCode=exercise_frequency） */
-  exerciseFrequencyCode: string;
-  /** 主运动项目字典 code（typeCode=exercise_sport） */
-  exerciseSportCode: string;
-  /** 运动方式 codes（多选；typeCode=exercise_method） */
-  exerciseMethods: string[];
-  /** 急救知识等级字典 code（typeCode=first_aid_knowledge） */
-  firstAidKnowledgeCode: string;
-  /** 急救技能 codes（多选；typeCode=first_aid_skill） */
-  firstAidSkills: string[];
-  otherSkills: string;
-  noCriminalRecordSigned: boolean;
-  /** 隐私授权时间（YYYY-MM-DDTHH:mm:ss） */
-  privacyConsentSignedAt: string;
-  volunteerNo: string;
-};
-
+type ProfileOption = { label: string; value: string };
 const props = withDefaults(
   defineProps<{
     formInline?: ProfileFormModel;
-    /** 字典下拉集合：typeCode → options（空 = 单选退化文本 / 多选退化 allow-create） */
     dictOptions?: Record<string, ProfileOption[]>;
-    /**
-     * 是否持敏感明文权限（member-profile.read.sensitive）。后端 v0.39.0 §F&A-3：无此权限者，
-     * 编辑回填的 documentNumber / mobile 是掩码值——编辑态禁用这两输入并提示，避免掩码回写。
-     * 默认 true：新建态 / 未传时不误禁（新建须录入真实值；掩码回写剔除已在 hook 侧兜底）。
-     */
-    canReadSensitive?: boolean;
+    sensitiveLocked?: boolean;
+    documentTypeLocked?: boolean;
+    originalConsent?: boolean | null;
   }>(),
   {
-    canReadSensitive: true,
-    formInline: () => ({
-      isEdit: false,
-      genderCode: "",
-      birthDate: "",
-      documentTypeCode: "",
-      documentNumber: "",
-      mobile: "",
-      email: "",
-      privacyConsentSigned: false,
-      ethnicityCode: "",
-      politicalStatusCode: "",
-      isVeteran: false,
-      maritalStatusCode: "",
-      educationCode: "",
-      major: "",
-      workNatureCode: "",
-      residenceArea: "",
-      workArea: "",
-      landline: "",
-      qq: "",
-      wechat: "",
-      heightCm: undefined,
-      weightKg: undefined,
-      bloodTypeCode: "",
-      eyesight: "",
-      hasVehicle: false,
-      vehicleType: "",
-      exerciseFrequencyCode: "",
-      exerciseSportCode: "",
-      exerciseMethods: [],
-      firstAidKnowledgeCode: "",
-      firstAidSkills: [],
-      otherSkills: "",
-      noCriminalRecordSigned: false,
-      privacyConsentSignedAt: "",
-      volunteerNo: ""
-    }),
-    dictOptions: () => ({})
+    formInline: () => profileForm(),
+    dictOptions: () => ({}),
+    sensitiveLocked: true,
+    documentTypeLocked: true,
+    originalConsent: null
   }
 );
-
 const ruleFormRef = ref();
 const newFormInline = ref(props.formInline);
+const originalDate = props.formInline.privacyConsentSignedAt;
+function setConsent(status: boolean | null) {
+  const form = newFormInline.value;
+  form.privacyConsentSigned = status;
+  // 新授权必须按凭据登记，不能沿用未确认或未授权时遗留的日期。
+  form.privacyConsentSignedAt =
+    status === props.originalConsent ? originalDate : "";
+}
 
-/**
- * 敏感字段锁：仅「编辑态 且 无敏感明文权限」时为 true。此时 documentNumber / mobile 的回填值是
- * 后端掩码（110101********1234 / 138****1234），禁用输入并提示，提交侧再剔除避免掩码回写覆盖真值。
- * 新建态恒 false（须录入真实值）；持 read.sensitive 者恒 false（见明文可正常编辑）。
- */
-const sensitiveLocked = computed(
-  () => newFormInline.value.isEdit && !props.canReadSensitive
-);
-
-/** typeCode → options（空数组时单选退化为文本输入，多选退化为 allow-create 自由码） */
 const opts = (type: string): ProfileOption[] => props.dictOptions?.[type] ?? [];
 function multipleOptions(type: string, values: string[]) {
   const options = opts(type);
@@ -153,37 +47,6 @@ function multipleOptions(type: string, values: string[]) {
     }))
   ];
 }
-
-/**
- * 仅前端必填存在性校验（7 必填里 6 个文本 / 下拉 / 日期；privacyConsentSigned 为 switch 恒有值）。
- * 格式 / 字典合法性 / 业务规则一律由后端裁决，前端不复刻。
- *
- * `birthDate` / `email` 的必填在 `sensitiveLocked` 时**去掉**：这两项在无敏感权限时
- * 后端返 null（不是掩码），回填即空;若仍按必填拦，无权者连改个电话都保存不了。
- * 它们本来也不会被提交（hook 的 buildUpdateBody 已剔除），拦下来纯属自伤。
- * documentNumber / mobile 不在此列——它们回填的是非空掩码串，必填天然满足。
- */
-const rules = computed<FormRules>(() => ({
-  genderCode: [{ required: true, message: "请选择性别", trigger: "change" }],
-  birthDate: [
-    {
-      required: !sensitiveLocked.value,
-      message: "请选择出生日期",
-      trigger: "change"
-    }
-  ],
-  documentTypeCode: [
-    { required: true, message: "请选择证件类型", trigger: "change" }
-  ],
-  documentNumber: [
-    { required: true, message: "请输入证件号", trigger: "blur" }
-  ],
-  mobile: [{ required: true, message: "请输入本人手机", trigger: "blur" }],
-  email: [
-    { required: !sensitiveLocked.value, message: "请输入邮箱", trigger: "blur" }
-  ]
-}));
-
 function getRef() {
   return ruleFormRef.value;
 }
@@ -192,28 +55,40 @@ defineExpose({ getRef });
 </script>
 
 <template>
-  <el-form
-    ref="ruleFormRef"
-    :model="newFormInline"
-    :rules="rules"
-    label-width="96px"
-  >
+  <el-form ref="ruleFormRef" :model="newFormInline" label-width="96px">
     <el-row :gutter="30">
-      <!-- ===== 基本信息 ===== -->
+      <re-col>
+        <div class="profile-instructions">
+          只填写已核实的资料，未知项可留空。<span v-if="sensitiveLocked"
+            >敏感资料已隐藏，保存时会保留原值。</span
+          >
+        </div>
+      </re-col>
       <re-col>
         <el-divider content-position="left">基本信息</el-divider>
       </re-col>
 
       <re-col :value="12" :xs="24">
+        <el-form-item label="义工号">
+          <el-input
+            v-model="newFormInline.volunteerNo"
+            clearable
+            maxlength="32"
+            placeholder="填写已知的义工号"
+          />
+        </el-form-item>
+      </re-col>
+      <re-col :value="12" :xs="24">
         <el-form-item label="性别" prop="genderCode">
           <DictionarySelect
             v-model="newFormInline.genderCode"
+            clear-original
             type-code="gender"
+            optional
             label="性别"
           />
         </el-form-item>
       </re-col>
-
       <re-col :value="12" :xs="24">
         <el-form-item label="出生日期" prop="birthDate">
           <el-date-picker
@@ -224,22 +99,31 @@ defineExpose({ getRef });
             value-format="YYYY-MM-DD"
             placeholder="选择出生日期"
           />
-          <div v-if="sensitiveLocked" class="sensitive-field-hint">
-            你暂无权查看或修改这项，保存时会保留原值。
-          </div>
         </el-form-item>
       </re-col>
-
+      <re-col :value="12" :xs="24">
+        <el-form-item label="联系电话" prop="mobile">
+          <el-input
+            v-model="newFormInline.mobile"
+            :disabled="sensitiveLocked"
+            clearable
+            maxlength="32"
+            placeholder="不影响登录手机号"
+          />
+        </el-form-item>
+      </re-col>
       <re-col :value="12" :xs="24">
         <el-form-item label="证件类型" prop="documentTypeCode">
           <DictionarySelect
             v-model="newFormInline.documentTypeCode"
+            clear-original
             type-code="document_type"
+            optional
+            :disabled="documentTypeLocked"
             label="证件类型"
           />
         </el-form-item>
       </re-col>
-
       <re-col :value="12" :xs="24">
         <el-form-item label="证件号" prop="documentNumber">
           <el-input
@@ -249,27 +133,8 @@ defineExpose({ getRef });
             maxlength="64"
             placeholder="请输入证件号码，最多 64 个字符"
           />
-          <div v-if="sensitiveLocked" class="sensitive-field-hint">
-            部分内容已隐藏。你暂时不能修改这项，保存时会保留原值。
-          </div>
         </el-form-item>
       </re-col>
-
-      <re-col :value="12" :xs="24">
-        <el-form-item label="本人手机" prop="mobile">
-          <el-input
-            v-model="newFormInline.mobile"
-            :disabled="sensitiveLocked"
-            clearable
-            maxlength="32"
-            placeholder="请输入本人手机号，最多 32 个字符"
-          />
-          <div v-if="sensitiveLocked" class="sensitive-field-hint">
-            部分内容已隐藏。你暂时不能修改这项，保存时会保留原值。
-          </div>
-        </el-form-item>
-      </re-col>
-
       <re-col :value="12" :xs="24">
         <el-form-item label="邮箱" prop="email">
           <el-input
@@ -279,23 +144,46 @@ defineExpose({ getRef });
             maxlength="256"
             placeholder="请输入邮箱地址，最多 256 个字符"
           />
-          <div v-if="sensitiveLocked" class="sensitive-field-hint">
-            你暂无权查看或修改这项，保存时会保留原值。
-          </div>
         </el-form-item>
       </re-col>
-
+      <re-col>
+        <el-divider content-position="left">隐私授权</el-divider>
+      </re-col>
       <re-col :value="12" :xs="24">
         <el-form-item label="隐私授权" prop="privacyConsentSigned">
-          <el-switch
-            v-model="newFormInline.privacyConsentSigned"
-            inline-prompt
-            active-text="已授权"
-            inactive-text="未授权"
+          <NullableChoice
+            label="隐私授权"
+            :model-value="newFormInline.privacyConsentSigned"
+            unknown="未确认"
+            yes="已授权"
+            no="未授权"
+            @update:model-value="setConsent"
           />
+          <div class="sensitive-field-hint">请依据实际授权凭据登记。</div>
         </el-form-item>
       </re-col>
-
+      <re-col :value="12" :xs="24">
+        <el-form-item label="授权日期">
+          <el-date-picker
+            v-if="newFormInline.privacyConsentSigned === true"
+            v-model="newFormInline.privacyConsentSignedAt"
+            class="w-full!"
+            type="date"
+            value-format="YYYY-MM-DD"
+            placeholder="日期未知可留空"
+          />
+          <template v-else-if="newFormInline.privacyConsentSignedAt">
+            原日期 {{ newFormInline.privacyConsentSignedAt }}（待核实）
+            <el-button
+              type="primary"
+              link
+              @click="newFormInline.privacyConsentSignedAt = ''"
+              >清除原日期</el-button
+            >
+          </template>
+          <span v-else class="consent-date-hint">已授权时可登记日期</span>
+        </el-form-item>
+      </re-col>
       <!-- ===== 个人 ===== -->
       <re-col>
         <el-divider content-position="left">个人</el-divider>
@@ -305,6 +193,7 @@ defineExpose({ getRef });
         <el-form-item label="民族">
           <DictionarySelect
             v-model="newFormInline.ethnicityCode"
+            clear-original
             type-code="ethnicity"
             label="民族"
             optional
@@ -316,6 +205,7 @@ defineExpose({ getRef });
         <el-form-item label="政治面貌">
           <DictionarySelect
             v-model="newFormInline.politicalStatusCode"
+            clear-original
             type-code="political_status"
             label="政治面貌"
             optional
@@ -325,11 +215,11 @@ defineExpose({ getRef });
 
       <re-col :value="12" :xs="24">
         <el-form-item label="退伍军人">
-          <el-switch
+          <NullableChoice
             v-model="newFormInline.isVeteran"
-            inline-prompt
-            active-text="是"
-            inactive-text="否"
+            label="退伍军人"
+            yes="是"
+            no="否"
           />
         </el-form-item>
       </re-col>
@@ -338,6 +228,7 @@ defineExpose({ getRef });
         <el-form-item label="婚姻状况">
           <DictionarySelect
             v-model="newFormInline.maritalStatusCode"
+            clear-original
             type-code="marital_status"
             label="婚姻状况"
             optional
@@ -349,6 +240,7 @@ defineExpose({ getRef });
         <el-form-item label="学历">
           <DictionarySelect
             v-model="newFormInline.educationCode"
+            clear-original
             type-code="education"
             label="学历"
             optional
@@ -376,6 +268,7 @@ defineExpose({ getRef });
         <el-form-item label="工作性质">
           <DictionarySelect
             v-model="newFormInline.workNatureCode"
+            clear-original
             type-code="work_nature"
             label="工作性质"
             optional
@@ -414,6 +307,7 @@ defineExpose({ getRef });
         <el-form-item label="座机">
           <el-input
             v-model="newFormInline.landline"
+            :disabled="sensitiveLocked"
             clearable
             maxlength="32"
             placeholder="座机（选填，最多 32 字）"
@@ -425,6 +319,7 @@ defineExpose({ getRef });
         <el-form-item label="QQ">
           <el-input
             v-model="newFormInline.qq"
+            :disabled="sensitiveLocked"
             clearable
             maxlength="32"
             placeholder="QQ（选填，最多 32 字）"
@@ -436,6 +331,7 @@ defineExpose({ getRef });
         <el-form-item label="微信">
           <el-input
             v-model="newFormInline.wechat"
+            :disabled="sensitiveLocked"
             clearable
             maxlength="64"
             placeholder="微信（选填，最多 64 字）"
@@ -454,8 +350,8 @@ defineExpose({ getRef });
         <el-form-item label="身高（厘米）">
           <el-input-number
             v-model="newFormInline.heightCm"
+            :disabled="sensitiveLocked"
             class="w-full!"
-            :min="0"
             controls-position="right"
             placeholder="请输入身高（选填）"
           />
@@ -466,8 +362,8 @@ defineExpose({ getRef });
         <el-form-item label="体重（公斤）">
           <el-input-number
             v-model="newFormInline.weightKg"
+            :disabled="sensitiveLocked"
             class="w-full!"
-            :min="0"
             controls-position="right"
             placeholder="请输入体重（选填）"
           />
@@ -478,6 +374,8 @@ defineExpose({ getRef });
         <el-form-item label="血型">
           <DictionarySelect
             v-model="newFormInline.bloodTypeCode"
+            clear-original
+            :disabled="sensitiveLocked"
             type-code="blood_type"
             label="血型"
             optional
@@ -489,6 +387,7 @@ defineExpose({ getRef });
         <el-form-item label="视力">
           <el-input
             v-model="newFormInline.eyesight"
+            :disabled="sensitiveLocked"
             clearable
             maxlength="32"
             placeholder="视力（选填，最多 32 字）"
@@ -496,6 +395,56 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
 
+      <re-col v-if="!sensitiveLocked">
+        <el-form-item label="过往病史">
+          <div class="w-full">
+            <div
+              v-for="(record, index) in newFormInline.medicalNotes"
+              :key="index"
+              class="profile-medical"
+            >
+              <el-select
+                v-model="record.categoryCode"
+                aria-label="病史分类"
+                placeholder="选择或填写分类"
+                filterable
+                allow-create
+                default-first-option
+              >
+                <el-option
+                  v-for="item in multipleOptions(
+                    'medical_condition_category',
+                    record.categoryCode ? [record.categoryCode] : []
+                  )"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
+              </el-select>
+              <el-input
+                v-model="record.note"
+                aria-label="病史备注"
+                placeholder="备注（选填）"
+                maxlength="500"
+                clearable
+              />
+              <el-button
+                link
+                type="danger"
+                @click="newFormInline.medicalNotes.splice(index, 1)"
+                >移除</el-button
+              >
+            </div>
+            <el-button
+              v-if="newFormInline.medicalNotes.length < 20"
+              link
+              type="primary"
+              @click="newFormInline.medicalNotes.push({ categoryCode: '' })"
+              >添加病史</el-button
+            >
+          </div>
+        </el-form-item>
+      </re-col>
       <!-- ===== 车辆 ===== -->
       <re-col>
         <el-divider content-position="left">车辆</el-divider>
@@ -503,11 +452,11 @@ defineExpose({ getRef });
 
       <re-col :value="12" :xs="24">
         <el-form-item label="拥有车辆">
-          <el-switch
+          <NullableChoice
             v-model="newFormInline.hasVehicle"
-            inline-prompt
-            active-text="有"
-            inactive-text="无"
+            label="拥有车辆"
+            yes="有"
+            no="无"
           />
         </el-form-item>
       </re-col>
@@ -518,7 +467,7 @@ defineExpose({ getRef });
             v-model="newFormInline.vehicleType"
             clearable
             maxlength="64"
-            placeholder="有车时请填写车型，最多 64 个字"
+            placeholder="车辆类型（选填）"
           />
         </el-form-item>
       </re-col>
@@ -533,6 +482,7 @@ defineExpose({ getRef });
           <DictionarySelect
             v-if="opts('exercise_frequency').length"
             v-model="newFormInline.exerciseFrequencyCode"
+            clear-original
             type-code="exercise_frequency"
             label="运动频率"
             optional
@@ -552,6 +502,7 @@ defineExpose({ getRef });
           <DictionarySelect
             v-if="opts('exercise_sport').length"
             v-model="newFormInline.exerciseSportCode"
+            clear-original
             type-code="exercise_sport"
             label="主运动项目"
             optional
@@ -595,6 +546,7 @@ defineExpose({ getRef });
           <DictionarySelect
             v-if="opts('first_aid_knowledge').length"
             v-model="newFormInline.firstAidKnowledgeCode"
+            clear-original
             type-code="first_aid_knowledge"
             label="急救知识等级"
             optional
@@ -653,34 +605,11 @@ defineExpose({ getRef });
 
       <re-col :value="12" :xs="24">
         <el-form-item label="无犯罪声明">
-          <el-switch
+          <NullableChoice
             v-model="newFormInline.noCriminalRecordSigned"
-            inline-prompt
-            active-text="已签"
-            inactive-text="未签"
-          />
-        </el-form-item>
-      </re-col>
-
-      <re-col :value="12" :xs="24">
-        <el-form-item label="隐私授权时间">
-          <el-date-picker
-            v-model="newFormInline.privacyConsentSignedAt"
-            class="w-full!"
-            type="datetime"
-            value-format="YYYY-MM-DDTHH:mm:ss"
-            placeholder="选择隐私授权时间（选填）"
-          />
-        </el-form-item>
-      </re-col>
-
-      <re-col :value="12" :xs="24">
-        <el-form-item label="义工号">
-          <el-input
-            v-model="newFormInline.volunteerNo"
-            clearable
-            maxlength="32"
-            placeholder="义工号（选填，不能用于登录或获取权限）"
+            label="无犯罪声明"
+            yes="已签"
+            no="未签"
           />
         </el-form-item>
       </re-col>
@@ -689,6 +618,26 @@ defineExpose({ getRef });
 </template>
 
 <style scoped>
+.profile-instructions,
+.consent-date-hint {
+  font-size: var(--el-font-size-small);
+  color: var(--el-text-color-secondary);
+}
+
+.profile-medical {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) 2fr auto;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+@media (width <= 560px) {
+  .profile-medical {
+    grid-template-columns: 1fr;
+  }
+}
+
 .sensitive-field-hint {
   width: 100%;
   margin-top: 4px;

@@ -57,7 +57,6 @@ export function useMembers() {
   const publicFilters = memberListQuery(route.query);
   /** 共享字典标签解析器：等级 code → 中文（member_grade 字典） */
   const dict = useSrvfDictStoreHook();
-  dict.ensureTypes(["member_grade"]);
 
   const formRef = ref();
   const bulkFormRef = ref();
@@ -82,6 +81,7 @@ export function useMembers() {
 
   /** 读权限（后端真实 RBAC 码）；无权限不请求、不渲染表格 */
   const canRead = hasPerms("member.read.record");
+  if (canRead) dict.ensureTypes(["member_grade"]);
   /** 写权限（按钮级显隐；SUPER_ADMIN 拥有全部码故全部可见） */
   const { canCreate, refreshCreateAccess } = useMemberCreateAccess();
   const canUpdate = hasPerms("member.update.record");
@@ -210,7 +210,10 @@ export function useMembers() {
   pagination.currentPage = listPageNumber(publicFilters.page, 1);
   pagination.pageSize = listPageNumber(publicFilters.pageSize, 10, 100);
   // PureTable changes its pagination prop before emitting page events.
-  const tablePagination = computed(() => ({ ...pagination }));
+  const tablePagination = computed(() => ({
+    ...pagination,
+    total: loadFailed.value ? 0 : pagination.total
+  }));
 
   watch(
     memberListScope,

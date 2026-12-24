@@ -289,9 +289,13 @@ export function useUserAccounts() {
   /** 清手机（幂等）；后端拒绝弹其 message */
   function handleClearPhone(row: UserAccountItem) {
     ElMessageBox.confirm(
-      `确定清除用户「${row.username}」绑定的手机号吗？`,
+      `确定清除用户「${row.username}」绑定的手机号吗？清除后，已有登录和相关验证码将失效，需用其他方式登录。仅需更换队员登录号，请取消并联系超级管理员在队员详情办理「更换登录手机号」。`,
       "清除手机号",
-      { confirmButtonText: "确定", cancelButtonText: "取消", type: "warning" }
+      {
+        confirmButtonText: "确认清除",
+        cancelButtonText: "取消",
+        type: "warning"
+      }
     )
       .then(async () => {
         try {

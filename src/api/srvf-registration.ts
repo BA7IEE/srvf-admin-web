@@ -1,4 +1,4 @@
-import { businessMessage } from "@/api/srvf-error";
+import { businessMessage, missingProfileHint } from "@/api/srvf-error";
 import { http } from "@/utils/http";
 import { activityBizErrorMessage } from "@/api/srvf-activity";
 
@@ -97,6 +97,8 @@ export function registrationReviewErrorMessage(
     error as { response?: { data?: { code?: unknown; message?: string } } }
   )?.response?.data;
   const code = Number(data?.code);
+  const missing = missingProfileHint(code, data?.message);
+  if (missing) return missing;
   if (code === 21030) return "报名状态有变化，请核对最新结果";
   if (code === 21033) return "已有考勤记录，无法取消报名，请先核对考勤";
   if (code === 21035) return "这个活动按岗位报名，必须先选岗位";
@@ -120,6 +122,8 @@ export function bulkFailureText(
   failure: BulkReviewFailureDto,
   approve = false
 ): string {
+  const missing = missingProfileHint(failure.code, failure.message);
+  if (missing) return missing;
   switch (failure.code) {
     case 21001:
       return "这条报名不存在（可能刚被删除）";

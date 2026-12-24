@@ -7,6 +7,7 @@ const props = defineProps<{
   label: string;
   disabled?: boolean;
   optional?: boolean;
+  clearOriginal?: boolean;
 }>();
 const value = defineModel<string>({ required: true });
 const original = value.value;
@@ -37,7 +38,9 @@ onMounted(load);
     v-model="value"
     :aria-label="label"
     :loading="loading"
-    :disabled="disabled || !options.length"
+    :disabled="
+      disabled || (!options.length && !(optional && clearOriginal && value))
+    "
     :clearable="optional"
     :value-on-clear="''"
     filterable
