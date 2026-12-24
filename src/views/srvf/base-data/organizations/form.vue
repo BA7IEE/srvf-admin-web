@@ -29,6 +29,7 @@ const props = withDefaults(
     nodeTypeOptions: Array<{ label: string; value: string }>;
     nodeTypeState: NodeTypeState;
     originalNodeType?: string;
+    originalNodeLabel?: string;
     retryNodeTypes: () => void;
   }>(),
   {
@@ -124,7 +125,11 @@ defineExpose({ getRef, canSubmitNodeType });
           >
             <el-option
               v-if="showOriginal"
-              label="保留原类别"
+              :label="
+                originalNodeLabel && originalNodeLabel !== originalNodeType
+                  ? originalNodeLabel
+                  : '保留原类别'
+              "
               :value="originalNodeType"
               disabled
             />

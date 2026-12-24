@@ -44,7 +44,12 @@ onMounted(load);
     class="w-full!"
     :placeholder="'选择' + label + (optional ? '（可不填）' : '')"
   >
-    <el-option v-if="keepOriginal" :label="originalLabel" :value="original" />
+    <el-option
+      v-if="keepOriginal"
+      :label="originalLabel"
+      :value="original"
+      disabled
+    />
     <el-option
       v-for="item in options"
       :key="item.value"
@@ -59,7 +64,7 @@ onMounted(load);
   >
     <template #description
       >暂无可选{{ label }}，{{
-        optional ? "可先留空" : "请联系管理员检查可选内容和查看权限"
+        optional ? "可先留空" : "请重新加载或联系管理员检查选项配置"
       }}。</template
     >
     <el-button link type="primary" @click="load">重新加载</el-button>
