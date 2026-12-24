@@ -257,6 +257,32 @@ export function templateSettings(visibility: ActivityVisibility = "internal") {
 export function canReadAdminDraft(role?: string) {
   return role === "ADMIN" || role === "SUPER_ADMIN";
 }
+
+/** 仅用于本人简单草稿。读取已核对当前发起人，原创建者由后端在保存时复核。 */
+export function simpleDraftSaveAccess(
+  draft: AdminSimpleDraftResponseDto | null,
+  access: {
+    accountInvalid: boolean;
+    canUpdate: boolean;
+    canCreate: boolean;
+    creationOrganizationId?: string;
+  }
+): "update" | "create" | null {
+  if (
+    access.accountInvalid ||
+    !draft?.editable ||
+    draft.statusCode !== "draft" ||
+    draft.review?.status === "pending"
+  )
+    return null;
+  if (access.canUpdate) return "update";
+  return access.canCreate &&
+    access.creationOrganizationId &&
+    access.creationOrganizationId === draft.organizationId
+    ? "create"
+    : null;
+}
+
 export function useLegacyDraftEditor(detail: ManagedChangeState) {
   if (detail.draftCreationMode) return false;
   const { activity, counts } = detail;

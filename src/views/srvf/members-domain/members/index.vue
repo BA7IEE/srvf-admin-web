@@ -122,7 +122,7 @@ onMounted(() => {
     void openDialog("新建");
   }
   if (scope) scrollKey = memberScrollEntry(scope);
-  // 等级筛选下拉的数据源（member_grade 字典；无权限/失败时静默为空）
+  // 等级筛选只展示 member_grade 中的启用项。
   ensureGradeOptions();
   onSearch();
 });
