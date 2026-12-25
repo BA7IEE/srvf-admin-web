@@ -111,6 +111,12 @@ export function useOrganizations() {
       minWidth: 130,
       formatter: ({ nodeTypeCode }) => dict.label("node_type", nodeTypeCode)
     },
+    {
+      label: "建制",
+      prop: "establishmentStatusCode",
+      minWidth: 95,
+      slot: "establishment"
+    },
     { label: "排序", prop: "sortOrder", align: "right", width: 72 },
     {
       label: "直属人数",

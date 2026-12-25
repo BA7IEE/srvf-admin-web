@@ -4,15 +4,31 @@ import type { ApiEnvelope, FetchRequest } from "../../.generated/shared/types";
 
 export type {
   GroupRosterMemberDto,
-  GroupRosterOptionDto
+  GroupRosterOptionDto,
+  SupervisedRosterMemberDto,
+  SupervisedRosterOptionDto
 } from "../../.generated/admin/types";
 
-const client = createAdminClient(<T>({ method, path, query }: FetchRequest) => {
-  if (method !== "GET") throw new Error("小组名册只可查询");
-  return http.request<ApiEnvelope<T>>("get", path, { params: query });
-});
+const client = createAdminClient(
+  <T>({ method, path, query, body }: FetchRequest) => {
+    if (method === "GET") {
+      return http.request<ApiEnvelope<T>>("get", path, { params: query });
+    }
+    if (method === "POST" && path.endsWith("/contact")) {
+      return http.request<ApiEnvelope<T>>("post", path, { data: body });
+    }
+    throw new Error("不支持的名册操作");
+  }
+);
 
 export const groupRoster = {
   options: client.GroupRosterControllerOptions,
-  list: client.GroupRosterControllerList
+  list: client.GroupRosterControllerList,
+  contact: client.GroupRosterControllerContact
+};
+
+export const supervisedRoster = {
+  options: client.SupervisedRosterControllerOptions,
+  list: client.SupervisedRosterControllerList,
+  contact: client.SupervisedRosterControllerContact
 };

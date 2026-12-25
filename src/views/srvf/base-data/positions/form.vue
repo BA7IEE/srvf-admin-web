@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import type { ScopeOption } from "./scope";
 import type { FormRules } from "element-plus";
 import {
   POSITION_CATEGORY_LABEL,
@@ -9,6 +10,7 @@ import {
 
 export type PositionFormModel = {
   code: string;
+  applicableOrganizationId: string;
   name: string;
   categoryCode: PositionCategory;
   rank: number;
@@ -24,10 +26,15 @@ const props = withDefaults(
   defineProps<{
     formInline?: PositionFormModel;
     isEdit?: boolean;
+    scopeEditable?: boolean;
+    scopeOptions?: ScopeOption[];
+    scopeLabel?: string;
+    scopeFailed?: boolean;
   }>(),
   {
     formInline: () => ({
       code: "",
+      applicableOrganizationId: "",
       name: "",
       categoryCode: "STAFF" as PositionCategory,
       rank: 0,
@@ -111,6 +118,36 @@ defineExpose({ getRef });
             <el-option label="启用" value="ACTIVE" />
             <el-option label="停用" value="INACTIVE" />
           </el-select>
+        </el-form-item>
+      </el-col>
+      <el-col :span="24">
+        <el-form-item label="适用组织" prop="applicableOrganizationId">
+          <el-select
+            v-if="scopeEditable"
+            v-model="form.applicableOrganizationId"
+            clearable
+            filterable
+            class="w-full"
+            placeholder="按组织类型规则"
+          >
+            <el-option
+              v-for="opt in scopeOptions"
+              :key="opt.id"
+              :value="opt.id"
+              :label="opt.label"
+              :disabled="opt.disabled"
+            />
+          </el-select>
+          <span v-else>{{ scopeLabel }}</span>
+          <el-text size="small" type="info">
+            {{
+              scopeEditable
+                ? "选定后仅该组织可任命，仍须符合职务规则。秘书处专属职务须指定秘书处。"
+                : scopeFailed
+                  ? "组织读取失败，请刷新后重试。"
+                  : "当前无法变更适用组织。"
+            }}
+          </el-text>
         </el-form-item>
       </el-col>
       <el-col :span="12" :xs="24">

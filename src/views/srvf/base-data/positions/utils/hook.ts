@@ -3,7 +3,17 @@ import { h, ref } from "vue";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
-import { hasPerms } from "@/utils/auth";
+import {
+  hasPerms,
+  recentSessionEpoch,
+  isCurrentSessionEpoch
+} from "@/utils/auth";
+import { getOrgTree } from "@/api/srvf-organization";
+import {
+  positionScopeOptions,
+  positionScopePatch,
+  type ScopeOption
+} from "../scope";
 import { addDialog } from "@/components/ReDialog";
 import { useSrvfList } from "@/srvf-kit";
 import PositionForm, { type PositionFormModel } from "../form.vue";
@@ -32,6 +42,36 @@ export function usePositions() {
   const categoryFilter = ref<"" | PositionCategory>("");
   const statusFilter = ref<"" | PolicyStatus>("");
   const formRef = ref();
+  const scopes = ref<ScopeOption[]>([]);
+  const scopeState = ref<"missing" | "loading" | "failed" | "ready">("missing");
+  let generation = 0;
+  async function loadScopes() {
+    const request = ++generation;
+    const epoch = recentSessionEpoch.value;
+    scopes.value = [];
+    scopeState.value = "missing";
+    if (!hasPerms("org.read.node")) return;
+    scopeState.value = "loading";
+    try {
+      const result = await getOrgTree();
+      if (generation !== request || !isCurrentSessionEpoch(epoch)) return;
+      if (result.code !== 0 || !Array.isArray(result.data))
+        throw Error("未能核对组织范围");
+      scopes.value = positionScopeOptions(result.data);
+      scopeState.value = "ready";
+    } catch {
+      if (generation === request && isCurrentSessionEpoch(epoch))
+        scopeState.value = "failed";
+    }
+  }
+  function scopeLabel(scope: string | null | undefined) {
+    if (scope === null) return "按组织类型规则";
+    if (!scope) return "范围待核对";
+    return (
+      scopes.value.find(item => item.id === scope)?.label ??
+      (scopeState.value === "missing" ? "已指定组织" : "指定组织待核对")
+    );
+  }
 
   const {
     dataList,
@@ -43,6 +83,7 @@ export function usePositions() {
     handleCurrentChange
   } = useSrvfList<PositionItem, PositionListQuery>({
     fetch: getPositions,
+    beforeFetch: loadScopes,
     buildParams: () => ({
       ...(categoryFilter.value ? { categoryCode: categoryFilter.value } : {}),
       ...(statusFilter.value ? { status: statusFilter.value } : {})
@@ -65,7 +106,6 @@ export function usePositions() {
   ];
 
   const columns: TableColumnList = [
-    { label: "排查信息", align: "left", slot: "technical", minWidth: 190 },
     { label: "名称", align: "left", prop: "name", minWidth: 120 },
     {
       label: "类别",
@@ -74,6 +114,13 @@ export function usePositions() {
       minWidth: 90,
       formatter: ({ categoryCode }) =>
         POSITION_CATEGORY_LABEL[categoryCode] ?? "待核对"
+    },
+    {
+      label: "适用组织",
+      prop: "applicableOrganizationId",
+      minWidth: 260,
+      formatter: ({ applicableOrganizationId }) =>
+        scopeLabel(applicableOrganizationId)
     },
     { label: "职级排序", align: "right", prop: "rank", minWidth: 90 },
     {
@@ -103,13 +150,19 @@ export function usePositions() {
       minWidth: 160,
       formatter: ({ description }) => description ?? "—"
     },
+    { label: "排查信息", align: "left", slot: "technical", minWidth: 190 },
     { label: "操作", fixed: "right" as const, width: 220, slot: "operation" }
   ];
 
   function openDialog(title: "新建" | "编辑", row?: PositionItem) {
     const isEdit = title === "编辑";
+    const epoch = recentSessionEpoch.value;
+    const scopeEditable =
+      scopeState.value === "ready" &&
+      (!row || row.applicableOrganizationId !== undefined);
     const initial: PositionFormModel = {
       code: row?.code ?? "",
+      applicableOrganizationId: row?.applicableOrganizationId ?? "",
       name: row?.name ?? "",
       categoryCode: row?.categoryCode ?? "STAFF",
       rank: row?.rank ?? 0,
@@ -130,7 +183,14 @@ export function usePositions() {
       fullscreenIcon: true,
       closeOnClickModal: false,
       sureBtnLoading: true,
-      props: { formInline: initial, isEdit },
+      props: {
+        formInline: initial,
+        isEdit,
+        scopeEditable,
+        scopeOptions: scopes.value,
+        scopeLabel: scopeLabel(row ? row.applicableOrganizationId : null),
+        scopeFailed: scopeState.value === "failed"
+      },
       contentRenderer: () => h(PositionForm, { ref: formRef }),
       beforeSure: (done, { options, closeLoading }) => {
         const curData = options.props.formInline as PositionFormModel;
@@ -139,10 +199,21 @@ export function usePositions() {
             closeLoading();
             return;
           }
+          if (!isCurrentSessionEpoch(epoch)) {
+            message("登录已变化，请重新打开职务", { type: "warning" });
+            closeLoading();
+            return;
+          }
           try {
             if (isEdit && row) {
               // code 创建后不可改（PATCH 白名单不含）
               await updatePosition(row.id, {
+                ...(scopeEditable
+                  ? positionScopePatch(
+                      row.applicableOrganizationId,
+                      curData.applicableOrganizationId
+                    )
+                  : {}),
                 name: curData.name,
                 categoryCode: curData.categoryCode,
                 rank: curData.rank,
@@ -157,6 +228,11 @@ export function usePositions() {
               message("修改成功", { type: "success" });
             } else {
               await createPosition({
+                ...(scopeEditable && curData.applicableOrganizationId
+                  ? {
+                      applicableOrganizationId: curData.applicableOrganizationId
+                    }
+                  : {}),
                 code: curData.code,
                 name: curData.name,
                 categoryCode: curData.categoryCode,

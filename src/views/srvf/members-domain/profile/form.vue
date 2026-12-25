@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, watch } from "vue";
 import DictionarySelect from "@/views/srvf/components/dictionary-select.vue";
 import ReCol from "@/components/ReCol";
 import NullableChoice from "./NullableChoice.vue";
@@ -9,6 +9,7 @@ type ProfileOption = { label: string; value: string };
 const props = withDefaults(
   defineProps<{
     formInline?: ProfileFormModel;
+    saveIssue?: string;
     dictOptions?: Record<string, ProfileOption[]>;
     sensitiveLocked?: boolean;
     documentTypeLocked?: boolean;
@@ -16,6 +17,7 @@ const props = withDefaults(
   }>(),
   {
     formInline: () => profileForm(),
+    saveIssue: "",
     dictOptions: () => ({}),
     sensitiveLocked: true,
     documentTypeLocked: true,
@@ -23,6 +25,14 @@ const props = withDefaults(
   }
 );
 const ruleFormRef = ref();
+const issue = ref<HTMLElement>();
+watch(
+  () => props.saveIssue,
+  () => issue.value?.scrollIntoView({ block: "nearest" }),
+  {
+    flush: "post"
+  }
+);
 const newFormInline = ref(props.formInline);
 const originalDate = props.formInline.privacyConsentSignedAt;
 function setConsent(status: boolean | null) {
@@ -58,7 +68,16 @@ defineExpose({ getRef });
   <el-form ref="ruleFormRef" :model="newFormInline" label-width="96px">
     <el-row :gutter="30">
       <re-col>
-        <div class="profile-instructions">
+        <div v-if="saveIssue" ref="issue">
+          <el-alert
+            type="warning"
+            show-icon
+            :closable="false"
+            :title="saveIssue"
+            description="未提交的内容仅保留在此窗口，关闭后需重新填写。"
+          />
+        </div>
+        <div v-else class="profile-instructions">
           只填写已核实的资料，未知项可留空。<span v-if="sensitiveLocked"
             >敏感资料已隐藏，保存时会保留原值。</span
           >

@@ -338,6 +338,8 @@ const {
   handleBulkApprove: regHandleBulkApprove,
   handleBulkReject: regHandleBulkReject,
   handleReopen: regHandleReopen,
+  canExport: regCanExport,
+  exporting: regExporting,
   handleExport: regHandleExport,
   handleSizeChange: regHandleSizeChange,
   handleCurrentChange: regHandleCurrentChange
@@ -854,10 +856,20 @@ onMounted(async () => {
                   >
                     代报名
                   </el-button>
-                  <el-button v-if="regCanRead" @click="regHandleExport('pass')">
+                  <el-button
+                    v-if="regCanExport"
+                    :loading="regExporting === 'pass'"
+                    :disabled="!!regExporting"
+                    @click="regHandleExport('pass')"
+                  >
                     导出通过名单
                   </el-button>
-                  <el-button v-if="regCanRead" @click="regHandleExport('all')">
+                  <el-button
+                    v-if="regCanExport"
+                    :loading="regExporting === 'all'"
+                    :disabled="!!regExporting"
+                    @click="regHandleExport('all')"
+                  >
                     导出全部
                   </el-button>
                 </template>
