@@ -1,4 +1,10 @@
 import { http } from "@/utils/http";
+import { organizationClient } from "./srvf-organization-client";
+import type {
+  OrganizationReadDto,
+  OrganizationTreeNodeDto,
+  OrganizationTreeWithSummaryNodeDto
+} from "../../.generated/admin/types";
 
 type Envelope<T> = { code: number; message: string; data: T };
 type PageResult<T> = {
@@ -30,7 +36,7 @@ export type OrganizationListQuery = {
   nodeTypeCode?: string;
   status?: OrgStatus;
 };
-export type OrganizationListResult = Envelope<PageResult<OrganizationItem>>;
+export type OrganizationListResult = Envelope<PageResult<OrganizationReadDto>>;
 
 /** 组织节点分页列表 `GET /api/admin/v1/organizations`（rbac: `org.read.node`） */
 export const getOrganizations = (params?: OrganizationListQuery) =>
@@ -43,16 +49,7 @@ export const getOrganizations = (params?: OrganizationListQuery) =>
  * directMembershipCount/subtreeMembershipCount 是可选的展示态字段——本端点
  * 本身不返回，由 hook 侧合并 `tree-with-summary` 的结果后按 id 回填。
  */
-export type OrgTreeNode = {
-  id: string;
-  name: string;
-  code: string | null;
-  parentId: string | null;
-  nodeTypeCode: string;
-  sortOrder: number;
-  status: OrgStatus;
-  createdAt: string;
-  updatedAt: string;
+export type OrgTreeNode = Omit<OrganizationTreeNodeDto, "children"> & {
   children: OrgTreeNode[];
   /** 直属本节点的 ACTIVE 归属条数（仅合并 tree-with-summary 后才有值） */
   directMembershipCount?: number;
@@ -63,7 +60,7 @@ export type OrgTreeResult = Envelope<OrgTreeNode[]>;
 
 /** 组织树 `GET /api/admin/v1/organizations/tree`（rbac: `org.read.node`） */
 export const getOrgTree = () =>
-  http.request<OrgTreeResult>("get", "/api/admin/v1/organizations/tree");
+  organizationClient.OrganizationsControllerTree();
 
 /**
  * 组织树 + 归属计数节点（后端 `OrganizationTreeWithSummaryNodeDto`）。
@@ -71,16 +68,7 @@ export const getOrgTree = () =>
  * 只多了两个计数字段。hook 侧按 id 把计数合并进 `getOrgTree()` 的结果展示，
  * 不整体替换数据源（避免丢 sortOrder 等既有列需要的字段）。
  */
-export type OrgTreeSummaryNode = {
-  id: string;
-  name: string;
-  code: string | null;
-  nodeTypeCode: string;
-  status: OrgStatus;
-  directMembershipCount: number;
-  subtreeMembershipCount: number;
-  children: OrgTreeSummaryNode[];
-};
+export type OrgTreeSummaryNode = OrganizationTreeWithSummaryNodeDto;
 export type OrgTreeSummaryResult = Envelope<OrgTreeSummaryNode[]>;
 
 /**
@@ -89,10 +77,7 @@ export type OrgTreeSummaryResult = Envelope<OrgTreeSummaryNode[]>;
  * 含后代，均为 ACTIVE 归属条数，纯展示读。
  */
 export const getOrgTreeWithSummary = () =>
-  http.request<OrgTreeSummaryResult>(
-    "get",
-    "/api/admin/v1/organizations/tree-with-summary"
-  );
+  organizationClient.OrganizationsControllerTreeWithSummary();
 
 /** 组织树极简投影项（后端 `OrganizationTreeOptionItemDto`；表单级联选择器用）。 */
 export type OrgTreeOptionItem = {

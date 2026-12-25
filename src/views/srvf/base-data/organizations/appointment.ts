@@ -74,6 +74,7 @@ export function openAppointment(options: {
         if (!isCurrentSessionEpoch(epoch))
           throw Error("登录已变化，请重新打开任命");
         const form = dialog.props.formInline as AssignPositionFormModel;
+        dialog.props.violations = [];
         const beforePreview = JSON.stringify(form);
         const organizationId = options.organization?.id ?? form.organizationId;
         const body = {
@@ -94,15 +95,15 @@ export function openAppointment(options: {
         if (closed || !isCurrentSessionEpoch(epoch)) return;
         if (preview.code !== 0 || !preview.data)
           throw Error("未取得任命预检结果");
-        if (preview.data.valid !== true) {
-          dialog.props.violations = preview.data.violations;
-          return;
-        }
         if (
           JSON.stringify(form) !== beforePreview ||
           !hasPerms("position-assignment.create.record")
         ) {
           message("任命内容或权限已变化，请重新确认", { type: "warning" });
+          return;
+        }
+        if (preview.data.valid !== true) {
+          dialog.props.violations = preview.data.violations;
           return;
         }
         const result = await createPositionAssignment(organizationId, body);

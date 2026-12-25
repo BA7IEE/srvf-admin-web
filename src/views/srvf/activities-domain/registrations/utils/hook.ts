@@ -1,11 +1,17 @@
 import { bizErrorMessage, businessMessage } from "@/api/srvf-error";
 import dayjs from "dayjs";
-import { h, ref, reactive, computed } from "vue";
+import { h, ref, reactive, computed, watch, onBeforeUnmount } from "vue";
+import { useRoute } from "vue-router";
 import type { PaginationProps } from "@pureadmin/table";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection, downloadByData } from "@pureadmin/utils";
 import { message } from "@/utils/message";
-import { hasPerms } from "@/utils/auth";
+import {
+  getToken,
+  hasPerms,
+  isCurrentSessionEpoch,
+  recentSessionEpoch
+} from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
 import RegistrationForm, { type RegistrationFormModel } from "../form.vue";
 import { registrationMemberName } from "@/srvf-kit/utils/member-label";
@@ -176,17 +182,76 @@ export function useRegistrations(externalActivityId: string) {
     return label && label !== code ? { ...fallback, text: label } : fallback;
   }
 
+  // 全局查看码不证明本活动可导出。只接纳本会话、本活动最新一次列表的明确许可。
+  const route = useRoute();
+  const routeName = route.name;
+  const session = recentSessionEpoch.value;
+  const generation = getToken()?.sessionGeneration;
+  const canExport = ref(false);
+  const exporting = ref<RegistrationExportScope>();
   let latestRead = 0;
+  let active = true;
+  let download: AbortController | undefined;
+  let expiry: ReturnType<typeof setTimeout> | undefined;
+  let validUntil = 0;
+  const currentPage = () =>
+    active &&
+    isCurrentSessionEpoch(session) &&
+    route.name === routeName &&
+    route.params.id === activityId.value;
+
+  function sessionExpiry() {
+    const token = getToken();
+    if (
+      !token?.accessToken ||
+      (generation && token.sessionGeneration !== generation)
+    )
+      return 0;
+    return Number.isFinite(token.expires) ? token.expires : 0;
+  }
+
+  function clearExport() {
+    clearTimeout(expiry);
+    expiry = undefined;
+    validUntil = 0;
+    canExport.value = false;
+    download?.abort();
+    download = undefined;
+    exporting.value = undefined;
+  }
+
+  function clearRegistrationPage() {
+    ++latestRead;
+    clearExport();
+    loading.value = false;
+    selectedRows.value = [];
+    dataList.value = [];
+    pagination.total = 0;
+  }
+
+  watch(
+    [recentSessionEpoch, () => route.name, () => route.params.id],
+    clearRegistrationPage,
+    {
+      flush: "sync"
+    }
+  );
+  onBeforeUnmount(() => {
+    active = false;
+    clearRegistrationPage();
+  });
+
   function onSearch() {
     return refreshRegistrations();
   }
 
   async function refreshRegistrations(reportError = true) {
+    clearExport();
     const read = ++latestRead;
     const requestedActivityId = activityId.value;
     selectedRows.value = [];
-    if (!canRead || !activityId.value) {
-      dataList.value = [];
+    if (!canRead || !activityId.value || !currentPage()) {
+      clearRegistrationPage();
       return;
     }
     loading.value = true;
@@ -201,18 +266,36 @@ export function useRegistrations(externalActivityId: string) {
       if (
         code === 0 &&
         read === latestRead &&
-        requestedActivityId === activityId.value
+        currentPage() &&
+        requestedActivityId === activityId.value &&
+        data.items.every(row => row.activityId === requestedActivityId)
       ) {
         dataList.value = data.items;
         pagination.total = data.total;
         pagination.pageSize = data.pageSize;
         pagination.currentPage = data.page;
+        if (data.canExport === true) {
+          // 仅限制这次列表提示的寿命。刷新列表走原有会话续签流程。
+          validUntil = sessionExpiry();
+          const remaining = validUntil - Date.now();
+          if (remaining > 0) {
+            canExport.value = true;
+            expiry = setTimeout(
+              clearExport,
+              Math.min(remaining, 2_147_483_647)
+            );
+          }
+        }
         return data.items;
       }
-    } catch (error: any) {
-      if (reportError && read === latestRead) {
+    } catch (error: unknown) {
+      if (read !== latestRead || !currentPage()) return;
+      const status = (error as { response?: { status?: number } })?.response
+        ?.status;
+      if (status === 401 || status === 403 || status === 404)
+        clearRegistrationPage();
+      if (reportError)
         message(bizErrorMessage(error, "加载报名记录失败"), { type: "error" });
-      }
     } finally {
       if (read === latestRead) loading.value = false;
     }
@@ -628,21 +711,46 @@ export function useRegistrations(externalActivityId: string) {
     });
   }
 
-  /**
-   * 导出报名名单 CSV（rbac 同读码 activity-registration.read.record）。
-   * 默认 scope=pass（仅通过名单）；后端返 CSV blob,前端造下载。
-   */
-  async function handleExport(scope?: RegistrationExportScope) {
-    if (!activityId.value) return;
+  function exportAllowed() {
+    if (!canRead || !canExport.value || loading.value || !currentPage())
+      return false;
+    if (Math.min(sessionExpiry(), validUntil) <= Date.now()) {
+      clearExport();
+      return false;
+    }
+    return true;
+  }
+
+  async function handleExport(scope: RegistrationExportScope) {
+    if (download || !exportAllowed()) return;
+    const id = activityId.value;
+    const task = new AbortController();
+    download = task;
+    exporting.value = scope;
     try {
-      const blob = await exportRegistrations(activityId.value, scope);
-      downloadByData(
-        blob,
-        `registrations-${activityId.value}-${scope ?? "pass"}.csv`
-      );
+      const blob = await exportRegistrations(id, scope, task.signal);
+      if (task !== download || !exportAllowed()) return;
+      downloadByData(blob, `registrations-${id}-${scope}.csv`);
       message("导出成功", { type: "success" });
-    } catch (error: any) {
-      message(bizErrorMessage(error, "导出失败"), { type: "error" });
+    } catch (error: unknown) {
+      if (task !== download || !exportAllowed()) return;
+      clearExport();
+      const status = (error as { response?: { status?: number } })?.response
+        ?.status;
+      const hint =
+        status === 403
+          ? "当前无权导出这场活动的报名名单，请刷新报名记录"
+          : status === 401
+            ? "登录已失效，请重新登录"
+            : "导出失败，请刷新报名记录后重试";
+      message(bizErrorMessage({ response: { status } }, hint), {
+        type: "error"
+      });
+    } finally {
+      if (task === download) {
+        download = undefined;
+        exporting.value = undefined;
+      }
     }
   }
 
@@ -671,6 +779,8 @@ export function useRegistrations(externalActivityId: string) {
     handleApprove,
     handleReject,
     handleCancel,
+    canExport,
+    exporting,
     handleExport,
     handleSizeChange,
     handleCurrentChange

@@ -11,7 +11,9 @@ import type {
 export type MedicalNoteItem = MedicalNoteItemDto;
 export type MemberProfileItem = MemberProfileResponseDto;
 export type CreateMemberProfileBody = CreateMemberProfileDto;
-export type UpdateMemberProfileBody = UpdateMemberProfileDto;
+export type ProfileFields = Omit<CreateMemberProfileBody, "writeProtocol">;
+export type UpdateMemberProfileBody = UpdateMemberProfileDto &
+  Required<Pick<UpdateMemberProfileDto, "expectedRevision">>;
 export type MemberProfileMutationResult = ApiEnvelope<MemberProfileItem>;
 
 /** 一名队员最多一份个人档案，未建档时 data 为 null。 */

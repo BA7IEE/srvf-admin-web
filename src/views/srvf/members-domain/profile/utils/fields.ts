@@ -1,10 +1,12 @@
 import type {
   CreateMemberProfileBody,
+  UpdateMemberProfileBody,
+  ProfileFields,
   MemberProfileItem,
   MedicalNoteItem
 } from "@/api/srvf-member-profile";
 
-const sensitive = new Set<keyof CreateMemberProfileBody>([
+const sensitive = new Set<keyof ProfileFields>([
   "documentNumber",
   "birthDate",
   "mobile",
@@ -101,7 +103,7 @@ export function profileForm(p?: MemberProfileItem, locked = false) {
     firstAidSkills: [...(p?.firstAidSkills ?? [])],
     otherSkills: p?.otherSkills ?? "",
     noCriminalRecordSigned: p?.noCriminalRecordSigned ?? null
-  } satisfies Required<CreateMemberProfileBody>;
+  } satisfies Required<ProfileFields>;
 }
 
 export type ProfileFormModel = ReturnType<typeof profileForm>;
@@ -116,11 +118,11 @@ export function profileChanges(
   form: ProfileFormModel,
   current: MemberProfileItem | undefined,
   hasSensitive: boolean
-): CreateMemberProfileBody {
+): ProfileFields {
   const locked = current && lockedProfile(current, hasSensitive);
   const before = profileForm(current, locked);
   const fields = Object.keys(before) as (keyof ProfileFormModel)[];
-  const body: CreateMemberProfileBody = {};
+  const body: ProfileFields = {};
   for (const field of fields) {
     if (
       locked &&
@@ -200,4 +202,21 @@ export function profileInputProblem(
   if (changes.medicalNotes?.some(item => !item.categoryCode?.trim()))
     return "请补充已添加的病史分类，或移除这条记录";
   return "";
+}
+
+// 协议和版本只在提交时附加。旧页面读取的档案没有版本，不能猜作初始版本。
+export function newProfileRequest(
+  fields: ProfileFields
+): CreateMemberProfileBody {
+  return { ...fields, writeProtocol: "profile-v2" };
+}
+
+export function editProfileRequest(
+  fields: ProfileFields,
+  current: MemberProfileItem
+): UpdateMemberProfileBody | null {
+  const expectedRevision = current.revision;
+  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0)
+    return null;
+  return { ...newProfileRequest(fields), expectedRevision };
 }

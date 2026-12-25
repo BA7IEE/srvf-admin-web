@@ -7,6 +7,7 @@ import { addDrawer } from "@/components/ReDrawer";
 import MembersDrawer from "./members-drawer.vue";
 import AssignmentsDrawer from "./assignments-drawer.vue";
 import SupervisorsDrawer from "./supervisors-drawer.vue";
+import { establishmentLabel, organizationLabel } from "../positions/scope";
 import type { OrgTreeNode } from "@/api/srvf-organization";
 
 import Delete from "~icons/ep/delete";
@@ -33,11 +34,11 @@ function openMembers(row: OrgTreeNode) {
 /** 在任职务面板（组织轴 position-assignments drawer） */
 function openAssignments(row: OrgTreeNode) {
   addDrawer({
-    title: `${row.name} · 在任职务`,
+    title: `${organizationLabel(row)} · 在任职务`,
     size: "58%",
     hideFooter: true,
     contentRenderer: () =>
-      h(AssignmentsDrawer, { orgId: row.id, orgName: row.name })
+      h(AssignmentsDrawer, { orgId: row.id, orgName: organizationLabel(row) })
   });
 }
 
@@ -128,6 +129,19 @@ onMounted(() => {
         >
           <template #name="{ row }">
             <span class="organization-name">{{ row.name }}</span>
+          </template>
+          <template #establishment="{ row }">
+            <el-tag
+              :type="
+                row.establishmentStatusCode === 'formal'
+                  ? 'success'
+                  : row.establishmentStatusCode === 'provisional'
+                    ? 'warning'
+                    : 'info'
+              "
+            >
+              {{ establishmentLabel(row.establishmentStatusCode) }}
+            </el-tag>
           </template>
           <template #status="{ row }">
             <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'">

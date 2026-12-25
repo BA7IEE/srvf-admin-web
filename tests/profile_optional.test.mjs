@@ -3,6 +3,8 @@ import test from "node:test";
 import { businessMessage } from "../src/api/srvf-error.ts";
 import {
   profileForm,
+  newProfileRequest,
+  editProfileRequest,
   profileChanges,
   profileInputProblem,
   consentText,
@@ -232,4 +234,33 @@ test("数值超界只在主动修改时提示，不替用户截断", () => {
   form.heightCm = 178;
   form.weightKg = 56.5;
   assert.match(profileInputProblem(form, old, true), /体重/);
+});
+
+test("档案写入带明确协议，编辑只用读取时版本，保留否和清空", () => {
+  const fields = { privacyConsentSigned: false };
+  assert.deepEqual(newProfileRequest(fields), {
+    writeProtocol: "profile-v2",
+    privacyConsentSigned: false
+  });
+  for (const revision of [0, 1, 19]) {
+    const current = { ...profile, revision };
+    const form = {
+      ...profileForm(current),
+      isVeteran: false,
+      hasVehicle: null
+    };
+    assert.deepEqual(
+      editProfileRequest(profileChanges(form, current, true), current),
+      {
+        writeProtocol: "profile-v2",
+        expectedRevision: revision,
+        isVeteran: false,
+        hasVehicle: null
+      }
+    );
+  }
+  for (const revision of [undefined, null, -1, "0", 0.5, NaN]) {
+    assert.equal(editProfileRequest(fields, { ...profile, revision }), null);
+  }
+  assert.deepEqual(fields, { privacyConsentSigned: false });
 });

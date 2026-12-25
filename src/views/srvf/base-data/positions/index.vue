@@ -42,8 +42,8 @@ onMounted(() => {
 <template>
   <SrvfListPage
     :can-read="canRead"
-    title="职务定义（全局复用）"
-    intro="定义队内有哪些职务（如中队长、组长）及其属性，是发起任命的前提。"
+    title="职务定义"
+    intro="核对职类、适用组织与兼任设置。任命还须符合职务规则，角色授权需另行核对。"
     :columns="columns"
     :loading="loading"
     :data-list="dataList"

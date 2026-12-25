@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { businessMessage } from "@/api/srvf-error";
-import { ref, onMounted } from "vue";
+import { ref, onMounted, watch } from "vue";
 import type { FormRules } from "element-plus";
 import MemberSearchSelect from "@/views/srvf/components/member-search-select.vue";
 import {
   getPositionOptions,
   type PositionOptionItem
 } from "@/api/srvf-position";
-import { getOrgOptions, type OrgOptionItem } from "@/api/srvf-organization";
+import { getOrgTree } from "@/api/srvf-organization";
+import {
+  positionOptionsFor,
+  positionScopeOptions,
+  type ScopeOption
+} from "../positions/scope";
 import type { PositionAssignmentViolation } from "@/api/srvf-position-assignment";
 
 export type AssignPositionFormModel = {
@@ -45,21 +50,18 @@ const props = withDefaults(
 );
 
 const positions = ref<PositionOptionItem[]>([]);
-const organizations = ref<OrgOptionItem[]>([]);
+const organizations = ref<ScopeOption[]>([]);
 const positionFailed = ref(false);
 const orgFailed = ref(false);
 let orgRequest = 0;
 let posRequest = 0;
-async function searchOrganizations(q: string) {
+async function loadOrganizations() {
   const request = ++orgRequest;
   try {
-    const { code, data } = await getOrgOptions({
-      q: q || undefined,
-      limit: 100
-    });
+    const { code, data } = await getOrgTree();
     if (code !== 0) throw Error();
     if (request === orgRequest) {
-      organizations.value = data.items;
+      organizations.value = positionScopeOptions(data);
       orgFailed.value = false;
     }
   } catch {
@@ -69,14 +71,18 @@ async function searchOrganizations(q: string) {
 
 async function searchPositions(q: string) {
   const request = ++posRequest;
+  const organizationId = form.organizationId;
+  if (!organizationId) return;
   try {
     const { code, data } = await getPositionOptions({
+      organizationId,
+      status: "ACTIVE",
       q: q || undefined,
       limit: 100
     });
     if (code !== 0) throw Error();
-    if (request === posRequest) {
-      positions.value = data.items;
+    if (request === posRequest && organizationId === form.organizationId) {
+      positions.value = positionOptionsFor(data.items, organizationId);
       positionFailed.value = false;
     }
   } catch {
@@ -85,11 +91,21 @@ async function searchPositions(q: string) {
 }
 
 onMounted(() => {
-  if (!props.orgLabel) void searchOrganizations("");
+  if (!props.orgLabel) void loadOrganizations();
   void searchPositions("");
 });
 
 const form = props.formInline;
+watch(
+  () => form.organizationId,
+  () => {
+    form.positionId = "";
+    positions.value = [];
+    positionFailed.value = false;
+    void searchPositions("");
+  },
+  { flush: "sync" }
+);
 const formRef = ref();
 
 const rules: FormRules = {
@@ -133,13 +149,13 @@ defineExpose({ getRef });
         v-else
         v-model="form.organizationId"
         filterable
-        remote
-        :remote-method="searchOrganizations"
+        clearable
         placeholder="搜索队或组"
       >
         <el-option
           v-for="opt in organizations"
           :key="opt.id"
+          :disabled="opt.disabled"
           :label="opt.label"
           :value="opt.id"
         />
@@ -148,7 +164,7 @@ defineExpose({ getRef });
         v-if="orgFailed"
         link
         type="primary"
-        @click="searchOrganizations('')"
+        @click="loadOrganizations()"
         >组织读取失败，重试</el-button
       >
     </el-form-item>
@@ -160,7 +176,8 @@ defineExpose({ getRef });
             filterable
             remote
             :remote-method="searchPositions"
-            placeholder="选择职务"
+            :disabled="!form.organizationId"
+            :placeholder="form.organizationId ? '选择职务' : '请先选择组织'"
             class="w-full"
           >
             <el-option

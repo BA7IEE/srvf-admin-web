@@ -1,8 +1,19 @@
 import { bizErrorMessage } from "@/api/srvf-error";
-import { ref, computed, h, type Ref } from "vue";
+import {
+  ref,
+  computed,
+  h,
+  watch,
+  onBeforeUnmount,
+  onDeactivated,
+  onActivated,
+  type Ref
+} from "vue";
 import {
   beijingText,
   consentText,
+  editProfileRequest,
+  newProfileRequest,
   lockedProfile,
   maskedContact,
   profileChanges,
@@ -13,9 +24,13 @@ import {
 import { isAxiosError } from "axios";
 import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
-import { hasPerms } from "@/utils/auth";
+import {
+  hasPerms,
+  isCurrentSessionEpoch,
+  recentSessionEpoch
+} from "@/utils/auth";
 import type { MemberItem } from "@/api/srvf-member";
-import { addDialog } from "@/components/ReDialog";
+import { addDialog, dialogStore } from "@/components/ReDialog";
 import ProfileForm from "../form.vue";
 import {
   getMemberProfile,
@@ -83,6 +98,39 @@ export function useMemberProfile(
   );
   const loading = computed(() => readStatus.value === "loading");
   const formRef = ref();
+  const renderForm = () => h(ProfileForm, { ref: formRef });
+  const session = recentSessionEpoch.value;
+  let active = true;
+  let sequence = 0;
+  let stopSaving: (() => void) | undefined;
+  const validView = (ticket = sequence) =>
+    active && ticket === sequence && isCurrentSessionEpoch(session);
+  const ownDialog = () =>
+    dialogStore.value.findIndex(
+      item => item.visible && item.contentRenderer === renderForm
+    );
+
+  // 普通续签保留登录代次。换人、登出或离开此队员时，废弃慢响应和仅属于本页的档案弹窗。
+  function invalidate() {
+    active = false;
+    sequence++;
+    profile.value = null;
+    readStatus.value = isCurrentSessionEpoch(session) ? "idle" : "forbidden";
+    const index = ownDialog();
+    if (index >= 0) {
+      stopSaving?.();
+      dialogStore.value.splice(index, 1);
+    }
+    stopSaving = undefined;
+  }
+  watch(recentSessionEpoch, invalidate, { flush: "sync" });
+  onBeforeUnmount(invalidate);
+  onDeactivated(invalidate);
+  onActivated(() => {
+    if (active || !isCurrentSessionEpoch(session)) return;
+    active = true;
+    void onSearch();
+  });
 
   /* ----------------------------- 展示格式化助手 ----------------------------- */
   const txt = (v: string | null | undefined) => (v ? v : "未填写");
@@ -207,11 +255,20 @@ export function useMemberProfile(
     title: "新建" | "编辑",
     current?: MemberProfileItem
   ) {
-    if (!memberId.value || readStatus.value !== "ready") return;
+    if (
+      !validView() ||
+      !memberId.value ||
+      readStatus.value !== "ready" ||
+      ownDialog() >= 0
+    )
+      return;
     const isEdit = title === "编辑";
     if (isEdit ? !current || !canUpdate : !canCreate) return;
     const locked = !!current && lockedProfile(current, canReadSensitive);
+    const ticket = ++sequence;
     await dict.ensureTypes([...PROFILE_DICT_TYPES]);
+    if (!validView(ticket)) return;
+    let refreshOnClose = false;
     const dictOptions: Record<string, { label: string; value: string }[]> = {};
     for (const t of PROFILE_DICT_TYPES) dictOptions[t] = dict.options(t);
     addDialog({
@@ -226,16 +283,47 @@ export function useMemberProfile(
       sureBtnLoading: true,
       props: {
         formInline: profileForm(current, locked),
+        saveIssue: "",
         dictOptions,
         sensitiveLocked: locked,
         documentTypeLocked: locked && !!current?.documentNumber,
         originalConsent: current?.privacyConsentSigned ?? null
       },
-      contentRenderer: () => h(ProfileForm, { ref: formRef }),
+      contentRenderer: renderForm,
+      closeCallBack: () => {
+        stopSaving?.();
+        stopSaving = undefined;
+        if (refreshOnClose && validView(ticket)) void onSearch();
+      },
       beforeSure: (done, { options, closeLoading }) => {
+        const stillOpen = () =>
+          validView(ticket) &&
+          options.visible &&
+          dialogStore.value.includes(options);
+        if (!stillOpen()) {
+          closeLoading();
+          return;
+        }
+        stopSaving = () => closeLoading();
+        // 保留当前弹窗供人工核对，关闭才重新读档。不自动重试，也不把表单写到浏览器存储。
+        const keepDraft = (reason: string) => {
+          options.props.saveIssue = reason;
+          refreshOnClose = true;
+          options.footerButtons = [
+            {
+              label: "核对后关闭并重新读取",
+              type: "primary",
+              btnClick: () => {
+                if (stillOpen()) done();
+              }
+            }
+          ];
+          closeLoading();
+        };
         const formComp = formRef.value;
         const curData = options.props.formInline as ProfileFormModel;
         formComp.getRef().validate(async (valid: boolean) => {
+          if (!stillOpen()) return;
           if (!valid) {
             closeLoading();
             return;
@@ -258,18 +346,45 @@ export function useMemberProfile(
           }
           try {
             if (isEdit && current) {
-              await updateMemberProfile(memberId.value, body);
-              message("修改成功", { type: "success" });
+              const request = editProfileRequest(body, current);
+              if (!request) {
+                keepDraft("档案版本不明，本次未保存。核对后请刷新页面。");
+                return;
+              }
+              await updateMemberProfile(memberId.value, request);
             } else {
-              await createMemberProfile(memberId.value, body);
-              message("新建成功", { type: "success" });
+              await createMemberProfile(
+                memberId.value,
+                newProfileRequest(body)
+              );
             }
+            if (!stillOpen()) return;
+            message(isEdit ? "修改成功" : "新建成功", { type: "success" });
+            refreshOnClose = true;
             done();
-            onSearch();
-          } catch (error: any) {
-            message(bizErrorMessage(error, "保存失败"), {
-              type: "error"
-            });
+          } catch (error) {
+            if (!stillOpen()) return;
+            const reason = bizErrorMessage(error, "保存失败");
+            const status = isAxiosError(error)
+              ? error.response?.status
+              : undefined;
+            if (status === 409) {
+              keepDraft(reason);
+              return;
+            }
+            message(reason, { type: "error" });
+            if (status === 401) {
+              profile.value = null;
+              readStatus.value = "forbidden";
+              done();
+              return;
+            }
+            if (status === 403) {
+              // 编辑期间被撤权，关闭明文表单并按当前权限重新读取。
+              refreshOnClose = true;
+              done();
+              return;
+            }
             closeLoading();
           }
         });
@@ -279,11 +394,13 @@ export function useMemberProfile(
 
   /** 读当前档案（无 canRead / 无 memberId → 空，不请求；无档案 → data:null → 空态） */
   async function onSearch() {
-    if (!canRead || !memberId.value || loading.value) return;
+    if (!validView() || !canRead || !memberId.value || loading.value) return;
+    const ticket = ++sequence;
     readStatus.value = "loading";
     profile.value = null;
     try {
       const { code, data } = await getMemberProfile(memberId.value);
+      if (!validView(ticket)) return;
       if (code === 0 && (data === null || data?.id)) {
         profile.value = data;
         readStatus.value = "ready";
@@ -291,6 +408,7 @@ export function useMemberProfile(
         readStatus.value = "failed";
       }
     } catch (error) {
+      if (!validView(ticket)) return;
       readStatus.value =
         isAxiosError(error) && error.response?.status === 403
           ? "forbidden"

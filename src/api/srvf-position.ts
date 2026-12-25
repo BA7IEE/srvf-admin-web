@@ -1,4 +1,11 @@
 import { http } from "@/utils/http";
+import { organizationClient } from "./srvf-organization-client";
+import type {
+  CreatePositionDto,
+  PositionOptionItemDto,
+  PositionResponseDto,
+  UpdatePositionDto
+} from "../../.generated/admin/types";
 
 type Envelope<T> = { code: number; message: string; data: T };
 type PageResult<T> = {
@@ -9,24 +16,8 @@ type PageResult<T> = {
 };
 
 export type PolicyStatus = "ACTIVE" | "INACTIVE";
-export type PositionCategory = "LEADER" | "DEPUTY" | "STAFF";
-
-/** 职务定义（后端 PositionResponseDto；字段以 /api/docs-json 为准） */
-export type PositionItem = {
-  id: string;
-  code: string;
-  name: string;
-  categoryCode: PositionCategory;
-  rank: number;
-  isLeadership: boolean;
-  allowMultiple: boolean;
-  allowConcurrent: boolean;
-  sortOrder: number;
-  status: PolicyStatus;
-  description: string | null;
-  createdAt: string;
-  updatedAt: string;
-};
+export type PositionCategory = PositionResponseDto["categoryCode"];
+export type PositionItem = PositionResponseDto;
 
 export type PositionListQuery = {
   page?: number;
@@ -37,52 +28,17 @@ export type PositionListQuery = {
 export type PositionListResult = Envelope<PageResult<PositionItem>>;
 
 /** 职务定义分页列表 `GET /api/admin/v1/positions`（rbac: `position.read.definition`） */
-export const getPositions = (params?: PositionListQuery) =>
-  http.request<PositionListResult>("get", "/api/admin/v1/positions", {
-    params
-  });
+export const getPositions = (
+  params?: PositionListQuery
+): Promise<PositionListResult> =>
+  organizationClient.PositionsControllerList(params);
 
-export type CreatePositionBody = {
-  code: string;
-  name: string;
-  categoryCode: PositionCategory;
-  rank?: number;
-  isLeadership?: boolean;
-  allowMultiple?: boolean;
-  allowConcurrent?: boolean;
-  sortOrder?: number;
-  status?: PolicyStatus;
-  description?: string;
-};
-
-/** 更新职务定义；后端 PATCH 白名单不含 code，code 创建后不可改。 */
-export type UpdatePositionBody = {
-  name?: string;
-  categoryCode?: PositionCategory;
-  rank?: number;
-  isLeadership?: boolean;
-  allowMultiple?: boolean;
-  allowConcurrent?: boolean;
-  sortOrder?: number;
-  status?: PolicyStatus;
-  description?: string | null;
-};
-
+export type CreatePositionBody = CreatePositionDto;
+export type UpdatePositionBody = UpdatePositionDto;
 export type PositionMutationResult = Envelope<PositionItem>;
 
-/** 创建职务定义 `POST /api/admin/v1/positions`（rbac: `position.create.definition`） */
-export const createPosition = (body: CreatePositionBody) =>
-  http.request<PositionMutationResult>("post", "/api/admin/v1/positions", {
-    data: body
-  });
-
-/** 更新职务定义 `PATCH /api/admin/v1/positions/{id}`（rbac: `position.update.definition`） */
-export const updatePosition = (id: string, body: UpdatePositionBody) =>
-  http.request<PositionMutationResult>(
-    "patch",
-    `/api/admin/v1/positions/${id}`,
-    { data: body }
-  );
+export const createPosition = organizationClient.PositionsControllerCreate;
+export const updatePosition = organizationClient.PositionsControllerUpdate;
 
 /** 软删职务定义 `DELETE /api/admin/v1/positions/{id}`（rbac: `position.delete.definition`；被职务规则引用时后端拒绝） */
 export const deletePosition = (id: string) =>
@@ -164,32 +120,15 @@ export const deletePositionRule = (id: string) =>
 /* -------- 职务选择器（v0.36 F1 新增;fork 打包早于此,移植时补) -------- */
 
 /** 选择器项（后端 `PositionOptionItemDto`） */
-export type PositionOptionItem = {
-  id: string;
-  label: string;
-  categoryCode: PositionCategory;
-};
+export type PositionOptionItem = PositionOptionItemDto;
 
-/**
- * 职务选择器 `GET /api/admin/v1/positions/options`
- * （rbac: `position.read.definition`;categoryCode/status/q/limit 过滤,表单下拉与 id→名称映射用）。
- * ⚠️ limit 后端校验上限 100（超出 400「limit must not be greater than 100」,docs-json 未标注——live 实测 2026-07-06）。
- */
-export const getPositionOptions = (params?: {
-  categoryCode?: PositionCategory;
-  status?: PolicyStatus;
-  q?: string;
-  limit?: number;
-}) =>
-  http.request<Envelope<{ items: PositionOptionItem[] }>>(
-    "get",
-    "/api/admin/v1/positions/options",
-    { params }
-  );
+/** 选择器按具体组织过滤，结果数上限 100。 */
+export const getPositionOptions = organizationClient.PositionsControllerOptions;
 
-/** 职务类别 → 中文（契约闭集 enum：LEADER/DEPUTY/STAFF;文案沿 fork） */
+/** 职务类别文案与后端闭集保持同步。 */
 export const POSITION_CATEGORY_LABEL: Record<string, string> = {
   LEADER: "正职",
   DEPUTY: "副职",
-  STAFF: "干事"
-};
+  STAFF: "干事",
+  TECHNICAL: "专业技术"
+} satisfies Record<PositionCategory, string>;

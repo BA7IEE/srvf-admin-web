@@ -3,6 +3,7 @@ import { http } from "@/utils/http";
 import { activityBizErrorMessage } from "@/api/srvf-activity";
 
 import { registrationClient } from "./srvf-registration-client";
+import { createAdminClient } from "../../.generated/admin/client";
 import type {
   ActivityRegistrationListItemDto,
   BulkReviewFailureDto,
@@ -10,21 +11,16 @@ import type {
 } from "../../.generated/admin/types";
 import type {
   ApiEnvelope,
-  PageResult,
   RegistrationAttachmentDto
 } from "../../.generated/shared/types";
 
 export type RegistrationItem = ActivityRegistrationListItemDto;
-export type RegistrationListResult = ApiEnvelope<
-  PageResult<ActivityRegistrationListItemDto>
+export type RegistrationListResult = Awaited<
+  ReturnType<typeof registrationClient.ActivityRegistrationsAdminControllerList>
 >;
 export type BulkReviewRegistrationsResult = BulkReviewRegistrationsResponseDto;
 
-export const getActivityRegistrations: (
-  ...args: Parameters<
-    typeof registrationClient.ActivityRegistrationsAdminControllerList
-  >
-) => Promise<RegistrationListResult> =
+export const getActivityRegistrations =
   registrationClient.ActivityRegistrationsAdminControllerList;
 
 export const approveRegistration =
@@ -47,24 +43,41 @@ export const bulkApproveRegistrations =
 export const bulkRejectRegistrations =
   registrationClient.ActivityRegistrationsAdminControllerBulkReject;
 
-/** 导出范围（后端 Q-A6：默认 `pass`,可选 `all`；XLSX 不支持 → 后端 400）。 */
-export type RegistrationExportScope = "pass" | "all";
+type ExportQuery = NonNullable<
+  Parameters<
+    typeof registrationClient.ActivityRegistrationsAdminControllerExportRegistrations
+  >[1]
+>;
+export type RegistrationExportScope = NonNullable<ExportQuery["scope"]>;
 
-/**
- * 报名名单 CSV 导出 `GET /api/admin/v1/activities/{activityId}/registrations/export`
- * （rbac: `activity-registration.read.record`）。
- * 返 CSV 文本(`responseType: blob`,响应拦截透传 `response.data` 为 Blob,不触 auth http 主线)。
- * 省略 scope = 后端默认 pass（仅通过名单）；scope=all = 全部状态。
- */
-export const exportRegistrations = (
+/** 下载仍走生成客户端的路径和查询参数。文件流没有 JSON 信封，必须核验实际响应。 */
+export async function exportRegistrations(
   activityId: string,
-  scope?: RegistrationExportScope
-) =>
-  http.request<Blob>(
-    "get",
-    `/api/admin/v1/activities/${activityId}/registrations/export`,
-    { params: scope ? { scope } : {}, responseType: "blob" }
-  );
+  scope: RegistrationExportScope,
+  signal: AbortSignal
+): Promise<Blob> {
+  const client = createAdminClient(({ method, path, query }) => {
+    if (method !== "GET") throw new Error("不支持的下载方式");
+    return http.request("get", path, {
+      params: query,
+      responseType: "blob",
+      signal
+    });
+  });
+  const file: unknown =
+    await client.ActivityRegistrationsAdminControllerExportRegistrations(
+      encodeURIComponent(activityId),
+      { scope }
+    );
+  // 网关错误也可能是 HTTP 200，或被标成 CSV。仅检查表头开头，不读取整份名单。
+  if (
+    !(file instanceof Blob) ||
+    file.type.split(";")[0].trim().toLowerCase() !== "text/csv" ||
+    !(await file.slice(0, 32).text()).startsWith("registration_id,")
+  )
+    throw new Error("未收到报名名单");
+  return file;
+}
 
 /* ----------------------------- 报名审核错误码 → 人话 ----------------------------- */
 
