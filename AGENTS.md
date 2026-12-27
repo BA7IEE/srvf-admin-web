@@ -8,16 +8,11 @@
 2. **改代码**，本地优先依次运行 `pnpm contract:check`、`node --experimental-strip-types --test tests/*.mjs`、`pnpm typecheck`。按改动补验受影响的功能。
 3. **完整检查交给 [GitHub CI](.github/workflows/ci.yml)**。合并前确认 PR 最新提交的适用检查全绿。提交钩子照常执行。
 
-## 默认复用
+## 前端任务
 
-- 从 [`src/srvf-kit/`](src/srvf-kit/index.ts)（`@/srvf-kit`）引入列表页 `SrvfListPage`、筛选栏 `SrvfFilterBar`、详情页框架 `SrvfDetailShell` 和状态标签 `SrvfStatusTag`。列表加载与分页用 `useSrvfList`。
-- 接口报错统一用 [`src/api/srvf-error.ts`](src/api/srvf-error.ts) 的 `bizErrorMessage(error, fallback)` 生成提示，传入当前操作的中文兜底文案。
-
-## UI 铁律
-
-- 优先复用 PureAdmin 的 `PureTableBar`、`pure-table`、`addDialog`、`addDrawer` 和仓内封装。详情用 Element Plus `el-card` 收拢页签，摘要头放状态与右侧操作，字段用带轻边框的 `el-descriptions`，空状态用 `el-empty`。
-- 禁止裸标题、裸段落空状态和硬编码颜色。主按钮与链接跟随主题红，盾蓝只用于图表等辅助视觉。字号只用 18px 页面标题、16px 区块标题、14px 正文及加粗小标题、12px 辅助说明。
-- 筛选用 `SrvfFilterBar` 或紧凑 inline 表单，常规桌面保持单行，标签左置，查询和重置紧跟字段，低频条件折入更多筛选。表格文字默认左对齐。
+- 以目标用户要完成的操作为准。页面结构、交互和信息密度由任务决定。沿用权限和业务规则。保留入口及返回路径，除非任务明确要改。
+- 涉及业务 UI 时查[本仓用例](src/views/srvf/AGENTS.md)。优先找已跑通的业务逻辑、[`@/srvf-kit`](src/srvf-kit/index.ts)、`Re*` 和已接入的 Pure Admin、Element Plus、工具库。缺示例时按关键词查[完整版索引](docs/pure-admin/14-full-version-reference-index.md)。核实本仓导出、注册和调用方式，现有能力合适就直接用，缺的部分在业务侧组合。
+- 沿用主题和字号，颜色使用主题变量。接口报错用 [`bizErrorMessage(error, fallback)`](src/api/srvf-error.ts)，传入当前操作的中文兜底文案。
 
 ## 已拍板现状
 
@@ -55,7 +50,7 @@
 
 ## 3. 红区与机器闸
 
-以 [`02-ai-rules.md` §13.1](docs/pure-admin/02-ai-rules.md) 的文件矩阵和 [`.claude/settings.json`](.claude/settings.json) 的实际规则为准。静态规则按 deny、ask、allow 的顺序匹配。框架红区由维护者变更，ask 项须维护者逐次授权，无人值守时默认无权。矩阵里未由机器强制的纪律区仍照原规则执行，包括 layout、style、mock 和基础路由。
+以 [`02-ai-rules.md` §13.1](docs/pure-admin/02-ai-rules.md) 的文件矩阵和 [`.claude/settings.json`](.claude/settings.json) 的实际规则为准。Claude Code 静态规则按 deny、ask、allow 的顺序匹配。其他客户端同样遵守矩阵，不假定它们自动执行 Claude 的钩子。框架红区由维护者变更，ask 项须维护者逐次授权，无人值守时默认无权。矩阵里未由机器强制的纪律区仍照原规则执行，包括 layout、style、mock 和基础路由。
 
 [`.claude/hooks/`](.claude/hooks/) 保留拦截、收尾类型检查和文档预算的实现及自测。[`ci.yml`](.github/workflows/ci.yml) 运行 hooks 自测、文档预算和矩阵漂移巡检。hooks 可能失败放行，静态拒绝和临时授权仍按原流程。
 
@@ -66,7 +61,7 @@
 
 ## 5. 验收与授权
 
-- 选择覆盖改动范围的验证，记录实际运行结果和证据。有 UI 行为改动时验证受影响入口。开发登录参见后端 `../srvf-nest-api/docs/handoff/admin-web.md` 的「联调测试账号」。禁止读取相邻仓库的 `.env`。
+- 验证改动影响的行为并记录实际结果。交互或布局变化时，在隔离环境从实际入口走通主要任务，按风险检查窄屏、加载、无数据、无权限和失败状态。修复发现的问题再复验。无法运行时说明缺口，不用构建通过代替体验验收。开发与测试默认不实发短信或企微消息。先核对目标环境，未经明确授权不得变更开关或实发。开发登录参见后端 `../srvf-nest-api/docs/handoff/admin-web.md` 的「联调测试账号」。禁止读取相邻仓库的 `.env`。
 - [CI](.github/workflows/ci.yml)核对契约、业务测试、lint、类型和构建。`pnpm lint` 会自动写文件，随后用 `git diff --exit-code` 检查。成员名单的[浏览器检查](.github/workflows/render-smoke.yml)由相应 PR 标签触发。合并前核对该提交的适用检查。
 - 提交遵守 Husky 钩子，禁止绕过。依赖安装遵守锁文件。合并、发布、部署、切流及操作生产数据库须经维护者明确授权。按 GitHub 的审批范围执行，PR 沿用 squash 合并。
 - 修改 `.claude/hooks/**` 时保留其自测，`guard.mjs` 或 `verify.mjs` 的行为变更需维护者授权。并行工作隔离写集，保护他人的改动。
@@ -74,8 +69,7 @@
 ## 6. 文档索引
 
 - `docs/pure-admin/02-ai-rules.md` —— §13.1 文件权限矩阵和相关技术边界。
-- [业务页规则](src/views/srvf/AGENTS.md)和[静态路由与菜单约定](src/router/modules/AGENTS.md)按目录查阅。各级 `CLAUDE.md` 仅导入同目录的 `AGENTS.md`。
+- [静态路由与菜单约定](src/router/modules/AGENTS.md)按目录查阅。各级 `CLAUDE.md` 仅导入同目录的 `AGENTS.md`。
 - [后台接入核对](docs/srvf-integration.md)和[三仓主线与首发验收记录](https://github.com/BA7IEE/srvf-nest-api/blob/main/docs/stage1/PROGRESS.md)用于核对版本和历史证据。
 - Claude Code 可用 `/srvf-preflight` 梳理验收依据，用户要求起草交接时可用 `srvf-goal-author`。
 - `docs/pure-admin/13-ai-harness.md` —— 改 harness / 权限 / hooks(「为什么这样设计」的权威说明;§13A.8 反转记录 · §13A.9 复审记录)。
-- `docs/pure-admin/14-full-version-reference-index.md` —— 完整版交互范式和 `Re*` 组件索引。
