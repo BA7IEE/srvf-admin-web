@@ -1,12 +1,12 @@
-# 14 · 完整版参考索引 · vue-pure-admin 演示页 / 组件 / 能力范式 可检索全量枚举
+# 14 · 完整版参考索引 · vue-pure-admin 演示页与组件
 
-> 本文是本地 **vue-pure-admin 完整版**（开源 60+ 演示页）的 **可检索全量索引**。
+> 本文记录 2026 年 6 月的本地 **vue-pure-admin 完整版** 快照。对照列和路径可能滞后。
 > 用作交互示例，参考边界见 §0。本仓业务页约定见 `src/views/srvf/AGENTS.md`。
 
 ## 本文适用任务
 
 - 为列表、表单、详情、上传、图表等查找交互示例时，可以按能力检索。
-- 评估「某个交互到底完整版有没有现成范式」——本文是**全量**枚举，查不到≈完整版也没有。
+- 索引未命中时，可查本仓导出、已安装包的类型和适用版本的官方文档。
 - 评估「抄这个页面会不会引入新依赖 / 触红线」——见 §4 重依赖清单 + §5 红线复述。
 
 ## 相关资料
@@ -35,7 +35,11 @@
 
 ## §0 参考边界
 
-页面优先复用本仓已有范式和组件。碰到本仓缺少的交互时，可用 §1 的能力速查、§2 的页面目录和 §3 的组件目录找参考。后端字段、权限、状态和 API 以实际契约为准。涉及依赖的变更按 §4 的授权边界处理。
+按需求检索 §1 的能力、§2 的演示页或 §3 的组件。优先核实本仓实际用法，不必逐页阅读。上游演示与本仓版本可能不同。后端字段、权限、状态和 API 以实际契约为准。依赖变更遵守 §4。
+
+- 表格和字段展示可查 [Pure Admin 组件](https://pure-admin.cn/pages/components/)、[`@pureadmin/table`](https://github.com/pure-admin/pure-admin-table) 和 [`@pureadmin/descriptions`](https://github.com/pure-admin/pure-admin-descriptions)。先看 [`src/main.ts`](../../src/main.ts) 的实际注册或业务文件的显式导入。仅列为依赖不能证明组件可直接使用。固定字段已有 [`el-descriptions` 用例](../../src/views/srvf/activities-domain/activities/cockpit.vue)。
+- 函数式弹框与抽屉查本仓 `src/components/ReDialog`、`ReDrawer` 的导出和 `src/App.vue` 挂载。工具函数先查本仓工具、[Pure Admin 工具库](https://pure-admin.cn/pages/utils/) 和已接入的 VueUse，按实际类型调用。
+- 本机参考库缺失时可以继续用本仓用例和对应版本文档。找不到依据的导出或参数需核实，避免臆造。
 
 ---
 
@@ -188,7 +192,7 @@
 
 ---
 
-## §2 完整页面枚举（按模块目录全量列出，确保「查不到≈没有」）
+## §2 完整页面枚举（按快照中的模块目录列出）
 
 > 来源：`<完整版>/src/views/` 全量 `.vue`（208 个文件）+ `src/router/modules/*.ts`。
 > 标 🌐 = iframe 外链页（无本地代码，仅交互参考）。标 🧩 = 该页强绑定某完整版独有组件（见 §3）。
