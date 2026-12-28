@@ -45,13 +45,10 @@
 ### 6.1 登录
 
 - 页面：`src/views/login/index.vue`（已含主题切换、暗黑、租户输入框开关 `VITE_ENABLE_TENANT`）。
-- API：`src/api/user.ts:getLogin → POST /login`。
-- Mock：`mock/login.ts`（admin / common 两种角色返回不同 `roles` 与 `permissions`）。
-- Store action：`src/store/modules/user.ts:loginByUsername(data)` →
-  1. `getLogin(data)`；
-  2. `code === 0` 时 `setToken(data.data)`（`src/utils/auth.ts`）；
-  3. 否则 reject。
-- 登录成功后 `views/login/index.vue` 调 `initRouter()`（**默认是 `@/router/utils` 那一份，禁止切到 `@/router/asyncRoutes`**），再 `router.push(getTopMenu(true).path)`。
+- 入口在 `src/views/login/utils/entry.ts`，先清理企业微信回调参数，再加载原 `main.ts`。这样打包后 Vue Router 也不会把授权片段写进历史。
+- `src/api/user.ts:exchangeLogin` 通过密码、短信或企业微信登录。短信按用户操作发码，企业微信未绑定时不建会话。HTTP 拦截器对这些登录前接口不附加旧凭据，也不自动刷新或重试。
+- `src/store/modules/user.ts:login` 收到有效会话后并行请求 `GET /api/admin/v1/me` 与 `GET /api/system/v1/authz/me/effective-permissions`，两项均通过才持久化身份和权限。失败时清理本次未完成的会话，保留其他页签的新登录。
+- 登录成功后用 `@/router/utils` 的 `initRouter()` 初始化路由，再恢复已经校验的业务路径，缺少目标时回到首页。
 
 ### 6.2 Token 存储
 
