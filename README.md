@@ -1,10 +1,6 @@
 # srvf-admin-web
 
-> [首发版本和验收范围](https://github.com/BA7IEE/srvf-nest-api/blob/main/docs/stage1/PROGRESS.md)区分当前主线与 B198 历史验证记录。后台与同版 API 配套使用，原手测只作对照。
-
-> 接入活动考勤、权限或企微时见[当前接入说明](docs/srvf-integration.md)。
-
-> 深圳公益救援队(SRVF)业务后台前端——派生自私有 `u-admin-web-starter`(Pure Admin Max-Ts 底座),已全面接入真实 `srvf-nest-api` 后端(3-call 登录 · 30+ 业务页真接 · srvf-kit 原语层)。
+深圳公益救援队业务后台，基于 Pure Admin，接入 `srvf-nest-api`。登录支持密码、短信和企业微信，见[接入说明](docs/srvf-integration.md)。[首发验收](https://github.com/BA7IEE/srvf-nest-api/blob/main/docs/stage1/PROGRESS.md)仅供追溯，当前版本和回执从下方规则入口查找。
 
 ## 规则入口
 
@@ -39,7 +35,7 @@ node .claude/hooks/harness.test.mjs   # 动 .claude/hooks/** 后必跑
 
 - 红线 1~4:禁前端发明 / 反推后端字段、schema、RBAC 码、状态机;缺接口 → 后端 gap-ledger 登记后 STOP。
 - 禁启用 `asyncRoutes`、禁补 `getMenuList`;菜单 = 前端静态路由 + `permissions[]` 过滤;mock 非契约。
-- 依赖变更 human-only;`.env*` 与工程配置属机器闸红区;auth 五件走申报制(AGENTS.md §2)。
+- 依赖变更 human-only;`.env*` 与工程配置属机器闸红区;鉴权改动均须申报（AGENTS.md §2）。`src/utils/http/**`、`src/utils/auth.ts`、`src/views/login/**` 还须事先逐次获得维护者授权。申报不能代替批准。
 - 业务改动不回流 starter;上游同步只走 starter → 本仓 cherry-pick(`docs/pure-admin/11-upstream-sync.md`)。
 
 ## 派生与授权

@@ -1,6 +1,6 @@
 # AGENTS.md — SRVF 管理后台协作规则
 
-跨仓业务入口见[父目录业务地图](../_cross-repo/README.md)。
+做业务或修 Bug 前，先查配对根的 `AGENTS.md` 和 `_cross-repo/README.md`，按需读五份地图中的相关章节、模块规则和技能。独立启动时从任务记录找三仓父目录及 `_cross-repo/SRVF 当前工程交接.md`，核对提交和回执。缺资料时标明未核项，不假定自动加载。
 
 ## 分层快测梯子
 
@@ -16,19 +16,11 @@
 
 ## 已拍板现状
 
-首发已上线。贡献分不作为报名门槛。E4、短信、企微保持关闭。不使用 `.cursorignore`。
+贡献分不作为报名门槛。E4 保持关闭。登录和通知分开核验，送达另查回执。不使用 `.cursorignore`。
 
 ## 0. 依据与范围
 
-交付结果以用户确认的目标、现有实现和本轮授权为依据。工程细节可在授权范围内自行决定。
-
-**权威源冲突顺序**(高 → 低):
-
-1. 与当前候选匹配的后端契约、生成客户端和实际处理逻辑（字段、枚举及权限码）。先区分本地候选与运行版本。
-2. 任务涉及的现行接口说明。报名与考勤以场次参与身份、打卡事件和结算结果为准。组织归属使用 memberships。
-3. 本仓的 `AGENTS.md` 优先于 `02-ai-rules.md` 等专题文档。`docs/archive/` 仅供查证历史。
-
-发现会改变业务行为的冲突时，先核实实际版本和需求，超出本轮授权的决定交维护者。
+维护者确认目标和授权。字段、枚举、权限及实际处理看同版后端契约、生成客户端和源码。冲突先核版本与需求。报名、考勤按场次参与身份、打卡事件和结算结果核对，组织归属用 memberships。本规则优先于专题说明，归档只供追溯。
 
 ## 1. 业务与工程边界
 
@@ -43,8 +35,8 @@
 
 ## 2. 已确认的长期决定
 
-- **3-call 登录**:真实登录 = `POST /api/auth/v1/login` → `GET /api/admin/v1/me` + `GET /api/system/v1/authz/me/effective-permissions`。不得回退到 mock 登录流。
-- **auth 申报制**:5 个 auth 文件(`src/api/user.ts` / `src/utils/auth.ts` / `src/utils/http/index.ts` / `src/store/modules/user.ts` / `src/views/login/index.vue`)可随业务 PR 改,但每次必须显式申报——改了哪个 / 改了什么 / 影响面(登录态 · token 生命周期 · 路由守卫);未申报的改动不允许。
+- **登录**按[接入说明](docs/srvf-integration.md)分别走密码、短信或企微。取得会话后并行查本人身份与有效权限，两项通过才进入后台。不得回退到 mock。
+- **鉴权改动**均须申报文件、改动及对登录态、令牌生命周期和路由守卫的影响。`src/api/user.ts`、`src/store/modules/user.ts` 可随业务 PR 申报。`src/utils/http/**`、`src/utils/auth.ts`、`src/views/login/**` 还须事先逐次取得维护者授权。申报不能代替批准。
 - **上游同步**:不反向流 starter(同步只 starter → 本仓 cherry-pick)。
 - **演示角色名**:`admin` / `common` / `*:*:*` / `permission:btn:*` 类演示码永不作正式 RBAC 码;真码逐端点查 live 契约(有的端点仅登录态无码)。
 
@@ -57,7 +49,7 @@
 ## 4. 与后端协作
 
 - 业务接口和页面任务映射看后端 `../srvf-nest-api/docs/handoff/admin-web.md`。字段、枚举和权限核对目标后端的 `/api/docs-json` 及代码，缺口记入对应的 gap-ledger。
-- [契约锁](scripts/contract-digest/lock.json)记录后端来源提交和生成制品摘要。同步时只用获核准的后端生成物及对应锁，禁止手改生成客户端或修改锁值来让检查通过。`pnpm contract:check` 核对本仓参与检查的契约文件。
+- [契约锁](scripts/contract-digest/lock.json)记录后端来源提交和生成制品摘要。契约先合入后端 `main`，两端再同步同版生成物及对应锁，禁止手改生成客户端或修改锁值来让检查通过。`pnpm contract:check` 核对本仓参与检查的契约文件。
 
 ## 5. 验收与授权
 
@@ -70,6 +62,6 @@
 
 - `docs/pure-admin/02-ai-rules.md` —— §13.1 文件权限矩阵和相关技术边界。
 - [静态路由与菜单约定](src/router/modules/AGENTS.md)按目录查阅。各级 `CLAUDE.md` 仅导入同目录的 `AGENTS.md`。
-- [后台接入核对](docs/srvf-integration.md)和[三仓主线与首发验收记录](https://github.com/BA7IEE/srvf-nest-api/blob/main/docs/stage1/PROGRESS.md)用于核对版本和历史证据。
+- [后台接入核对](docs/srvf-integration.md)和[三仓主线与首发验收记录](https://github.com/BA7IEE/srvf-nest-api/blob/main/docs/stage1/PROGRESS.md)分别用于核对接入行为和历史证据。
 - Claude Code 可用 `/srvf-preflight` 梳理验收依据，用户要求起草交接时可用 `srvf-goal-author`。
-- `docs/pure-admin/13-ai-harness.md` —— 改 harness / 权限 / hooks(「为什么这样设计」的权威说明;§13A.8 反转记录 · §13A.9 复审记录)。
+- `docs/pure-admin/13-ai-harness.md` 说明护栏设计及复审记录。2026-06-22 的上线记录仅指密码登录。短信和企微登录也须经过与密码登录相同的会话核验。

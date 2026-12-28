@@ -74,21 +74,20 @@
 
 ### 6.5 页面权限
 
-- 由路由 meta `roles: string[]` 控制；`src/router/index.ts:152` 在 beforeEach 中调用 `isOneOfArray(to.meta?.roles, userInfo?.roles)`；
-- 同时 `src/router/utils.ts:filterNoPermissionTree` 在菜单层做过滤。
+SRVF 使用静态路由。新增路由按[目录规则](../../src/router/modules/AGENTS.md)用真实 `meta.auths`，保留已有 `SrvfUsers` 例外。菜单过滤、页面判权、无权提示和后端实时校验缺一不可。
 
 ### 6.6 按钮权限
 
 两种机制并存（**前端只做"显隐"，后端做真校验**）：
 
-| 机制                          | 数据源                   | 用法                                                                             |
-| ----------------------------- | ------------------------ | -------------------------------------------------------------------------------- |
-| `Auth` 组件 / `v-auth` 指令   | 当前路由 `meta.auths`    | `<Auth value="permission:btn:add">`；`v-auth="['xxx']"`                          |
-| `Perms` 组件 / `v-perms` 指令 | 登录返回 `permissions[]` | `<Perms value="...">`；`v-perms="['xxx']"`；`permissions === ['*:*:*']` 表示全开 |
+| 机制                          | 数据源                         | 用法                                                                             |
+| ----------------------------- | ------------------------------ | -------------------------------------------------------------------------------- |
+| `Auth` 组件 / `v-auth` 指令   | 当前路由 `meta.auths`          | `<Auth value="permission:btn:add">`；`v-auth="['xxx']"`                          |
+| `Perms` 组件 / `v-perms` 指令 | 有效权限接口的 `permissions[]` | `<Perms value="...">`；`v-perms="['xxx']"`；`permissions === ['*:*:*']` 表示全开 |
 
-### 6.6.1 三层权限决策树（强烈推荐遵循）
+### 6.6.1 底座示例的适用范围
 
-> 这是 §6.4~6.6 的"如何选用"指南，AI 不准跨层乱选。
+以下仅解释底座示例，不作为 SRVF 路由模板。业务会话里的角色来自 `me.role`，按钮权限来自有效权限接口。前端持有的是查询时的结果，不能替代服务端判权。
 
 ```
 要控制什么？
@@ -111,6 +110,8 @@
 SRVF 业务按钮与路由按根 `AGENTS.md` 及 `src/router/modules/AGENTS.md` 核对，动态菜单保持关闭。
 
 ### 6.6.2 ⛔ 演示角色名不得作为正式角色（裁决 3）
+
+以下为首次接入时的约束。业务代码继续禁用演示码；不要据此启用动态菜单或重做历史迁移。
 
 - mock 中的 `roles: ["admin"]` / `["common"]`、`permissions: ["*:*:*"]` / `["permission:btn:add"]` 等**仅为演示**。
 - 正式角色名必须由 NestJS 后端独立设计后给出（如 `srvf_superadmin / srvf_captain / srvf_member`，具体以后端为准）。
