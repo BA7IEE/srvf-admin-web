@@ -39,6 +39,10 @@ const defaultConfig: AxiosRequestConfig = {
 
 const authEndpoints = [
   "/api/auth/v1/login",
+  "/api/auth/v1/login-sms/send-code",
+  "/api/auth/v1/login-sms",
+  "/api/auth/v1/login-wecom/authorize",
+  "/api/auth/v1/login-wecom",
   "/api/auth/v1/refresh",
   "/api/auth/v1/logout"
 ];

@@ -1,4 +1,6 @@
 import { http } from "@/utils/http";
+import type { PureHttpRequestConfig } from "@/utils/http/types.d";
+import { formatToken } from "@/utils/auth";
 
 /**
  * 统一成功信封：`{ code:0, message:'ok', data }`。
@@ -68,15 +70,81 @@ export const getLogin = (data?: object) => {
   return http.request<LoginResult>("post", "/api/auth/v1/login", { data });
 };
 
+export type LoginInput =
+  | { method: "password"; username: string; password: string }
+  | { method: "sms"; phone: string; code: string }
+  | { method: "wecom"; code: string; state: string };
+
+export const sendLoginSms = (phone: string) =>
+  http.request<ApiEnvelope<{ expiresInSeconds: number }>>(
+    "post",
+    "/api/auth/v1/login-sms/send-code",
+    { data: { phone } }
+  );
+
+export type AdminWecomClient = "srvf-admin-web" | "srvf-admin-wecom";
+
+export const startWecomLogin = (callbackClient: AdminWecomClient) =>
+  http.request<ApiEnvelope<{ authorizeUrl: string; expiresAt: string }>>(
+    "post",
+    "/api/auth/v1/login-wecom/authorize",
+    { data: { callbackClient } }
+  );
+
+// 只有已绑定的企微账号才能拿到会话。绑定票据不进入 store 或界面。
+type WecomResult = ApiEnvelope<{
+  bindingRequired: boolean;
+  session: LoginResult["data"] | null;
+}>;
+
+export class WecomBindingRequired extends Error {}
+
+export async function exchangeLogin(input: LoginInput): Promise<LoginResult> {
+  switch (input.method) {
+    case "password":
+      return getLogin({ username: input.username, password: input.password });
+    case "sms":
+      return http.request<LoginResult>("post", "/api/auth/v1/login-sms", {
+        data: { phone: input.phone, code: input.code }
+      });
+    case "wecom": {
+      const res = await http.request<WecomResult>(
+        "post",
+        "/api/auth/v1/login-wecom",
+        { data: { code: input.code, state: input.state } }
+      );
+      if (res.code !== 0 || !res.data) throw new Error("企业微信登录失败");
+      if (res.data.bindingRequired) throw new WecomBindingRequired();
+      if (res.data.bindingRequired !== false || !res.data.session)
+        throw new Error("企业微信会话无效");
+      return { code: 0, message: "ok", data: res.data.session };
+    }
+  }
+}
+
 /** 刷新 `accessToken`（rotation：同时换发新 `refreshToken`） */
 export const refreshTokenApi = (data?: object) => {
   return http.request<LoginResult>("post", "/api/auth/v1/refresh", { data });
 };
 
+const mePath = "/api/admin/v1/me";
+const permissionsPath = "/api/system/v1/authz/me/effective-permissions";
+
+/** 仅用于本次新登录的两次只读回查，不读写其他页签的会话。 */
+export function getLoginContext(accessToken: string) {
+  const request: PureHttpRequestConfig = {
+    beforeRequestCallback(config) {
+      config.headers.Authorization = formatToken(accessToken);
+    }
+  };
+  return Promise.all([
+    http.request<AdminMeResult>("get", mePath, {}, request),
+    http.request<MyPermissionsResult>("get", permissionsPath, {}, request)
+  ]);
+}
+
 /** 当前登录管理员身份（登录后用户信息唯一源） */
-export const getAdminMe = () => {
-  return http.request<AdminMeResult>("get", "/api/admin/v1/me");
-};
+export const getAdminMe = () => http.request<AdminMeResult>("get", mePath);
 
 /**
  * 当前登录用户的**有效**权限码（3-call 登录第三腿）。
@@ -89,12 +157,8 @@ export const getAdminMe = () => {
  * 只依赖系统角色（`SUPER_ADMIN` / `ADMIN`，来自 `/api/admin/v1/me`），不受影响；
  * 详见 `src/store/modules/user.ts` 组装 `roles` 处的说明。
  */
-export const getMyPermissions = () => {
-  return http.request<MyPermissionsResult>(
-    "get",
-    "/api/system/v1/authz/me/effective-permissions"
-  );
-};
+export const getMyPermissions = () =>
+  http.request<MyPermissionsResult>("get", permissionsPath);
 
 /** 注销（后端幂等：refreshToken 不存在/已撤销/已过期均 200） */
 export type LogoutResult = ApiEnvelope<null>;
