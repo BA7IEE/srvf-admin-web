@@ -1,4 +1,4 @@
-import { h, ref, toRaw, watch, onScopeDispose } from "vue";
+import { h, reactive, ref, toRaw, watch, onScopeDispose } from "vue";
 import { deviceDetection } from "@pureadmin/utils";
 import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
 import { hasPerms, recentSessionEpoch } from "@/utils/auth";
@@ -7,6 +7,7 @@ import {
   createRoleBinding,
   previewRoleBinding,
   roleBindingBizErrorMessage,
+  type PrincipalType,
   type CreateRoleBindingBody
 } from "@/api/srvf-role-binding";
 import {
@@ -15,11 +16,8 @@ import {
   type DialogOptions
 } from "@/components/ReDialog";
 import { getRoleOptions, type RoleOptionItem } from "@/api/srvf-role";
-import { getUserOptions, type UserOptionItem } from "@/api/srvf-user";
-import {
-  getPositionAssignments,
-  type PositionAssignmentItem
-} from "@/api/srvf-position-assignment";
+import { getUserOptions } from "@/api/srvf-user";
+import { getPositionAssignments } from "@/api/srvf-position-assignment";
 import {
   getOrgOptions,
   getOrgTreeOptions,
@@ -35,8 +33,67 @@ import {
 } from "@/api/srvf-activity";
 import RoleBindingForm, { type RoleBindingFormModel } from "../form.vue";
 
-/** 任职选择器候选项形状（principalType=POSITION_ASSIGNMENT 时的下拉,标签自拼"队员-职务@组织"）。 */
-type PositionAssignmentOption = { id: string; label: string };
+type PrincipalOption = { id: string; label: string };
+
+async function findPrincipals(
+  type: PrincipalType,
+  q?: string
+): Promise<PrincipalOption[]> {
+  if (type === "USER") {
+    const { code, data } = await getUserOptions({ q, limit: 20 });
+    if (code !== 0) throw new Error("读取账号失败");
+    return data.items.map(({ id, label, username }) => ({
+      id,
+      label: label === username ? label : `${label}（${username}）`
+    }));
+  }
+  if (type !== "POSITION_ASSIGNMENT") return [];
+  const { code, data } = await getPositionAssignments({
+    q,
+    status: "ACTIVE",
+    pageSize: 20,
+    expand: "member,position,organization"
+  });
+  if (code !== 0) throw new Error("读取任职失败");
+  return data.items.map(it => ({
+    id: it.id,
+    label: `${formatVisibleMember(it.member)} · ${it.position?.name ?? "职务名称暂不可用"} · ${it.organization?.name ?? "组织名称暂不可用"}`
+  }));
+}
+
+/** 每个弹窗或抽屉独立查询，换对象类型或关键词后丢弃旧结果。 */
+export function createPrincipalSearch(active: () => boolean) {
+  const state = reactive({
+    options: [] as PrincipalOption[],
+    loading: false,
+    failed: false
+  });
+  let generation = 0;
+  function reset() {
+    generation++;
+    state.options = [];
+    state.loading = state.failed = false;
+  }
+  async function search(type: PrincipalType, query: string) {
+    if (!active()) return;
+    const request = ++generation;
+    const current = () => request === generation && active();
+    state.loading = true;
+    state.failed = false;
+    try {
+      const items = await findPrincipals(type, query.trim() || undefined);
+      if (current()) state.options = items;
+    } catch {
+      if (current()) {
+        state.options = [];
+        state.failed = true;
+      }
+    } finally {
+      if (current()) state.loading = false;
+    }
+  }
+  return { state, reset, search };
+}
 
 export type BindingTarget = {
   type: "MEMBER" | "USER" | "POSITION_ASSIGNMENT";
@@ -92,16 +149,12 @@ export function useBindingCreation(
   onScopeDispose(closeOwnedDialogs);
   /** 每次打开均重新核对选项，避免沿用失效范围或角色。 */
   const roleOptions = ref<RoleOptionItem[]>([]);
-  const userOptions = ref<UserOptionItem[]>([]);
-  const positionAssignmentOptions = ref<PositionAssignmentOption[]>([]);
   const orgOptions = ref<OrgOptionItem[]>([]);
   const activityOptions = ref<ActivityOptionItem[]>([]);
   const opening = ref(false);
 
-  async function ensureFormOptions(pinned: boolean) {
+  async function ensureFormOptions() {
     roleOptions.value = [];
-    userOptions.value = [];
-    positionAssignmentOptions.value = [];
     orgOptions.value = [];
     activityOptions.value = [];
     const tasks: Array<Promise<void>> = [
@@ -110,32 +163,6 @@ export function useBindingCreation(
           if (isCurrentSession() && code === 0) roleOptions.value = data.items;
         })
         .catch(() => {}),
-      pinned
-        ? Promise.resolve()
-        : getUserOptions({ limit: 100 })
-            .then(({ code, data }) => {
-              if (isCurrentSession() && code === 0)
-                userOptions.value = data.items;
-            })
-            .catch(() => {}),
-      pinned
-        ? Promise.resolve()
-        : getPositionAssignments({
-            status: "ACTIVE",
-            pageSize: 100,
-            expand: "member,position,organization"
-          })
-            .then(({ code, data }) => {
-              if (isCurrentSession() && code === 0) {
-                positionAssignmentOptions.value = data.items.map(
-                  (it: PositionAssignmentItem) => ({
-                    id: it.id,
-                    label: `${formatVisibleMember(it.member)} · ${it.position?.name ?? "职务名称暂不可用"} · ${it.organization?.name ?? "组织名称暂不可用"}`
-                  })
-                );
-              }
-            })
-            .catch(() => {}),
       getOrgOptions({ limit: 100 })
         .then(async ({ code, data }) => {
           if (!isCurrentSession() || code !== 0) return;
@@ -177,7 +204,7 @@ export function useBindingCreation(
       return;
     opening.value = true;
     try {
-      await ensureFormOptions(Boolean(target));
+      await ensureFormOptions();
     } finally {
       opening.value = false;
     }
@@ -186,6 +213,7 @@ export function useBindingCreation(
     let closed = false;
     let saving = false;
     const active = () => !closed && isCurrentSession();
+    const principalSearch = createPrincipalSearch(active);
     const initial: RoleBindingFormModel = {
       principalType: target?.type ?? "MEMBER",
       principalId: target?.id ?? "",
@@ -214,13 +242,12 @@ export function useBindingCreation(
         formInline: initial,
         principalLabel: target?.label,
         roleOptions: roleOptions.value,
-        userOptions: userOptions.value,
-        positionAssignmentOptions: positionAssignmentOptions.value,
         orgOptions: orgOptions.value,
         activityOptions: activityOptions.value,
         conflicts: []
       },
-      contentRenderer: () => h(RoleBindingForm, { ref: formRef }),
+      contentRenderer: () =>
+        h(RoleBindingForm, { ref: formRef, principalSearch }),
       beforeClose: done => {
         if (!saving) done();
       },

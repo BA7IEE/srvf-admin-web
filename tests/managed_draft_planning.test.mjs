@@ -38,6 +38,9 @@ const compiled = ts.transpileModule(
 
 async function fixture({
   allowed = true,
+  createOnly = false,
+  inCreationScope = true,
+  startEditing = false,
   draftCreationMode = "managed",
   sessionCount = 1,
   addSessionOnOpen = false,
@@ -69,7 +72,12 @@ async function fixture({
   const calls = [],
     events = [];
   let mount;
-  const ctx = { userId: "u", memberId: "m", draft: structuredClone(data) };
+  const ctx = {
+    userId: "u",
+    memberId: "m",
+    draft: structuredClone(data),
+    inCreationScope
+  };
   const ok = value => ({ code: 0, data: value });
   const modules = {
     "@vueuse/core": { useMediaQuery: () => vue.ref(false) },
@@ -89,13 +97,28 @@ async function fixture({
       }
     },
     "@/utils/auth": {
-      hasPerms: code => allowed && code === "activity.update.record"
+      hasPerms: code =>
+        allowed &&
+        code ===
+          (createOnly ? "activity.create.record" : "activity.update.record")
     },
     "@/api/user": { getAdminMe: async () => ok(ctx) },
+    "@/api/srvf-simple-activity": {
+      getSimpleOrganizations: async () =>
+        ok([{ organizationId: ctx.inCreationScope ? "org" : "other" }])
+    },
     "@/api/srvf-error": { bizErrorMessage: e => e.message },
     "@/api/srvf-activity-publish-review": {
       sessionLocationPageSize: 20,
       getManagedChangeState: async () => ok(ctx.draft),
+      getManagedMetricOptions: async () => {
+        calls.push(["metric-options"]);
+        return [];
+      },
+      saveManagedMetric: async id => {
+        calls.push(["metric", id]);
+        return ok({ activityId: id });
+      },
       getManagedMetric: async () =>
         ok({
           activityId: "a",
@@ -137,12 +160,91 @@ async function fixture({
     return modules[name];
   }, output);
   const editor = output.default.setup(
-    { detail: data, userId: "u", addSessionOnOpen },
+    {
+      detail: data,
+      userId: "u",
+      addSessionOnOpen,
+      startEditing
+    },
     { expose() {}, emit: (...args) => events.push(args) }
   );
   await mount();
   return { ctx, editor, calls, events };
 }
+
+test("只有本组织创建权的发起人可续编本人草稿，不能修改成果要求", async () => {
+  const { editor, calls } = await fixture({
+    createOnly: true,
+    startEditing: true
+  });
+  assert.equal(editor.editing.value, "details");
+  editor.form.title = "周末联训";
+  await editor.perform("save");
+  assert.deepEqual(calls, [
+    ["save", "a", { expectedUpdatedAt: "v1", title: "周末联训" }]
+  ]);
+  assert.equal(editor.canEditMetric.value, false);
+  await editor.chooseMetric();
+  assert.equal(editor.editing.value, undefined);
+  assert.equal(calls.length, 1);
+});
+
+test("创建权不覆盖其他组织或审核中草稿，保存前复核发起人和承办组织", async () => {
+  for (const setup of [{ inCreationScope: false }, { pending: true }]) {
+    const { editor, calls } = await fixture({
+      ...setup,
+      createOnly: true,
+      startEditing: true
+    });
+    assert.equal(editor.editable.value, false);
+    editor.begin("details");
+    assert.equal(editor.editing.value, undefined);
+    await editor.perform("save");
+    assert.deepEqual(calls, []);
+  }
+  for (const change of [
+    draft => {
+      draft.initiator.id = "other";
+    },
+    draft => {
+      draft.activity.organizationId = "other";
+    },
+    draft => {
+      draft.publishReview.status = "pending";
+    }
+  ]) {
+    const { editor, ctx, calls } = await fixture({
+      createOnly: true,
+      startEditing: true
+    });
+    editor.form.title = "不应保存";
+    change(ctx.draft);
+    await editor.perform("save");
+    assert.deepEqual(calls, []);
+    assert.match(editor.error.value, /变化/);
+  }
+});
+
+test("仅有创建权时，编辑期间失去原组织范围不能提交", async () => {
+  const { editor, ctx, calls } = await fixture({
+    createOnly: true,
+    startEditing: true
+  });
+  editor.form.title = "组织范围已变更";
+  ctx.inCreationScope = false;
+  await editor.perform("save");
+  assert.deepEqual(calls, []);
+  assert.equal(editor.editable.value, false);
+  assert.equal(editor.form.title, "组织范围已变更");
+});
+
+test("有修改权时仍能独立选择和保存成果要求", async () => {
+  const { editor, calls } = await fixture({ inCreationScope: false });
+  await editor.chooseMetric();
+  assert.equal(editor.editing.value, "metric");
+  await editor.perform("save");
+  assert.deepEqual(calls, [["metric-options"], ["metric", "a"]]);
+});
 
 test("电脑续编保留手机的范围，单独修改不重写地点及报名设置", async () => {
   const { editor, calls } = await fixture({ visibilityCode:"department" });
