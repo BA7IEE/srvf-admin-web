@@ -1,3 +1,4 @@
+import { globalAllowed } from "../../menu-access";
 import { hasPerms } from "@/utils/auth";
 import { settlementReadPermission } from "../settlement-review/state";
 
@@ -29,5 +30,9 @@ const approvalQueues = [
 export type ApprovalTask = (typeof approvalQueues)[number]["task"];
 
 export function visibleApprovalQueues() {
-  return approvalQueues.filter(queue => hasPerms(queue.permission));
+  return approvalQueues.filter(queue =>
+    queue.task === "settlements"
+      ? globalAllowed(queue.permission)
+      : hasPerms(queue.permission)
+  );
 }

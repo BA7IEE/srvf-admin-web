@@ -110,11 +110,12 @@ function fixture(
     assert.ok(name in modules, name);
     return modules[name];
   }, exports);
+  const events = [];
   const editor = exports.default.setup(
     { activityId: "activity", status, allowSingleSession },
-    { expose() {} }
+    { expose() {}, emit: (...args) => events.push(args) }
   );
-  return { editor, activity, rows, requests, mount };
+  return { editor, activity, rows, requests, mount, events };
 }
 
 test("草稿切换到 B 后，拒绝仅替换地址，重新选点仅修改 B", async () => {
@@ -243,4 +244,17 @@ test("refuses to submit if B's point changed since selection", async () => {
   await editor.save();
   assert.ok(requests.every(([method]) => method === "list"));
   assert.match(editor.notice.value, /本场地点或状态有变化/);
+});
+
+test("草稿状态只向有权编辑的发起人确认可编辑，待审草稿不能编辑", async () => {
+  for (const [flags, state] of [
+    [{}, "editable"],
+    [{ pending: true }, "pending"],
+    [{ owner: false }, null]
+  ]) {
+    const draft = fixture("draft", flags);
+    await draft.mount();
+    assert.deepEqual(draft.events, state ? [["draftState", state]] : []);
+    assert.equal(draft.editor.eligible.value, state === "editable");
+  }
 });

@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import {
+  ensureGlobalAccess,
+  globalAccessFailed,
+  globalAllowed,
+  showEntry
+} from "@/views/srvf/menu-access";
 import RegistrationAttachmentsButton from "@/views/srvf/activities-domain/registrations/attachments-button.vue";
 import { preferredQueue } from "./utils/queue-selection";
 import { useApprovalTodos } from "./utils/todos";
@@ -88,11 +94,15 @@ const quickActions = computed(() =>
       path: "/srvf/members-domain/members",
       perm: "member.create.record"
     }
-  ].filter(action =>
-    action.perm === "member.create.record"
-      ? canCreateMember.value
-      : hasPerms(action.perm)
-  )
+  ]
+    .filter(action => showEntry(action.path))
+    .filter(action =>
+      action.perm === "member.create.record"
+        ? canCreateMember.value
+        : action.perm === "notification.create.record"
+          ? globalAllowed(action.perm)
+          : hasPerms(action.perm)
+    )
 );
 
 function quickCreate(action: { path: string }) {
@@ -281,6 +291,13 @@ watch(
 );
 
 async function selectQueue() {
+  await ensureGlobalAccess();
+  if (router.currentRoute.value.fullPath !== instanceRoute.fullPath) return;
+  if (
+    instanceRoute.query.task === "settlements" &&
+    globalAllowed("attendance.read.sheet")
+  )
+    chosen.value = "settlements";
   const reading = refresh();
   if (!queues.value.some(q => q.task === instanceRoute.query.task)) {
     await reading;
@@ -316,6 +333,22 @@ onMounted(selectQueue);
         </el-button>
       </div>
     </div>
+    <p
+      v-if="
+        instanceRoute.query.task === 'settlements' &&
+        !globalAllowed('attendance.read.sheet')
+      "
+      role="status"
+    >
+      {{
+        globalAccessFailed()
+          ? "结算权限读取失败，请刷新重试。"
+          : "当前账号无全局结算查看权限。"
+      }}
+      <RouterLink to="/srvf/activities-domain/activities"
+        >返回活动列表</RouterLink
+      >
+    </p>
     <el-empty
       v-if="!queues.length"
       class="srvf-empty-compact"

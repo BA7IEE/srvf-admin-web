@@ -92,7 +92,7 @@ export function reviewStatusLabel(
   if (!status) return "尚未提交审核";
   const labels = {
     pending: "审核中",
-    approved: "审核已通过",
+    approved: "已生效",
     returned: "审核已退回",
     withdrawn: "审核已撤回",
     cancelled: "审核已取消"

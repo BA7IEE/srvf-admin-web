@@ -90,3 +90,16 @@ test("离开前尚未完成的授权请求不能在返回或卸载后重新开�
   assert.equal(await revoked, false);
   assert.equal(canCreate.value, false);
 });
+
+test("名单读权不替代批量开户或修改权，失联后收起已授权操作", async () => {
+  const { globallyAllowed, refreshCreateAccess, requests } = mount();
+  const read = refreshCreateAccess();
+  requests[0].resolve({code:0, data:{permissions:["member.update.record"]}});
+  await read;
+  assert.equal(globallyAllowed("member.grant.account"), false);
+  assert.equal(globallyAllowed("member.update.record"), true);
+  const retry = refreshCreateAccess();
+  requests[1].reject(new Error("offline"));
+  await retry;
+  assert.equal(globallyAllowed("member.update.record"), false);
+});

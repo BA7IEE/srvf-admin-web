@@ -4,7 +4,8 @@ import { businessMessage, bizErrorMessage } from "@/api/srvf-error";
 import { ElMessageBox } from "element-plus";
 import { computed, onBeforeUnmount, ref, onMounted } from "vue";
 import { message } from "@/utils/message";
-import { hasPerms, recentSessionEpoch } from "@/utils/auth";
+import { globalAllowed } from "@/views/srvf/menu-access";
+import { recentSessionEpoch } from "@/utils/auth";
 import { getPermissions } from "@/api/srvf-permission";
 import {
   confirmRolePermissionChange,
@@ -27,10 +28,11 @@ const snapshot = ref<RolePermissionSet>();
 const catalogCodes = ref<string[]>();
 const labels = ref<Awaited<ReturnType<typeof getPermissionCatalogLabels>>>();
 const targetKeys = ref<string[]>([]);
-const canReadCatalog = computed(() => hasPerms("rbac.permission.read"));
+const canReadCatalog = computed(() => globalAllowed("rbac.permission.read"));
 const mayEditRole = computed(
   () =>
-    snapshot.value?.editPolicy.canEdit && hasPerms(ROLE_PERMISSION_WRITE_CODES)
+    snapshot.value?.editPolicy.canEdit &&
+    ROLE_PERMISSION_WRITE_CODES.every(globalAllowed)
 );
 const canEdit = computed(
   () =>

@@ -25,7 +25,7 @@ import FileShieldIcon from "~icons/ri/file-shield-2-line";
 import MessageIcon from "~icons/ri/message-2-line";
 import ArrowRight from "~icons/ep/arrow-right";
 import { useLibraryAccess } from "../content-domain/attachments/utils/access";
-import { hasPerms } from "@/utils/auth";
+
 import { useUserStoreHook } from "@/store/modules/user";
 
 defineOptions({
@@ -75,6 +75,7 @@ const SECTIONS: SettingSection[] = [
         icon: UserSettingsIcon,
         desc: "管理账号身份、权限与职务",
         path: "/srvf/system/users",
+        auths: ["user.read.account"],
         roles: ["SUPER_ADMIN", "ADMIN"]
       },
       {
@@ -114,7 +115,8 @@ const SECTIONS: SettingSection[] = [
         title: "贡献值规则",
         icon: MedalIcon,
         desc: "按活动和服务时长设置计分规则",
-        path: "/srvf/base-data/contribution-rules"
+        path: "/srvf/base-data/contribution-rules",
+        auths: ["contribution.read.rule"]
       },
       {
         title: "证书标准库",
@@ -133,7 +135,8 @@ const SECTIONS: SettingSection[] = [
         title: "选项管理",
         icon: BookIcon,
         desc: "维护活动类型、证件类型等选项",
-        path: "/srvf/base-data/dictionaries"
+        path: "/srvf/base-data/dictionaries",
+        auths: ["dict.read.type"]
       },
       {
         title: "权限管理",
@@ -152,7 +155,8 @@ const SECTIONS: SettingSection[] = [
         title: "微信模板配置",
         icon: WechatIcon,
         desc: "各类通知对应的微信推送模板与启用开关",
-        path: "/srvf/notification-domain/wechat-templates"
+        path: "/srvf/notification-domain/wechat-templates",
+        auths: ["notification.read.record"]
       },
       {
         title: "附件配置",
@@ -183,7 +187,14 @@ const SECTIONS: SettingSection[] = [
         title: "系统设置",
         icon: SettingsIcon,
         desc: "管理全队的存储、短信、微信和实名服务",
-        path: "/srvf/system/settings"
+        path: "/srvf/system/settings",
+        visible: () =>
+          [
+            "storage-setting.read.singleton",
+            "sms-setting.read.singleton",
+            "wechat-setting.read.singleton",
+            "realname-setting.read.singleton"
+          ].some(library.has)
       },
       {
         title: "审计日志",
@@ -196,7 +207,8 @@ const SECTIONS: SettingSection[] = [
         title: "短信日志",
         icon: MessageIcon,
         desc: "短信发送记录与失败原因排查",
-        path: "/srvf/system/sms-logs"
+        path: "/srvf/system/sms-logs",
+        auths: ["sms-send-log.read.list"]
       }
     ]
   }
@@ -204,7 +216,7 @@ const SECTIONS: SettingSection[] = [
 
 function entryVisible(entry: SettingEntry): boolean {
   if (entry.visible && !entry.visible()) return false;
-  if (entry.auths && !hasPerms(entry.auths)) return false;
+  if (entry.auths && !entry.auths.every(library.has)) return false;
   if (entry.roles && !entry.roles.some(role => user.roles?.includes(role)))
     return false;
   return true;
@@ -237,6 +249,17 @@ const groups = computed(() => {
         系统配置和日志在下方的「高级设置与日志」里。
       </p>
     </header>
+    <p v-if="library.pending.value" role="status">正在核对设置权限…</p>
+    <p v-else-if="library.failed.value" role="alert">
+      设置权限读取失败。<el-button link @click="library.refresh"
+        >重试</el-button
+      >
+    </p>
+    <el-empty
+      v-else-if="!groups.length"
+      description="当前账号没有可用的队务设置，请联系管理员核对权限。"
+    />
+    <RouterLink v-if="!groups.length" to="/welcome">返回首页</RouterLink>
     <component
       :is="group.advanced ? ElCollapse : 'div'"
       v-for="group in groups"

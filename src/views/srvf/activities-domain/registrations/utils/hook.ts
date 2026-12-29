@@ -77,6 +77,7 @@ export function useRegistrations(externalActivityId: string) {
   dict.ensureTypes(["registration_status"]);
   const dataList = ref<RegistrationItem[]>([]);
   const loading = ref(false);
+  const readIssue = ref("");
   /** 报名隶属活动 id：由作战室经路由参数注入并固定。保留 ref 形态，审批/代取消/代报名 handler 仍走 activityId.value 不改。 */
   const activityId = ref<string>(externalActivityId);
   const formRef = ref();
@@ -241,6 +242,15 @@ export function useRegistrations(externalActivityId: string) {
     clearRegistrationPage();
   });
 
+  const registrationFilter = ref<"pending" | "pass" | "waitlisted" | "">("");
+  function selectRegistrationFilter(value: typeof registrationFilter.value) {
+    if (bulkSubmitting.value || !canRead || !currentPage()) return;
+    clearRegistrationPage();
+    registrationFilter.value = value;
+    pagination.currentPage = 1;
+    return refreshRegistrations();
+  }
+
   function onSearch() {
     return refreshRegistrations();
   }
@@ -254,11 +264,15 @@ export function useRegistrations(externalActivityId: string) {
       clearRegistrationPage();
       return;
     }
+    readIssue.value = "";
     loading.value = true;
     try {
       const { code, data } = await getActivityRegistrations(
         requestedActivityId,
         {
+          ...(registrationFilter.value
+            ? { statusCode: registrationFilter.value }
+            : {}),
           page: pagination.currentPage,
           pageSize: pagination.pageSize
         }
@@ -288,12 +302,20 @@ export function useRegistrations(externalActivityId: string) {
         }
         return data.items;
       }
+      if (read === latestRead && currentPage()) {
+        clearRegistrationPage();
+        readIssue.value = "报名记录与当前活动不符，请重试。";
+      }
     } catch (error: unknown) {
       if (read !== latestRead || !currentPage()) return;
       const status = (error as { response?: { status?: number } })?.response
         ?.status;
       if (status === 401 || status === 403 || status === 404)
         clearRegistrationPage();
+      readIssue.value =
+        status === 403
+          ? "当前账号无权查看本活动报名。"
+          : bizErrorMessage(error, "加载报名记录失败");
       if (reportError)
         message(bizErrorMessage(error, "加载报名记录失败"), { type: "error" });
     } finally {
@@ -761,6 +783,8 @@ export function useRegistrations(externalActivityId: string) {
     canReopen,
     canBulk,
     selectedRows,
+    registrationFilter,
+    selectRegistrationFilter,
     selectedPendingIds,
     bulkSubmitting,
     onSelectionChange,
@@ -770,6 +794,7 @@ export function useRegistrations(externalActivityId: string) {
     canCancel,
     canCreate,
     loading,
+    readIssue,
     columns,
     dataList,
     pagination,

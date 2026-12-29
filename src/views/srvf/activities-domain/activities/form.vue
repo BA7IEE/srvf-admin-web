@@ -134,7 +134,8 @@ const unknownGenderCode = computed(() => {
 const terminalLocked = computed(
   () =>
     newFormInline.value.isEdit &&
-    (newFormInline.value.statusCode === "completed" ||
+    (newFormInline.value.statusCode === "published" ||
+      newFormInline.value.statusCode === "completed" ||
       newFormInline.value.statusCode === "cancelled" ||
       newFormInline.value.statusCode === "terminated")
 );
@@ -262,10 +263,18 @@ defineExpose({ getRef });
       type="info"
       :closable="false"
       show-icon
-      title="活动已结束，部分信息不能再修改"
+      :title="
+        newFormInline.statusCode === 'published'
+          ? '保存后直接更新说明'
+          : '活动已结束，部分信息不能再修改'
+      "
     >
       <span class="text-xs/5">
-        时间、地点、名额和报名设置已锁定。需要更正时请联系管理员。
+        {{
+          newFormInline.statusCode === "published"
+            ? "调整时间、地点或名额，请从活动详情核对变更。"
+            : "时间、地点、名额和报名设置已锁定。需要更正时请联系管理员。"
+        }}
       </span>
     </el-alert>
 

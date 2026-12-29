@@ -34,11 +34,7 @@ import { markdownBody, beijingInput, beijingIso } from "../simple/state";
 import { getSimpleOrganizations } from "@/api/srvf-simple-activity";
 import { simpleDraftPath } from "../simple/state";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
-import {
-  openPublishDialog,
-  openCompleteDialog,
-  openCancelDialog
-} from "./lifecycle";
+import { openCompleteDialog, openCancelDialog } from "./lifecycle";
 
 /**
  * 活动状态 code → tag 颜色（仅展示色；状态文案改由 activity_status 字典提供，前端不臆造）。
@@ -244,7 +240,7 @@ export function useActivities() {
     }
   });
 
-  const progress = useActivityProgress(dataList);
+  const { progress, checking, checkProgress } = useActivityProgress(dataList);
   function onSearch() {
     matches = undefined;
     return loadPage();
@@ -434,7 +430,11 @@ export function useActivities() {
       update.description = m.description;
     if (m.registrationNotes !== original.registrationNotes)
       update.registrationNotes = m.registrationNotes;
-    if (["completed", "cancelled", "terminated"].includes(m.statusCode))
+    if (
+      ["published", "completed", "cancelled", "terminated"].includes(
+        m.statusCode
+      )
+    )
       return update;
     const keys = [
       "title",
@@ -616,19 +616,6 @@ export function useActivities() {
       .catch(() => {});
   }
 
-  /** 发布（draft → published；与作战室共用 openPublishDialog：共享确认） */
-  function handlePublish(row: ActivityItem) {
-    openPublishDialog(
-      {
-        id: row.id,
-        title: row.title,
-        visibilityCode: row.visibilityCode,
-        requiresInsurance: row.requiresInsurance
-      },
-      afterLifecycle
-    );
-  }
-
   /** 完结（published → completed；唯一完结通路，与作战室共用 openCompleteDialog） */
   function handleComplete(row: ActivityItem) {
     openCompleteDialog({ id: row.id, title: row.title }, afterLifecycle);
@@ -667,6 +654,8 @@ export function useActivities() {
     canCancel,
     canComplete,
     progress,
+    checking,
+    checkProgress,
     stateBlocked,
     stateTip,
     loading,
@@ -689,7 +678,7 @@ export function useActivities() {
     editActivity,
     openCockpit,
     handleDelete,
-    handlePublish,
+
     handleComplete,
     handleCancel,
     handleSizeChange,

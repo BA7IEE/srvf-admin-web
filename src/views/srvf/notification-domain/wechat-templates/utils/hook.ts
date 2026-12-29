@@ -14,9 +14,11 @@ import {
 
 type TemplateRow = WechatTemplateListItem & { typeLabel: string };
 
-export function useWechatTemplates() {
-  const canRead = hasPerms("notification.read.record");
-  const canUpdate = hasPerms("notification.update.template");
+export function useWechatTemplates(
+  allowed: (code: string) => boolean = hasPerms
+) {
+  const canRead = allowed("notification.read.record");
+  const canUpdate = allowed("notification.update.template");
 
   const dataList = ref<TemplateRow[]>([]);
   const loading = ref(false);

@@ -1,3 +1,4 @@
+import { ensureGlobalAccess } from "../../menu-access";
 import { computed, onScopeDispose, ref, watch } from "vue";
 import {
   createSharedComposable,
@@ -75,13 +76,18 @@ export const useApprovalTodos = createSharedComposable(() => {
     const round = ++generation;
     readingQueues.value = true;
     void readSummary(round);
-    current = Promise.all(
-      queues.value.map(queue => readTotal(queue.task, round))
-    ).then(() => {
-      if (round !== generation) return;
-      readingQueues.value = false;
-      current = undefined;
-    });
+    current = ensureGlobalAccess()
+      .then(() => {
+        if (round !== generation) return;
+        return Promise.all(
+          queues.value.map(queue => readTotal(queue.task, round))
+        );
+      })
+      .then(() => {
+        if (round !== generation) return;
+        readingQueues.value = false;
+        current = undefined;
+      });
     return current;
   }
 

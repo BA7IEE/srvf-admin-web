@@ -90,6 +90,7 @@ function fixture(
       "role-binding.update.record",
       "role-binding.delete.record"
     ],
+    globalPermissions = permissions,
     pending = false
   } = {}
 ) {
@@ -180,6 +181,8 @@ function fixture(
     "@pureadmin/utils": { deviceDetection: () => false },
     "@/utils/message": { message() {} },
     "@/utils/auth": auth,
+    "@/store/modules/user": { useUserStoreHook: () => ({ roles: ["USER"] }) },
+    "@/views/srvf/menu-access": { globalAllowed: code => globalPermissions.includes(code) },
     "@/components/ReDialog": {
       addDialog(options) {
         dialogs.push(options);
@@ -429,6 +432,20 @@ test("新建绑定不预填会推迟生效的日期，留空由服务端按创�
     const form = f.dialogs[0].props.formInline;
     assert.equal(form.startedAt, "");
     assert.equal(form.endedAt, "");
+    assert.deepEqual(f.writes, []);
+  } finally {
+    f.app.unmount();
+  }
+});
+
+test("范围授权不等于全局角色绑定写权", async () => {
+  const f = fixture(row, {
+    permissions: ["role-binding.read.record","role-binding.create.record","role-binding.update.record","role-binding.delete.record"],
+    globalPermissions: ["role-binding.read.record"]
+  });
+  try {
+    await tick();
+    for (const label of ["新增授权", "备注", "收回"]) assert.equal(Boolean(f.button(label)), false, label);
     assert.deepEqual(f.writes, []);
   } finally {
     f.app.unmount();

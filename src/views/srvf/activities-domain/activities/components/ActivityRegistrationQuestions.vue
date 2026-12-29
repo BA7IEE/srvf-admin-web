@@ -168,7 +168,7 @@ async function save() {
       class="mb-2 text-sm text-(--el-color-warning)"
       role="status"
     >
-      题目还没有保存。请先保存，或点「重新读取」放弃本次修改，再编辑活动、添加场次或送审。
+      题目还没有保存。请先保存，或点「重新读取」放弃本次修改，再编辑活动、添加场次或核对发布。
     </p>
     <el-button v-if="!loaded" type="primary" plain :loading="busy" @click="load"
       >编辑报名表题目</el-button

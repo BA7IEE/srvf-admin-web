@@ -1,11 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ElMessageBox } from "element-plus";
-import {
-  hasPerms,
-  isCurrentSessionEpoch,
-  recentSessionEpoch
-} from "@/utils/auth";
+import { isCurrentSessionEpoch, recentSessionEpoch } from "@/utils/auth";
 import { message } from "@/utils/message";
 import {
   getPositionAssignments,
@@ -26,6 +22,7 @@ import {
 } from "@/api/srvf-role-binding";
 import { forEachVisible } from "@/srvf-kit/utils/page-reads";
 import { openAppointment } from "../base-data/organizations/appointment";
+import { globalAllowed } from "@/views/srvf/menu-access";
 import type { AccessSubject } from "./access";
 import {
   readAllPages,
@@ -48,12 +45,13 @@ const loading = ref(false);
 const failed = ref<string[]>([]);
 const granting = ref(false);
 const revoking = ref(false);
-const canReadPositions = hasPerms("position-assignment.read.record");
-const canReadGlobal = hasPerms("rbac.user-role.read");
-const canReadBindings = hasPerms("role-binding.read.record");
+const canReadPositions = globalAllowed("position-assignment.read.record");
+const canReadGlobal = globalAllowed("rbac.user-role.read");
+const canReadBindings = globalAllowed("role-binding.read.record");
 const canManageScopes =
-  canReadBindings && hasPerms("role-binding.create.record");
-const canGrantGlobal = !!subject.userId && hasPerms("rbac.user-role.create");
+  canReadBindings && globalAllowed("role-binding.create.record");
+const canGrantGlobal =
+  !!subject.userId && globalAllowed("rbac.user-role.create");
 const canGrant = canGrantGlobal || canManageScopes;
 const extraRoles = computed(() =>
   withoutDuplicateGlobals(bindings.value, roles.value)
@@ -204,7 +202,11 @@ function scopedLink(type: "USER" | "MEMBER", id: string) {
 }
 
 async function revoke(row: UserRoleItem) {
-  if (!subject.userId || revoking.value || !hasPerms("rbac.user-role.delete"))
+  if (
+    !subject.userId ||
+    revoking.value ||
+    !globalAllowed("rbac.user-role.delete")
+  )
     return;
   revoking.value = true;
   try {
@@ -244,7 +246,7 @@ onMounted(load);
     <h2 class="srvf-section-title">{{ subject.label }}</h2>
     <div class="flex flex-wrap items-center gap-2">
       <el-button
-        v-if="hasPerms('position-assignment.create.record')"
+        v-if="globalAllowed('position-assignment.create.record')"
         type="primary"
         :disabled="!subject.memberId || !canReadPositions"
         @click="appoint"
@@ -263,7 +265,7 @@ onMounted(load);
     <p v-if="!subject.memberId">此账号尚未关联队员，请先关联队员再任命职务。</p>
     <p
       v-else-if="
-        hasPerms('position-assignment.create.record') && !canReadPositions
+        globalAllowed('position-assignment.create.record') && !canReadPositions
       "
     >
       需要任职读取权限才能预检任命。
@@ -346,7 +348,7 @@ onMounted(load);
           <strong>{{ row.roleDisplayName }}</strong
           ><span>账号 · 全队</span>
           <el-button
-            v-if="hasPerms('rbac.user-role.delete')"
+            v-if="globalAllowed('rbac.user-role.delete')"
             link
             type="danger"
             :disabled="revoking"

@@ -7,7 +7,7 @@ import { message } from "@/utils/message";
 import { getMyPermissions } from "@/api/user";
 import { initRouter } from "@/router/utils";
 import { useUserStoreHook } from "@/store/modules/user";
-import { hasPerms } from "@/utils/auth";
+import { globalAllowed } from "@/views/srvf/menu-access";
 import { addDialog } from "@/components/ReDialog";
 import { addDrawer } from "@/components/ReDrawer";
 import { useSrvfList } from "@/srvf-kit";
@@ -25,10 +25,10 @@ import {
 
 export function useRoles() {
   const formRef = ref();
-  const canRead = computed(() => hasPerms("rbac.role.read"));
-  const canCreate = computed(() => hasPerms("rbac.role.create"));
-  const canUpdate = computed(() => hasPerms("rbac.role.update"));
-  const canDelete = computed(() => hasPerms("rbac.role.delete"));
+  const canRead = computed(() => globalAllowed("rbac.role.read"));
+  const canCreate = computed(() => globalAllowed("rbac.role.create"));
+  const canUpdate = computed(() => globalAllowed("rbac.role.update"));
+  const canDelete = computed(() => globalAllowed("rbac.role.delete"));
   const refreshingPermissions = ref(false);
 
   const {

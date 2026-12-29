@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { globalAllowed } from "@/views/srvf/menu-access";
 import { onMounted } from "vue";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { useContents } from "./utils/hook";
@@ -19,6 +20,8 @@ const {
   canDelete,
   canPublish,
   loading,
+  loadFailed,
+  retryFailedLoad,
   statusFilter,
   statusOptions,
   keyword,
@@ -34,7 +37,7 @@ const {
   openMedia,
   handleSizeChange,
   handleCurrentChange
-} = useContents();
+} = useContents(globalAllowed);
 
 onMounted(() => {
   onSearch();
@@ -42,7 +45,16 @@ onMounted(() => {
 </script>
 
 <template>
+  <div v-if="!canRead">
+    <el-empty
+      description="当前账号暂无查看权限，请联系管理员核对。"
+    /><RouterLink to="/welcome">返回首页</RouterLink>
+  </div>
+  <div v-else-if="loadFailed" role="alert">
+    列表读取失败。<el-button @click="retryFailedLoad()">重新加载</el-button>
+  </div>
   <SrvfListPage
+    v-else
     :can-read="canRead"
     title="内容发布"
     :columns="columns"

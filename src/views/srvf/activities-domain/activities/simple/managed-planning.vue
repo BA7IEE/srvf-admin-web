@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EffectiveAction from "../components/EffectiveAction.vue";
 import { useMediaQuery } from "@vueuse/core";
 import {
   computed,
@@ -499,7 +500,7 @@ async function perform(kind: "save" | "submit" | "position") {
       error.value = "暂时无法核对保存结果，请刷新状态，先不要重复提交。";
     } else if (editing.value === "metric" && status === 403)
       error.value =
-        "你没有设置成果要求的权限。请让超级管理员在电脑端打开这份草稿，选好后再回来提交审核。";
+        "你没有设置成果要求的权限。请让超级管理员在电脑端打开这份草稿，选好后再由本组织有发布权限的人发布。";
     else
       error.value =
         e instanceof DraftIssue
@@ -518,7 +519,7 @@ async function refresh() {
   <div class="space-y-4">
     <el-alert
       v-if="pending"
-      title="已提交发布审核，审核期间不能修改。"
+      title="等待发布审核。由发布审核人处理，批准前仍是草稿，暂时不能修改。"
       type="info"
       :closable="false"
     />
@@ -527,7 +528,7 @@ async function refresh() {
       :title="
         detail.publishReview.reviewNote
           ? '退回原因　' + detail.publishReview.reviewNote
-          : '审核已退回，修改后可以重新提交。'
+          : '审核已退回，请先核对并修改草稿。'
       "
       type="warning"
       :closable="false"
@@ -754,7 +755,7 @@ async function refresh() {
       <el-empty
         v-if="!total && !busy"
         class="srvf-empty-compact"
-        description="还没有场次。先添加场次和岗位，再提交审核。"
+        description="还没有场次。先添加场次和岗位，再核对发布。"
       />
       <ul v-else>
         <li
@@ -875,7 +876,9 @@ async function refresh() {
               ? metric.metricRequirementCode === "required"
                 ? "必须填报 · " + metric.metricSetName
                 : "无需填报成果"
-              : "请在提交审核前选好成果要求。"
+              : pending
+                ? "当前未显示成果要求。"
+                : "请在发布前选好成果要求。"
           }}</span>
           <el-button
             v-if="canEditMetric && metric"
@@ -894,18 +897,15 @@ async function refresh() {
     </p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <div class="flex flex-wrap gap-2">
-      <el-button
-        v-if="editable && !addingFromSingle"
-        type="primary"
-        :disabled="
-          needsProtection ||
-          !total ||
-          !ready ||
-          !!detail.publishReview.emergencyDraft
-        "
-        @click="perform('submit')"
-        >提交发布审核</el-button
-      >
+      <EffectiveAction
+        v-if="!pending && !detail.publishReview.emergencyDraft"
+        :id="id"
+        :disabled="needsProtection || !total || !ready || stale"
+        @done="refresh"
+      />
+      <p v-if="!pending && !detail.publishReview.emergencyDraft">
+        保存后由本组织有发布权限的人核对并发布。
+      </p>
       <el-button :disabled="busy" @click="refresh">刷新状态</el-button>
     </div>
   </div>

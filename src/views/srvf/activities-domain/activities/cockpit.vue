@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EffectiveAction from "./components/EffectiveAction.vue";
 import RegistrationAttachmentsButton from "@/views/srvf/activities-domain/registrations/attachments-button.vue";
 import { bizErrorMessage } from "@/api/srvf-error";
 import { ref, computed, onMounted, onBeforeUnmount } from "vue";
@@ -23,16 +24,13 @@ import {
   SrvfPermEmpty,
   useActionStates
 } from "@/srvf-kit";
+import { ensureGlobalAccess } from "@/views/srvf/menu-access";
 import { readCloseout, canReadSettlement } from "./utils/progress";
 import { settlementRoute, type Closeout } from "./utils/closeout";
 import { useApprovalTodos } from "../../workbench/utils/todos";
 import { getActivity, type ActivityDetail } from "@/api/srvf-activity";
 import { REGISTRATION_BULK_MAX } from "@/api/srvf-registration";
-import {
-  openPublishDialog,
-  openCompleteDialog,
-  openCancelDialog
-} from "./utils/lifecycle";
+import { openCompleteDialog, openCancelDialog } from "./utils/lifecycle";
 import { useRegistrations } from "../registrations/utils/hook";
 import {
   registrationIsCancellable,
@@ -41,7 +39,9 @@ import {
 import { useActivityPositions } from "./positions/utils/hook";
 import { useActivityFeedbacks } from "./feedbacks/utils/hook";
 import { useActivityReconciliation } from "./reconciliation/utils/hook";
+import EvidenceReview from "./checkins/EvidenceReview.vue";
 import { useActivityCheckIns } from "./checkins/utils/hook";
+import PublishedImages from "./components/PublishedImages.vue";
 import ActivityCover from "./components/ActivityCover.vue";
 import ActivityMarkdownView from "./components/ActivityMarkdownView.vue";
 import ActivityRegistrationQuestions from "./components/ActivityRegistrationQuestions.vue";
@@ -180,6 +180,8 @@ const detail = ref<(ActivityDetail & { allocationModeCode?: string }) | null>(
   null
 );
 const detailLoading = ref(false);
+const draftState = ref<"pending" | "editable" | "unknown">("unknown");
+const detailFailure = ref("");
 
 function formatTime(value?: string | null) {
   return value ? dayjs(value).format("YYYY-MM-DD HH:mm") : "—";
@@ -267,33 +269,21 @@ function statusType(code: string) {
 /** 拉活动详情（GET /activities/{id}，[auth]-only；404 / 无权 → 头部退化为空态提示） */
 async function fetchDetail() {
   detailLoading.value = true;
+  detailFailure.value = "";
   try {
     const { code, data } = await getActivity(activityId);
     if (code === 0) {
       detail.value = data;
       void refreshProgress();
-    }
+    } else detailFailure.value = "未能读取活动，请返回列表核对权限";
   } catch (error: unknown) {
-    message(bizErrorMessage(error, "加载活动详情失败"), {
-      type: "error"
-    });
+    detailFailure.value = bizErrorMessage(
+      error,
+      "详情读取失败，请返回列表重试"
+    );
   } finally {
     detailLoading.value = false;
   }
-}
-
-/** 发布（draft → published；与活动列表共用 openPublishDialog：共享确认；成功后重拉详情） */
-function handlePublish() {
-  if (!detail.value || questionsPending.value) return;
-  openPublishDialog(
-    {
-      id: activityId,
-      title: detail.value.title,
-      visibilityCode: detail.value.visibilityCode,
-      requiresInsurance: detail.value.requiresInsurance
-    },
-    fetchDetail
-  );
 }
 
 /** 完结（published → completed；唯一完结通路，与活动列表共用 openCompleteDialog；成功后重拉详情） */
@@ -322,11 +312,14 @@ const {
   canCancel: regCanCancel,
   canCreate: regCanCreate,
   loading: regLoading,
+  readIssue: regReadIssue,
   columns: regColumns,
   dataList: regDataList,
   pagination: regPagination,
   statusMeta: regStatusMeta,
   onSearch: regOnSearch,
+  registrationFilter,
+  selectRegistrationFilter,
   openCreateDialog: regOpenCreateDialog,
   handleApprove: regHandleApprove,
   handleReject: regHandleReject,
@@ -367,7 +360,7 @@ const {
 
 /* --------------- Tab：评价（只读；汇总卡 + 五星分布 + 实名列表） --------------- */
 const {
-  canRead: fbCanRead,
+  canRead: feedbackGranted,
   loading: fbLoading,
   loadFailed: fbLoadFailed,
   retryFailedLoad: fbRetryFailedLoad,
@@ -425,7 +418,7 @@ const durationBuckets = computed(() => {
 
 /* --------------- Tab：GPS 打卡（证据只读） --------------- */
 const {
-  canRead: ciCanRead,
+  canRead: checkInsGranted,
   loading: ciLoading,
   loadFailed: ciLoadFailed,
   retryFailedLoad: ciRetryFailedLoad,
@@ -438,6 +431,9 @@ const {
   handleCurrentChange: ciHandleCurrentChange
 } = useActivityCheckIns(activityId);
 
+// 打卡、评价与结算是全局读权。参与核对继续按本场资源授权。
+const ciCanRead = computed(() => checkInsGranted && canReadSettlement());
+const fbCanRead = computed(() => feedbackGranted && canReadSettlement());
 const nextTab = computed(() => {
   const activity = detail.value;
   if (!activity) return null;
@@ -445,21 +441,39 @@ const nextTab = computed(() => {
     return { name: "reconciliation", label: "核对参与情况" } as const;
   }
   if (activity.statusCode !== "published") return null;
+  if (
+    regCanRead &&
+    (regCanApprove || regCanReject) &&
+    activity.phase === "upcoming"
+  )
+    return { name: "registrations", label: "查看待审报名" } as const;
   if (activity.phase === "upcoming" && regCanRead) {
     return { name: "registrations", label: "查看报名" } as const;
   }
-  if (activity.phase !== "upcoming" && ciCanRead) {
-    return { name: "checkins", label: "查看打卡" } as const;
+  if (
+    (activity.phase === "ongoing" || activity.phase === "ended") &&
+    ciCanRead.value
+  ) {
+    return { name: "checkins", label: "查看打卡凭据" } as const;
   }
   return null;
 });
+
+function openNextTab() {
+  const target = nextTab.value;
+  if (!target) return;
+  activeTab.value = target.name;
+  if (target.name === "registrations" && (regCanApprove || regCanReject)) {
+    void selectRegistrationFilter("pending");
+  }
+}
 
 function countedLabel(label: string, total?: number) {
   return total && total > 0 ? `${label} (${total})` : label;
 }
 
 onMounted(async () => {
-  await fetchDetail();
+  await Promise.all([fetchDetail(), ensureGlobalAccess()]);
   if (!detail.value) return;
   activeTab.value = nextTab.value?.name ?? "overview";
   // 岗位时段的即时校验要拿活动时间窗做参照，故等详情到手后再喂给岗位 hook
@@ -467,11 +481,11 @@ onMounted(async () => {
   // onSearch 自带 canRead + activityId 守卫；activityId 已由路由注入，有读码即加载相应数据
   regOnSearch();
   posOnSearch();
-  fbRefresh();
+  if (fbCanRead.value) fbRefresh();
   // 核对 hook 要先知道活动状态,才能决定发不发 reconciliation 那个 completed-only 端点
   recSetActivityStatus(detail.value?.statusCode);
   recOnSearch();
-  ciOnSearch();
+  if (ciCanRead.value) ciOnSearch();
 });
 </script>
 
@@ -483,7 +497,7 @@ onMounted(async () => {
       :found="!!detail"
       compact
       wrap
-      not-found-text="未找到该活动或无权查看"
+      :not-found-text="detailFailure || '未找到该活动或无权查看'"
       back-text="返回活动列表"
       @back="
         router.push({
@@ -513,7 +527,9 @@ onMounted(async () => {
         >
         <el-button
           v-if="
-            detail.statusCode === 'draft' && hasPerms('activity.update.record')
+            detail.statusCode === 'draft' &&
+            draftState !== 'pending' &&
+            hasPerms('activity.update.record')
           "
           :disabled="questions?.busy"
           @click="
@@ -524,27 +540,26 @@ onMounted(async () => {
           "
           >编辑活动</el-button
         >
-        <el-button
-          v-if="canPublish && detail.statusCode === 'draft'"
-          type="primary"
+        <EffectiveAction
+          v-if="
+            canPublish &&
+            (detail.statusCode === 'published' ||
+              (detail.statusCode === 'draft' && draftState !== 'pending'))
+          "
+          :id="activityId"
           :disabled="questionsPending"
-          @click="handlePublish"
-        >
-          发布活动
-        </el-button>
+          :version="detail.statusCode"
+          @done="fetchDetail"
+        />
         <el-button
-          v-else-if="showComplete"
+          v-if="showComplete"
           type="primary"
           :disabled="blocked"
           @click="handleComplete"
         >
           完结活动
         </el-button>
-        <el-button
-          v-else-if="nextTab"
-          type="primary"
-          @click="activeTab = nextTab.name"
-        >
+        <el-button v-else-if="nextTab" type="primary" @click="openNextTab">
           {{ nextTab.label }}
         </el-button>
         <el-dropdown
@@ -612,8 +627,47 @@ onMounted(async () => {
             :active="lifecycle.active"
             :process-status="lifecycle.status"
           />
+          <p v-if="detail.statusCode === 'draft' && draftState === 'pending'">
+            等待发布审核。由发布审核人处理，批准前仍是草稿。
+          </p>
+          <p
+            v-else-if="
+              detail.statusCode === 'draft' && draftState === 'editable'
+            "
+          >
+            继续编辑原稿，发布前核对场次、岗位和成果要求。
+          </p>
+          <p
+            v-else-if="
+              detail.statusCode === 'published' &&
+              detail.phase === 'upcoming' &&
+              regCanRead
+            "
+          >
+            报名资格与录取分开核对。按场次查看录取和候补结果。
+          </p>
+          <p
+            v-else-if="
+              detail.statusCode === 'published' && detail.phase === 'ongoing'
+            "
+          >
+            现场由负责人或考勤协办在手机「签到与考勤」按场次办理。场次截止后，负责人可按实际名单核实到离。
+          </p>
+          <p
+            v-else-if="
+              detail.phase === 'ended' &&
+              ['published', 'terminated', 'completed'].includes(
+                detail.statusCode
+              )
+            "
+          >
+            请负责人在手机打开本活动，按场次核清名单，锁定后核对草稿，再提交初审。
+          </p>
           <div
-            v-if="['published', 'completed'].includes(detail.statusCode)"
+            v-if="
+              detail.phase === 'ended' &&
+              ['published', 'completed'].includes(detail.statusCode)
+            "
             class="settlement-progress"
             role="status"
           >
@@ -636,7 +690,7 @@ onMounted(async () => {
               v-if="canReadSettlement()"
               class="srvf-list-link"
               :to="settlementRoute(activityId)"
-              >去结算审核</RouterLink
+              >查看结算审核进度</RouterLink
             >
             <el-button
               v-if="canReadSettlement()"
@@ -648,12 +702,11 @@ onMounted(async () => {
           </div>
         </div>
         <SessionLocationEditor
-          v-if="
-            detail.statusCode === 'draft' || detail.statusCode === 'published'
-          "
+          v-if="detail.statusCode === 'draft'"
           :key="activityId + ':' + detail.statusCode"
           :activity-id="activityId"
           :status="detail.statusCode"
+          @draft-state="draftState = $event"
         />
       </template>
 
@@ -714,8 +767,14 @@ onMounted(async () => {
                   :content="detail.content"
                 />
               </section>
+              <PublishedImages
+                v-if="detail.statusCode === 'published'"
+                :key="detail.id"
+                :detail="detail"
+                @changed="fetchDetail"
+              />
               <section
-                v-if="
+                v-else-if="
                   detail.coverImageUrl ||
                   (detail.statusCode === 'draft' &&
                     hasPerms('activity.update.record'))
@@ -823,11 +882,23 @@ onMounted(async () => {
 
           <el-tab-pane
             :label="
-              countedLabel('报名', regCanRead ? regPagination.total : undefined)
+              countedLabel(
+                '报名',
+                regCanRead && !registrationFilter
+                  ? regPagination.total
+                  : undefined
+              )
             "
             name="registrations"
           >
             <template v-if="regCanRead">
+              <p v-if="regReadIssue && regDataList.length" role="alert">
+                {{ regReadIssue }}，下方是上次的记录。<el-button
+                  link
+                  @click="regOnSearch()"
+                  >重新加载</el-button
+                >
+              </p>
               <el-alert
                 v-if="detail.allocationModeCode === 'first_come'"
                 class="mb-3"
@@ -837,10 +908,24 @@ onMounted(async () => {
                 title="名额满了会自动转候补"
               >
                 <span class="text-xs/5">
-                  有人取消报名或增加名额时，系统会按候补顺序自动递补。
+                  开场前释放名额时，按候补规则递补。请以实际录取结果为准。
                 </span>
               </el-alert>
 
+              <el-radio-group
+                aria-label="报名状态"
+                :model-value="registrationFilter"
+                :disabled="regBulkSubmitting"
+                @change="
+                  value =>
+                    selectRegistrationFilter(value as typeof registrationFilter)
+                "
+              >
+                <el-radio-button label="全部报名" value="" />
+                <el-radio-button label="待审核" value="pending" />
+                <el-radio-button label="已通过" value="pass" />
+                <el-radio-button label="候补" value="waitlisted" />
+              </el-radio-group>
               <PureTableBar
                 class="activity-table"
                 title="报名记录"
@@ -950,10 +1035,20 @@ onMounted(async () => {
                   >
                     <template #empty>
                       <el-empty
-                        v-if="!regLoading"
+                        v-if="!regLoading && !regReadIssue"
                         class="srvf-empty-compact"
-                        description="暂无报名记录"
+                        :description="
+                          registrationFilter
+                            ? '当前筛选下没有报名记录'
+                            : '暂无报名记录'
+                        "
                       />
+                      <p v-if="regReadIssue" role="alert">
+                        {{ regReadIssue }}
+                        <el-button link @click="regOnSearch()"
+                          >重新加载</el-button
+                        >
+                      </p>
                     </template>
                     <template #statusCode="{ row }">
                       <el-tag :type="regStatusMeta(row.statusCode).type">
@@ -1031,6 +1126,7 @@ onMounted(async () => {
           </el-tab-pane>
 
           <el-tab-pane
+            v-if="ciCanRead"
             :label="
               countedLabel(
                 '签到与考勤',
@@ -1040,8 +1136,9 @@ onMounted(async () => {
             name="checkins"
           >
             <template v-if="ciCanRead">
+              <EvidenceReview :activity-id="activityId" />
               <p class="ci-privacy">
-                队员在移动端扫描场次二维码签到、签退。本页仅供查看打卡凭据，不显示具体坐标。
+                凭据条数不等于到场人数。请按场次和人员核对，缺少场次信息的记录需另行确认。
               </p>
 
               <PureTableBar
@@ -1107,7 +1204,11 @@ onMounted(async () => {
             />
           </el-tab-pane>
 
-          <el-tab-pane label="参与核对与评价" name="reconciliation">
+          <el-tab-pane
+            v-if="recCanRead || fbCanRead"
+            :label="fbCanRead ? '参与核对与评价' : '参与核对'"
+            name="reconciliation"
+          >
             <h2 class="srvf-section-title mb-3!">参与核对</h2>
             <template v-if="recCanRead">
               <el-card v-loading="recLoading" shadow="never" class="mb-4">
@@ -1239,7 +1340,7 @@ onMounted(async () => {
               code="attendance.read.sheet 与 activity-registration.read.record"
             />
 
-            <h2 class="srvf-section-title mt-4! mb-3!">
+            <h2 v-if="fbCanRead" class="srvf-section-title mt-4! mb-3!">
               {{
                 countedLabel("评价", fbCanRead ? fbPagination.total : undefined)
               }}
@@ -1349,11 +1450,6 @@ onMounted(async () => {
                 </template>
               </PureTableBar>
             </template>
-            <SrvfPermEmpty
-              v-else
-              action="查看活动评价"
-              code="attendance.read.sheet"
-            />
           </el-tab-pane>
         </el-tabs>
       </el-card>

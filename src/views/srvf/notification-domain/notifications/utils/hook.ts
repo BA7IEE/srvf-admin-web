@@ -44,24 +44,29 @@ type SmsErrorResponse = {
 const previousSmsBusy =
   "上次发布的短信仍在处理中，本次未提交，请稍后重新预览并确认";
 
-export function useNotifications() {
-  const canRead = hasPerms("notification.read.record");
-  const canCreate = hasPerms("notification.create.record");
-  const canUpdate = hasPerms("notification.update.record");
-  const canDelete = hasPerms("notification.delete.record");
-  const canPublish = hasPerms("notification.publish.record");
+export function useNotifications(
+  allowed: (code: string) => boolean = hasPerms
+) {
+  const canRead = allowed("notification.read.record");
+  const canCreate = allowed("notification.create.record");
+  const canUpdate = allowed("notification.update.record");
+  const canDelete = allowed("notification.delete.record");
+  const canPublish = allowed("notification.publish.record");
 
   const statusFilter = ref<string>("");
   const typeFilter = ref<string>("");
   const {
     dataList,
     loading,
+    loadFailed,
+    retryFailedLoad,
     pagination,
     onSearch,
     onFilterChange,
     handleSizeChange,
     handleCurrentChange
   } = useSrvfList<NotificationListItem, NotificationListQuery>({
+    clearRowsOnLoad: true,
     fetch: getNotifications,
     buildParams: () => ({
       ...(statusFilter.value ? { statusCode: statusFilter.value } : {}),
@@ -208,7 +213,7 @@ export function useNotifications() {
     void ensureOrgOptions();
     const wecomStatus = ref("开关状态未知");
     const smsStatus = ref("通道状态未知");
-    if (hasPerms("wecom-setting.read.singleton")) {
+    if (allowed("wecom-setting.read.singleton")) {
       void getWecomNotificationSwitches()
         .then(({ code, data }) => {
           if (code !== 0) return;
@@ -224,7 +229,7 @@ export function useNotifications() {
         })
         .catch(() => {});
     }
-    if (hasPerms("sms-setting.read.singleton")) {
+    if (allowed("sms-setting.read.singleton")) {
       void getSmsSettings()
         .then(({ code, data }) => {
           if (code !== 0) return;
@@ -455,7 +460,7 @@ export function useNotifications() {
 
   function canSendRowSms(row: NotificationListItem) {
     return (
-      hasPerms("notification.send.sms") &&
+      allowed("notification.send.sms") &&
       row.statusCode === "published" &&
       row.channels?.includes("sms")
     );
@@ -522,7 +527,7 @@ export function useNotifications() {
       }
       // 日志接口只认全局授权。趁用户确认时核对，未查到或尚未返回就不显示入口。
       const logPermission = "sms-send-log.read.list";
-      if (hasPerms(logPermission)) {
+      if (allowed(logPermission)) {
         void getMyGlobalPermissions()
           .then(({ code, data }) => {
             if (
@@ -613,6 +618,8 @@ export function useNotifications() {
     canSendRowSms,
     smsBusy,
     loading,
+    loadFailed,
+    retryFailedLoad,
     statusFilter,
     statusOptions,
     typeFilter,

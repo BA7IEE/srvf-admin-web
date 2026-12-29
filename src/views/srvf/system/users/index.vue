@@ -6,7 +6,8 @@ import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import AddFill from "~icons/ri/add-circle-line";
 import ArrowDown from "~icons/ep/arrow-down";
 import { SrvfListPage } from "@/srvf-kit";
-import { openAccess } from "../../components/access";
+import { ensureGlobalAccess } from "@/views/srvf/menu-access";
+import { canViewAccess, openAccess } from "../../components/access";
 
 defineOptions({
   name: "SrvfUsers"
@@ -54,6 +55,7 @@ const canMoreOps =
   canDelete;
 
 onMounted(() => {
+  void ensureGlobalAccess();
   onSearch();
 });
 </script>
@@ -149,7 +151,10 @@ onMounted(() => {
           编辑
         </el-button>
         <el-button
-          v-if="showAccess"
+          v-if="
+            showAccess &&
+            canViewAccess({ memberId: row.memberId, userId: row.id })
+          "
           type="primary"
           link
           :size="size"

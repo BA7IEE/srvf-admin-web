@@ -7,6 +7,8 @@ import {
   BINDING_STATUS_LABEL,
   BINDING_STATUS_TAG
 } from "@/api/srvf-role-binding";
+import { globalAllowed } from "@/views/srvf/menu-access";
+import { useUserStoreHook } from "@/store/modules/user";
 import { hasPerms } from "@/utils/auth";
 import { useRoleBindings } from "./utils/hook";
 import AuthzExplainDrawer from "./authz-explain-drawer.vue";
@@ -21,7 +23,12 @@ defineOptions({
 });
 
 /** 权限诊断入口（蓝图 §7：诊断是排查工具,入口放本页） */
-const canExplain = hasPerms("authz.explain.decision");
+const canExplain = globalAllowed("authz.explain.decision");
+const canOpenAccounts =
+  globalAllowed("user.read.account") &&
+  useUserStoreHook().roles.some(
+    role => role === "ADMIN" || role === "SUPER_ADMIN"
+  );
 function openExplain() {
   addDrawer({
     title: "权限诊断",
@@ -106,7 +113,7 @@ onMounted(() => {
   >
     <template #banner>
       <div
-        v-if="hasPerms('member.read.record') || hasPerms('user.read.account')"
+        v-if="hasPerms('member.read.record') || canOpenAccounts"
         class="flex flex-wrap gap-3 mb-2"
       >
         <span>打开「权限与职务」</span>
@@ -117,7 +124,7 @@ onMounted(() => {
           >从队员档案进入</RouterLink
         >
         <RouterLink
-          v-if="hasPerms('user.read.account')"
+          v-if="canOpenAccounts"
           class="srvf-list-link"
           to="/srvf/system/users"
           >从系统账号进入</RouterLink

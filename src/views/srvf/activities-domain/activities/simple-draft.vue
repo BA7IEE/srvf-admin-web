@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EffectiveAction from "./components/EffectiveAction.vue";
 import { useMediaQuery } from "@vueuse/core";
 import {
   activityVisibilityLabel,
@@ -38,7 +39,7 @@ import { getManagedChangeState } from "@/api/srvf-activity-publish-review";
 import DepartmentMetrics from "./simple/department-metrics.vue";
 import ManagedPlanning from "./simple/managed-planning.vue";
 import type { ManagedChangeState } from "@/api/srvf-activity-publish-review";
-import PublishedChange from "./simple/published-change.vue";
+import PublishedBodyChange from "./components/PublishedBodyChange.vue";
 import ReviewSubmission from "./simple/review.vue";
 import ReturnedReview from "./simple/returned-review.vue";
 import { reviewDraft } from "./simple/review-state";
@@ -182,10 +183,10 @@ const nextStep = computed(() => {
   if (d.statusCode !== "draft")
     return "此活动已不在草稿阶段，请按当前活动状态处理。";
   if (d.review?.status === "returned")
-    return "审核已退回。请先阅读上方退回意见，修改并保存草稿，再核对提交新的审核申请。";
+    return "审核已退回。请先阅读上方退回意见，修改并保存草稿，再由本组织有发布权限的人发布。";
   if (!d.editable)
     return "当前草稿暂不可编辑。请核实审核状态和本人的修改权限。";
-  return "核对场次、名额和地点后，可在下方提交发布审核。审核期间不能修改草稿，审核通过后才会发布。";
+  return "保存后由本组织有发布权限的人核对并发布。";
 });
 const rules: FormRules = {
   title: [
@@ -1112,11 +1113,29 @@ onBeforeUnmount(() => {
       :title="storageWarning"
     />
     <template v-if="draft">
-      <PublishedChange
+      <EffectiveAction
+        v-if="
+          !accountInvalid &&
+          !reviewState.pending &&
+          draft.review?.status !== 'pending'
+        "
+        :id="id"
+        :version="draft.statusCode + draft.review?.status"
+        :disabled="
+          loading ||
+          saving ||
+          checking ||
+          editing ||
+          !!uncertainTarget ||
+          conflict ||
+          questionsPending ||
+          reviewState.locked
+        "
+        @done="load()"
+      />
+      <PublishedBodyChange
         v-if="draft.statusCode === 'published' && !accountInvalid"
-        :draft="draft"
-        :user-id="userId"
-        @submitted="load"
+        :activity-id="id"
       />
       <ReturnedReview
         v-if="draft.review?.status === 'returned'"

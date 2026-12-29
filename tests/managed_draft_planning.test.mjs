@@ -80,6 +80,7 @@ async function fixture({
   };
   const ok = value => ({ code: 0, data: value });
   const modules = {
+    "../components/EffectiveAction.vue": {},
     "@vueuse/core": { useMediaQuery: () => vue.ref(false) },
     vue: {
       ...vue,
@@ -247,12 +248,16 @@ test("有修改权时仍能独立选择和保存成果要求", async () => {
 });
 
 test("电脑续编保留手机的范围，单独修改不重写地点及报名设置", async () => {
-  const { editor, calls } = await fixture({ visibilityCode:"department" });
+  const { editor, calls } = await fixture({ visibilityCode: "department" });
   editor.begin("details");
-  assert.equal(editor.form.visibilityCode,"department");
-  editor.form.visibilityCode="invitation";
+  assert.equal(editor.form.visibilityCode, "department");
+  editor.form.visibilityCode = "invitation";
   await editor.perform("save");
-  assert.deepEqual(calls.shift(),["save","a",{expectedUpdatedAt:"v1",visibilityCode:"invitation"}]);
+  assert.deepEqual(calls.shift(), [
+    "save",
+    "a",
+    { expectedUpdatedAt: "v1", visibilityCode: "invitation" }
+  ]);
 });
 
 test("手机草稿在电脑端只改正文时不覆盖位置，新增场次继承位置和集合说明", async () => {
@@ -360,11 +365,17 @@ test("连点送审只确认和提交一次，读回审核中状态", async () =>
   assert.equal(editor.busy.value, false);
 });
 
-test("从单场添加场次，取消后回原表核对，无权另走多场送审",async()=>{
-  const {editor,calls,events}=await fixture({draftCreationMode:"direct",addSessionOnOpen:true});
-  assert.equal(editor.editing.value,"session");
+test("从单场添加场次，取消后回原表核对，无权另走多场送审", async () => {
+  const { editor, calls, events } = await fixture({
+    draftCreationMode: "direct",
+    addSessionOnOpen: true
+  });
+  assert.equal(editor.editing.value, "session");
   await editor.cancel();
-  assert.ok(events.some(([kind])=>kind==="reload"));
+  assert.ok(events.some(([kind]) => kind === "reload"));
   await editor.perform("submit");
-  assert.equal(calls.some(([kind])=>kind==="submit"),false);
+  assert.equal(
+    calls.some(([kind]) => kind === "submit"),
+    false
+  );
 });

@@ -12,6 +12,7 @@ import { useMediaQuery } from "@vueuse/core";
 import { message } from "@/utils/message";
 import MemberPhoneChange from "./MemberPhoneChange.vue";
 import { useUserStoreHook } from "@/store/modules/user";
+import { ensureGlobalAccess } from "@/views/srvf/menu-access";
 import { hasPerms } from "@/utils/auth";
 import { addDialog } from "@/components/ReDialog";
 import { PureTableBar } from "@/components/RePureTableBar";
@@ -161,6 +162,7 @@ function membershipRowClass({ row }: { row: { id: string } }) {
 /* ----------------------------- 头部：队员基本信息 ----------------------------- */
 const detail = ref<MemberItem | null>(null);
 const detailLoading = ref(false);
+const detailFailure = ref(false);
 
 function showAccess() {
   if (detail.value)
@@ -176,18 +178,20 @@ function showAccess() {
 
 /** 拉队员详情（GET /members/{id}，rbac member.read.record；404 / 无权 → 头部退化为空态提示） */
 async function fetchDetail() {
+  if (!hasPerms("member.read.record")) return;
   detailLoading.value = true;
+  detailFailure.value = false;
   try {
     const { code, data } = await getMember(memberId);
     if (code === 0) detail.value = data;
   } catch (error: any) {
-    message(bizErrorMessage(error, "加载队员详情失败"), {
-      type: "error"
-    });
+    const response = error?.response;
+    detailFailure.value =
+      ![403, 404].includes(response?.status) && response?.data?.code !== 30100;
   } finally {
     detailLoading.value = false;
   }
-  fetchLinkedAccountDetail();
+  if (detail.value) fetchLinkedAccountDetail();
 }
 
 /**
@@ -759,8 +763,11 @@ const activePositionsText = computed(() =>
     .join("、")
 );
 
-onMounted(() => {
-  fetchDetail();
+async function loadMember() {
+  if (detailLoading.value) return;
+  await fetchDetail();
+  if (!detail.value) return;
+  void ensureGlobalAccess();
   // onSearch 自带 canRead + memberId 守卫；memberId 已由路由注入，有读码即加载对应子资源
   certOnSearch();
   insOnSearch();
@@ -771,16 +778,21 @@ onMounted(() => {
   profileOnSearch();
   regOnSearch();
   contribOnSearch();
-});
+}
+onMounted(loadMember);
 </script>
 
 <template>
   <div class="main">
-    <!-- 头部：队员基本信息 -->
+    <el-button v-if="detailFailure" @click="loadMember">重新读取档案</el-button>
     <SrvfDetailShell
       :loading="detailLoading"
       :found="!!detail"
-      not-found-text="未找到该队员或无权查看"
+      :not-found-text="
+        detailFailure
+          ? '队员档案读取失败，请稍后重试'
+          : '未找到该队员或无权查看'
+      "
       :back-text="membershipListSource ? '返回归属总表' : '返回队员列表'"
       wrap
       @back="returnFromCockpit"
@@ -815,7 +827,7 @@ onMounted(() => {
           {{ profileData ? "编辑档案" : "新建档案" }}
         </el-button>
         <el-button
-          v-if="canViewAccess()"
+          v-if="detail && canViewAccess({ memberId, userId: detail.userId })"
           type="primary"
           plain
           @click="showAccess"
@@ -1844,7 +1856,10 @@ onMounted(() => {
                 </template>
                 <template v-else>
                   <el-button
-                    v-if="canViewAccess()"
+                    v-if="
+                      detail &&
+                      canViewAccess({ memberId, userId: detail.userId })
+                    "
                     type="primary"
                     plain
                     @click="showAccess"
