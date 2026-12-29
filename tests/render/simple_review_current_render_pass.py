@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 from simple_review_clone_render_pass import HeldFixture, await_count, records
-from simple_review_render_pass import BASE, ID, LIST
+from simple_review_render_pass import BASE, ID, LIST, check_waiting
 
 SHOTS = Path(os.environ.get("RP_SHOT_DIR", "/tmp/srvf-review-current"))
 DETAIL = BASE + "/#" + LIST + "/" + ID + "/simple-draft"
@@ -44,11 +44,12 @@ def settled(page):
     expect(page.get_by_test_id("simple-review").locator(".is-loading")).to_have_count(0)
 
 
-def progress(page):
+def progress(page, *, focused=False):
+    check_waiting(page, focused=focused)
     expect(page.locator(".cockpit-header__title .el-tag")).to_have_text("审核中")
     expect(page.get_by_test_id("simple-draft")).to_contain_text("暂不可编辑")
     expect(button(page, "撤回申请")).to_have_count(0)
-    expect(page.get_by_test_id("simple-next-step")).to_contain_text("审核中不代表活动已发布")
+    expect(page.get_by_test_id("review-progress")).to_contain_text("活动尚未发布")
     expect(button(page, "继续核对上次提审")).to_have_count(0)
     expect(button(page, "确认核对上次提审")).to_have_count(0)
     expect(button(page, "编辑活动")).to_have_count(0)
@@ -89,8 +90,11 @@ def two_tabs(a, f):
         f.held[index].fulfill(status=409, json={"code": 20032, "message": "活动已有待处理的发布审核"})
     reject(1)
     settled(b)
-    expect(b.get_by_test_id("simple-review").get_by_role("heading", name="审核进度", exact=True)).to_be_visible()
-    progress(b)
+    a.bring_to_front()
+    check_waiting(a, own=1, focused=True)
+    b.bring_to_front()
+    expect(b.get_by_test_id("simple-review").get_by_role("group", name="审核进度", exact=True)).to_be_visible()
+    progress(b, focused=True)
     print("same activity, distinct operation keys, winner and 20032", len(f.requests), len(f.reviews), flush=True)
     b.reload()
     settled(b)
@@ -134,7 +138,7 @@ def lost_response(page, f):
     f.post_mode = "lost-after"
     f.finish(0)
     settled(page)
-    progress(page)
+    progress(page, focused=True)
     assert not records(page)
     page.reload()
     settled(page)
@@ -155,7 +159,7 @@ def new_review_before_confirmation(page, f):
     f.bump()
     retry.click()
     settled(page)
-    progress(page)
+    progress(page, focused=True)
     assert len(f.requests) == 1 and not f.reviews and not records(page)
     print("another request arrived during confirmation; one original attempt, no new POST, no local review")
 
@@ -167,8 +171,8 @@ def waiting_then_returned(page, f):
     f.bump()
     first.click()
     settled(page)
-    progress(page)
-    notice = page.get_by_text("此活动已有申请正在审核，无需再次提交。", exact=True)
+    progress(page, focused=True)
+    notice = page.get_by_text("已有申请，无需再次提交", exact=True)
     expect(notice).to_be_visible()
     expect(page.get_by_test_id("review-confirmation")).to_have_count(0)
     expect(page.get_by_test_id("simple-review")).not_to_contain_text("核对已保存的活动安排后提交")
@@ -268,12 +272,110 @@ def rebind_during_read(page, f):
     print("late GET after same-account binding change: old pending operation isolated; one new explicit submission")
 
 
+def validation_rejection(page, f):
+    login(page)
+    send(page, f, 1)
+    other = record_other_activity(page)
+    f.held[0].fulfill(status=400, json={"code": 40000, "message": "报名条件不符合"})
+    settled(page)
+    result = page.get_by_test_id("review-progress")
+    expect(result).to_be_focused()
+    expect(result).to_be_in_viewport(ratio=1)
+    expect(result).to_contain_text("本次送审未受理")
+    expect(result).to_contain_text("报名条件不符合")
+    expect(result).not_to_contain_text("结果仍待确认")
+    expect(button(page, "编辑活动")).to_be_enabled()
+    page.keyboard.press("Tab")
+    expect(button(page, "编辑活动")).to_be_focused()
+    expect(button(page, "继续核对上次提审")).to_have_count(0)
+    assert records(page) == [other] and not f.reviews and len(f.requests) == 1
+    page.reload()
+    button(page, "编辑活动").click()
+    title = page.locator(".el-form-item").filter(has=page.locator("label", has_text="活动标题")).first.locator("input")
+    expect(title).to_have_value(f.draft["title"])
+    title.fill("修订后重新核对的培训")
+    button(page, "保存草稿").click()
+    summary = page.get_by_test_id("simple-draft")
+    expect(summary).to_contain_text("草稿已保存，请核对活动安排。")
+    expect(summary).not_to_contain_text("本次送审未受理")
+    expect(button(page, "核对并提交审核")).to_be_enabled()
+    assert len(f.saves) == 1 and len(f.requests) == 1 and not f.reviews
+    button(page, "核对并提交审核").click()
+    expect(page.get_by_test_id("review-confirmation")).to_contain_text("修订后重新核对的培训")
+    submit = button(page, "确认提交发布审核")
+    expect(submit).to_be_disabled()
+    page.locator(".review-confirmation-check").click()
+    submit.press("Enter")
+    await_count(page, f, 2)
+    assert f.requests[0]["operationKey"] != f.requests[1]["operationKey"]
+    assert f.requests[0]["expectedDraftHash"] != f.requests[1]["expectedDraftHash"] == f.draft["draftHash"]
+    f.finish(1)
+    settled(page)
+    check_waiting(page, own=1, focused=True)
+    expect(summary).not_to_contain_text("请核对活动安排")
+    expect(summary).not_to_contain_text("本次送审未受理")
+    assert records(page) == [other] and len(f.requests) == 2 and len(f.reviews) == 1
+
+
+def validation_then_unavailable(page, f):
+    login(page)
+    send(page, f, 1)
+    f.get_fail = True
+    f.held[0].fulfill(status=400, json={"code": 20016, "message": "报名截止时间不正确"})
+    settled(page)
+    expect(button(page, "编辑活动")).to_be_disabled()
+    expect(button(page, "继续核对上次提审")).to_have_count(0)
+    assert records(page) == [{"body": f.requests[0], "validationRejected": True}]
+    f.get_fail = False
+    page.reload()
+    settled(page)
+    expect(button(page, "编辑活动")).to_be_enabled()
+    assert len(f.requests) == 1 and not f.reviews and not records(page)
+
+
+def validation_after_unknown(page, f):
+    login(page)
+    send(page, f, 1)
+    f.held[0].fulfill(status=503, json={"code": 50000, "message": "暂时无法送审"})
+    settled(page)
+    progress_area = page.get_by_test_id("review-progress")
+    expect(progress_area).to_be_focused()
+    expect(progress_area.get_by_role("alert")).to_have_count(1)
+    expect(page.get_by_test_id("simple-draft")).not_to_contain_text("尚未提交审核")
+    expect(button(page, "编辑活动")).to_be_disabled()
+    expect(page.get_by_test_id("review-confirmation")).to_contain_text("若发布时开放招募")
+    button(page, "暂时关闭，稍后核对").click()
+    begin(page, recovery=True).click()
+    await_count(page, f, 2)
+    f.held[1].fulfill(status=400, json={"code": 40000, "message": "报名条件不符合"})
+    settled(page)
+    expect(page.get_by_test_id("review-progress")).to_contain_text("上次提交的结果仍待确认")
+    expect(button(page, "编辑活动")).to_be_disabled()
+    assert records(page) == [{"body": f.requests[0]}] and f.requests[0] == f.requests[1]
+    button(page, "暂时关闭，稍后核对").click()
+    button(page, "返回活动列表").click()
+    expect(button(page, "留在此页")).to_be_focused()
+    button(page, "离开，稍后核对").click()
+    page.wait_for_url(lambda u: "/simple-draft" not in u)
+    page.goto(DETAIL)
+    button(page, "刷新审核状态").click()
+    settled(page)
+    assert records(page) == [{"body": f.requests[0]}] and len(f.requests) == 2 and not f.reviews
+    begin(page, recovery=True).click()
+    await_count(page, f, 3)
+    f.finish(2)
+    settled(page)
+    check_waiting(page, own=1, focused=True)
+    assert f.requests == [f.requests[0]] * 3 and len(f.reviews) == 1 and not records(page)
+
+
 def main():
     SHOTS.mkdir(exist_ok=True, parents=True)
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.environ.get("RP_CHROMIUM", "/usr/bin/chromium"), headless=True)
         for run in (two_tabs, lost_response, new_review_before_confirmation, waiting_then_returned,
-                    pending_while_offline, lost_access, rebind_during_read):
+                    pending_while_offline, lost_access, rebind_during_read, validation_rejection,
+                    validation_then_unavailable, validation_after_unknown):
             ctx = browser.new_context(service_workers="block", viewport={"width": 1300, "height": 809})
             f = HeldFixture()
             f.reset()

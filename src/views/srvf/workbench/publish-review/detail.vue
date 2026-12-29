@@ -48,7 +48,13 @@ import {
   type PolicyCoverage
 } from "./policy-binding";
 import ReviewSummary from "./review-summary.vue";
-import { approvalEffect, frozenTitle, frozenOrganizationId } from "./snapshot";
+import {
+  approvalEffect,
+  frozenTitle,
+  frozenOrganizationId,
+  objectValue
+} from "./snapshot";
+import { recruitmentNotice } from "../../activities-domain/activities/simple/state";
 import {
   actionPermission,
   canDecide,
@@ -156,6 +162,10 @@ const decisionRestriction = computed(() => {
     return "还没有核对完申请内容，暂时不能通过。";
   if (locked.value) return "当前不能作出新的审核决定。";
   return "";
+});
+const publishNotice = computed(() => {
+  const activity = review.value?.snapshot.activity;
+  return recruitmentNotice(objectValue(activity) ? activity : undefined);
 });
 const outcome = computed(() => {
   const r = review.value;
@@ -776,7 +786,12 @@ onBeforeUnmount(() => {
               : "通过并发布"
         }}；当时的说明：{{ pending.body.reviewNote || "未填写" }}。
       </p>
-      <p>
+      <p
+        v-if="pending.action === 'approve' && pending.requestType === 'initial'"
+      >
+        {{ recruitmentNotice() }}
+      </p>
+      <p v-if="!pending.receipt">
         上次提交可能仍在处理中。请先核对上次的审核结果，确认前不能重新审核。
       </p>
       <p>
@@ -798,9 +813,8 @@ onBeforeUnmount(() => {
           ><h2 class="srvf-section-title">申请明细</h2></template
         >
         <p v-if="review.affectedMemberCount !== undefined">
-          目前受影响的人数：{{
-            review.affectedMemberCount
-          }}（以本次查看时为准）。
+          当前受影响的参与人员
+          {{ review.affectedMemberCount }} 人（以本次查看时为准）。
         </p>
         <p v-if="review.reviewNote">处理说明：{{ review.reviewNote }}</p>
         <el-alert
@@ -892,7 +906,7 @@ onBeforeUnmount(() => {
           dialog === "approve"
             ? review?.requestType === "change"
               ? "通过后将按这份申请更新活动，请核对变更前后的安排。"
-              : "通过后活动会立即发布，请先核对活动安排。"
+              : `通过后活动会立即发布。${publishNotice}`
             : "请写清组织者需要修改的内容；组织者修改后需重新提审。"
         }}
       </p>

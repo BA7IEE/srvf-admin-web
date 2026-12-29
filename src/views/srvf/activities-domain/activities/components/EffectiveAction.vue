@@ -24,7 +24,13 @@ import {
 } from "@/api/activity-effective";
 import ActivityLocationField from "./ActivityLocationField.vue";
 import PublicationSummary from "./PublicationSummary.vue";
-import { checkPublishPreview, draftPoint } from "../simple/state";
+import {
+  checkPublishAudience,
+  checkPublishPreview,
+  draftPoint,
+  PublishAudienceMismatch,
+  type PublishDraftSource
+} from "../simple/state";
 import type { LocationSelection } from "./participation-settings";
 const props = defineProps<{
   id: string;
@@ -32,6 +38,7 @@ const props = defineProps<{
   userId?: string;
   memberId?: string | null;
   simple?: boolean;
+  draftSource?: PublishDraftSource;
   editing?: boolean;
   disabled?: boolean;
   version?: string;
@@ -39,6 +46,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   done: [];
   invalid: [];
+  reloadDraft: [];
   reviewAvailable: [available: boolean];
   directAvailable: [available: boolean];
 }>();
@@ -54,6 +62,7 @@ const scope = ref(""),
   error = ref(""),
   unknown = ref(false);
 const writing = ref(false);
+const mismatched = ref(false);
 const initial = computed(() => target.value?.statusCode === "draft");
 let generation = 0;
 const epoch = recentSessionEpoch.value;
@@ -61,6 +70,7 @@ function clear() {
   generation++;
   busy.value = false;
   writing.value = false;
+  mismatched.value = false;
   target.value = available.value = undefined;
   review.value = form.value = undefined;
   unknown.value = false;
@@ -126,43 +136,57 @@ onBeforeUnmount(() => {
   generation++;
 });
 
+async function sameAuthor(round: number) {
+  const me = await getAdminMe();
+  return (
+    current(round) &&
+    me.code === 0 &&
+    !!me.data?.memberId &&
+    me.data.memberId === props.memberId &&
+    me.data.userId === props.userId
+  );
+}
+function invalidateDraft(round: number) {
+  if (!current(round)) return;
+  clear();
+  emit("invalid");
+}
+
 // 只有在发起人已核实的详情页才读取单条候选。预览和生效前重读本人及版本，
 // 既有确认请求结果未知时只允许同账号以原操作号取回结果。
 async function verifyDraft(
-  round: number
+  round: number,
+  proposal: EffectiveTargetDto
 ): Promise<false | { point?: string; sessionId?: string }> {
-  const me = await getAdminMe();
-  if (!current(round)) return false;
-  if (
-    me.code !== 0 ||
-    !me.data?.memberId ||
-    me.data.memberId !== props.memberId ||
-    me.data.userId !== props.userId
-  )
-    return false;
+  if (!(await sameAuthor(round))) return false;
   if (unknown.value) return {};
+  if (!props.draftSource) return false;
+  checkPublishAudience(proposal, props.draftSource);
   if (props.simple) {
     const { code, data } = await getSimpleDraft(props.id);
-    return (
-      code === 0 &&
-      data.activityId === props.id &&
-      data.statusCode === "draft" &&
-      data.review?.status !== "pending" &&
-      data.draftHash === props.version && {
-        point: draftPoint(data),
-        sessionId: data.session.id
-      }
-    );
+    if (
+      code !== 0 ||
+      data.activityId !== props.id ||
+      data.statusCode !== "draft" ||
+      data.review?.status === "pending" ||
+      data.draftHash !== props.version
+    )
+      return false;
+    checkPublishAudience(proposal, data);
+    return { point: draftPoint(data), sessionId: data.session.id };
   }
   const { code, data } = await getManagedChangeState(props.id);
-  return code === 0 &&
-    data.activity.id === props.id &&
-    data.activity.statusCode === "draft" &&
-    data.initiator?.id === me.data.memberId &&
-    data.publishReview.status !== "pending" &&
-    data.activity.updatedAt === props.version
-    ? {}
-    : false;
+  if (
+    code !== 0 ||
+    data.activity.id !== props.id ||
+    data.activity.statusCode !== "draft" ||
+    data.initiator?.id !== props.memberId ||
+    data.publishReview.status === "pending" ||
+    data.activity.updatedAt !== props.version
+  )
+    return false;
+  checkPublishAudience(proposal, data.activity);
+  return {};
 }
 let opener: HTMLElement | undefined;
 let confirming = false;
@@ -193,6 +217,7 @@ function open(row: EffectiveTargetDto, event: MouseEvent) {
   )
     return;
   closing.value = false;
+  mismatched.value = false;
   opener =
     event.currentTarget instanceof HTMLElement
       ? event.currentTarget
@@ -237,6 +262,12 @@ async function close() {
   generation++;
   busy.value = false;
   closing.value = true;
+}
+function backToDraft() {
+  if (!mismatched.value) return close();
+  if (busy.value || closing.value || !target.value) return;
+  clear();
+  emit("reloadDraft");
 }
 async function restoreFocus() {
   if (!closing.value) return;
@@ -287,6 +318,7 @@ async function proceed() {
   if (
     !t ||
     !form.value ||
+    mismatched.value ||
     busy.value ||
     closing.value ||
     confirming ||
@@ -301,14 +333,10 @@ async function proceed() {
   const round = generation;
   let sent = false;
   try {
-    const verified = initial.value ? await verifyDraft(round) : {};
-    if (!verified) {
-      if (current(round)) {
-        clear();
-        emit("invalid");
-      }
-      return;
-    }
+    const verified = initial.value
+      ? await verifyDraft(round, review.value?.data ?? t)
+      : {};
+    if (!verified) return invalidateDraft(round);
     if (!current(round) || props.disabled || target.value !== t) return;
     if (!review.value) {
       const dto = requestFor(t, scope.value, form.value);
@@ -318,6 +346,12 @@ async function proceed() {
           dto
         );
       if (!current(round) || target.value !== t) return;
+      if (initial.value) {
+        // 请求在途时也可能换绑。先清理已失效的身份，不能把上一人的内容当作范围错误显示。
+        if (!(await sameAuthor(round))) return invalidateDraft(round);
+        if (!current(round) || target.value !== t) return;
+        checkPublishAudience(data, t);
+      }
       if (
         data.activityId !== t.activityId ||
         data.statusCode !== t.statusCode ||
@@ -336,12 +370,18 @@ async function proceed() {
         }
       };
     } else {
+      if (initial.value && !unknown.value && !(await sameAuthor(round)))
+        return invalidateDraft(round);
+      if (!current(round) || props.disabled || target.value !== t) return;
       sent = true;
       const { data } =
         await api.AdminActivityPublishReviewsControllerConfirmEffective(
           t.activityId,
           review.value.command
         );
+      if (!current(round) || target.value !== t) return;
+      if (initial.value && !(await sameAuthor(round)))
+        return invalidateDraft(round);
       if (!current(round) || target.value !== t) return;
       if (data.activityId !== t.activityId || !data.receiptId)
         throw new Error();
@@ -359,6 +399,9 @@ async function proceed() {
       emit("invalid");
       return;
     }
+    mismatched.value = e instanceof PublishAudienceMismatch;
+    // 最终检查失败时，撤掉过期的确认按钮。已发出但未拿到回执的原操作仍需保留。
+    if (initial.value && !sent && !unknown.value) review.value = undefined;
     unknown.value =
       unknown.value || (sent && (!response || (response.status ?? 0) >= 500));
     if (response?.data?.code === 20144) {
@@ -422,8 +465,8 @@ async function proceed() {
           <p v-for="line in row.lines" :key="line">{{ line }}</p>
         </div>
         <p>
-          确认后立即生效。按时间或地点变化通知 {{ review.data.recipientCount }}
-          名受影响的报名者（含待审和候补），保留已有报名。
+          确认后立即生效，保留已有报名。时间或地点变更提醒预计涉及
+          {{ review.data.recipientCount }} 名报名者（含待审和候补）。
         </p>
       </template>
       <el-form v-else :disabled="busy" label-position="top" @submit.prevent>
@@ -482,19 +525,18 @@ async function proceed() {
       </el-form>
     </div>
     <template #footer>
-      <el-alert
-        v-if="error"
-        :title="error"
-        type="error"
-        :closable="false"
-        class="mb-2"
-      />
+      <div v-if="error" class="publish-error">
+        <el-alert :title="error" type="error" :closable="false" />
+      </div>
       <template v-if="initial">
         <p v-if="review && !unknown" class="publish-notice">
           确认后将立即发布本次活动。
         </p>
-        <el-button ref="safeAction" :aria-disabled="writing" @click="close"
-          >返回草稿</el-button
+        <el-button
+          ref="safeAction"
+          :aria-disabled="writing"
+          @click="backToDraft"
+          >{{ mismatched ? "返回并刷新草稿" : "返回草稿" }}</el-button
         >
         <el-button
           v-if="review"
@@ -506,7 +548,7 @@ async function proceed() {
           >{{ unknown ? "用原操作重试" : "确认直接发布" }}</el-button
         >
         <el-button
-          v-else-if="!busy"
+          v-else-if="!busy && !mismatched"
           key="retry"
           :disabled="disabled"
           @click="proceed"
@@ -542,6 +584,11 @@ async function proceed() {
   max-height: max(140px, calc(100dvh - 260px));
   overflow: auto;
   overscroll-behavior: contain;
+}
+
+.publish-error {
+  margin-bottom: 16px;
+  text-align: start;
 }
 
 .publish-notice {

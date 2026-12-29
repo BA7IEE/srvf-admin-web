@@ -170,7 +170,9 @@ def main():
         assert len(f.reviews)==2 and len(f.posts)==2
         assert f.posts[-1]['operationKey']!=first['operationKey'] and f.posts[-1]['expectedDraftHash']==expected
         expect(note).to_have_count(0)
-        expect(card).to_contain_text('审核中')
+        expect(page.locator(".cockpit-header__title .el-tag")).to_have_text("审核中")
+        expect(card).to_contain_text("本次已提交 · 第 2 次申请")
+        expect(card).to_contain_text("活动尚未发布，暂不可编辑")
         page.reload(); expect(note).to_have_count(0)
         assert not records()
         print('PASS received old operation -> return reason -> cancel/reopen edit -> save -> cancel/reopen confirmation -> new-key/version resubmit -> pending after reload')

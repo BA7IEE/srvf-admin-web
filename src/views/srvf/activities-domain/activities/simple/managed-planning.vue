@@ -39,6 +39,7 @@ import {
   beijingInput,
   beijingIso,
   displayTime,
+  submissionNotice,
   timeProblem
 } from "./state";
 import {
@@ -412,7 +413,7 @@ async function perform(kind: "save" | "submit" | "position") {
       return;
     busy.value = true;
     const confirmed = await ElMessageBox.confirm(
-      `提交「${activity.value.title}」的 ${total.value} 个场次？审核通过后，活动范围为「${activityVisibilityLabel(activity.value.visibilityCode) ?? "无法识别"}」。`,
+      `提交「${activity.value.title}」的 ${total.value} 个场次？审核通过后，活动范围为「${activityVisibilityLabel(activity.value.visibilityCode) ?? "无法识别"}」。${submissionNotice(activity.value)}`,
       "提交发布审核",
       { confirmButtonText: "确认提交", cancelButtonText: "再检查一下" }
     ).then(
@@ -900,6 +901,7 @@ async function refresh() {
       <EffectiveAction
         v-if="!pending && !detail.publishReview.emergencyDraft"
         :id="id"
+        :draft-source="activity"
         status-code="draft"
         :user-id="userId"
         :member-id="detail.initiator?.id"
@@ -907,6 +909,7 @@ async function refresh() {
         :disabled="needsProtection || !total || !ready || stale"
         @review-available="canSubmit = $event"
         @invalid="refresh"
+        @reload-draft="refresh"
         @done="refresh"
       />
       <el-button

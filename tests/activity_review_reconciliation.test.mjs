@@ -108,6 +108,51 @@ test("过期回调不能清掉同场后写入的操作号，已有申请冲突�
   );
 });
 
+test("仅首次收到明确的活动内容校验拒绝可回到修改，历史不明、失权和协议异常继续核对", () => {
+  const response = (status, code, message) => ({
+    response: { status, data: { code, message } }
+  });
+  for (const code of [40000, 20015, 20016]) {
+    const rejected = response(400, code, "报名条件不符合");
+    assert.equal(review.firstSubmissionRejected(rejected, false), true);
+    assert.equal(review.firstSubmissionRejected(rejected, true), false);
+  }
+  for (const reason of [
+    response(400, 40000, "property expectedDraftHash should not exist"),
+    response(400, 20255),
+    response(400, 40300),
+    response(400, undefined),
+    response(403, 40000),
+    response(404, 20001),
+    response(409, 20032),
+    response(409, 20143),
+    response(409, 20256),
+    response(503, 40000),
+    new Error("lost")
+  ]) {
+    assert.equal(review.firstSubmissionRejected(reason, false), false);
+  }
+});
+
+test("明确拒绝只标记当前操作待只读查证，旧响应不得覆盖本场新操作或新绑定队员", () => {
+  const session = new Storage();
+  const open = member =>
+    review.reviewRecoveryStore(session, "origin", "user", "one", member);
+  const current = open("a");
+  current.write(intent);
+  current.markRejected(intent);
+  assert.deepEqual(current.read(), { ...intent, validationRejected: true });
+  assert.deepEqual(open("b").read(), null);
+  const next = { body: { ...intent.body, operationKey: "next-operation" } };
+  current.write(next);
+  assert.throws(() => current.markRejected(intent));
+  assert.throws(() => current.clear(intent));
+  assert.deepEqual(current.read(), next);
+  current.write({ ...intent, pendingConflict: true });
+  assert.throws(() => current.markRejected(intent));
+  assert.equal(current.read().pendingConflict, true);
+});
+
 test("预览只说本次返回的报名方式，不把草稿录取配置补进预览", () => {
   assert.equal(draft.previewRegistration("admin_only"), "由管理员安排");
   assert.equal(draft.previewRegistration("open_apply"), "开放申请");

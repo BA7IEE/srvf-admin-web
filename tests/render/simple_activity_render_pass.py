@@ -398,14 +398,19 @@ def main():
         f.draft["review"] = {"id": "review-fixture-0001", "status": "pending", "requestType": "initial"}
         f.draft["editable"] = False
         page.reload()
-        expect(page.get_by_test_id("simple-next-step")).to_contain_text("审核中不代表活动已发布")
+        progress = page.get_by_test_id("review-progress")
+        expect(progress).to_contain_text("活动尚未发布")
+        expect(page.get_by_test_id("simple-next-step")).to_have_count(0)
         expect(page.get_by_role("button", name="编辑活动")).to_have_count(0)
         assert f.draft["statusCode"] == "draft" and not f.draft["editable"]
         expect(status_tag).to_have_count(1)
         expect(status_tag).to_be_visible()
         expect(status_tag).to_have_text("审核中")
         expect(page.locator(".el-tag").filter(has_text="草稿")).to_have_count(0)
-        expect(summary.get_by_role("cell", name="等待审核结果，暂不可编辑", exact=True)).to_be_visible()
+        expect(progress.get_by_text("活动尚未发布，暂不可编辑，请等待审核结果。", exact=True)).to_be_visible()
+        expect(progress.get_by_role("button", name="刷新审核状态", exact=True)).to_be_enabled()
+        expect(page.get_by_role("button", name="刷新状态", exact=True)).to_have_count(0)
+        assert page.get_by_test_id("simple-draft").inner_text().count("审核中") == 1
         expect(page.get_by_role("button", name="撤回申请", exact=True)).to_have_count(0)
         shot(page, "04-pending")
         # The server reports the status. There is no withdrawal command on this page.

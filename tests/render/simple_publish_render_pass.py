@@ -28,7 +28,7 @@ class Publisher(Fixture):
         ))
         # A legacy draft can carry the point in its primary place alone.
         d["locationSupplement"] = None
-        self.previews, self.confirms = [], []
+        self.previews, self.confirms, self.targets = [], [], []
         self.mode = "ok"
 
     def target(self):
@@ -36,8 +36,8 @@ class Publisher(Fixture):
         base = dict(startAt=d["startAt"], endAt=d["endAt"], capacity=12, locationSupplement=POINT)
         return dict(
             activityId=ID, organizationId=ORG, organizationName="测试组织", statusCode=d["statusCode"],
-            title=TITLE, registrationModeCode="admin_only", visibilityCode="department",
-            isOnline=False, isPublicRegistration=False, requiresInsurance=False,
+            title=TITLE, registrationModeCode=d["instance"]["registrationModeCode"], visibilityCode="department",
+            isOnline=False, isPublicRegistration=d["instance"]["registrationModeCode"]=="open_apply", requiresInsurance=False,
             overview=dict(**base, location=d["location"], locationLongitude="112.5", locationLatitude="23.5"),
             sessions=[dict(**base, sessionId=d["session"]["id"], name=d["session"]["name"],
                            locationText=d["location"], longitude="112.5", latitude="23.5")]
@@ -53,11 +53,23 @@ class Publisher(Fixture):
             route.fulfill(status=200, json=dict(code=0, message="ok", data=data))
 
         if url.path == EFFECTIVE + "/target":
-            return ok(dict(items=[self.target()] if self.draft["editable"] else []))
+            target = self.target()
+            if self.mode == "same-name-other-org":
+                target["organizationId"] = "another-test-org"
+            self.targets.append(target["organizationId"])
+            return ok(dict(items=[target] if self.draft["editable"] else []))
         if url.path == EFFECTIVE + "/preview":
             assert req.method == "POST" and req.post_data_json == {"intent": "publish_now"}
             self.previews.append(req.post_data_json)
             target = self.target()
+            if self.mode == "same-name-other-org":
+                target["organizationId"] = "another-test-org"
+            if self.mode in ("wider", "rebound"):
+                target["visibilityCode"] = "internal"
+            if self.mode == "rebound":
+                self.member = "new-bound-member"
+            if self.mode == "no-scope":
+                del target["visibilityCode"]
             if self.mode == "offline":
                 return route.abort("failed")
             if self.mode == "empty":
@@ -104,6 +116,7 @@ def main():
         page.get_by_role("link", name=TITLE, exact=True).click()
         opener = button("核对并发布")
         expect(opener).to_be_enabled()
+        draft_url = page.url
         expect(page.get_by_test_id("simple-draft")).to_contain_text(POINT)
         expect(page.get_by_test_id("simple-draft")).to_contain_text("由管理员安排")
         expect(page.get_by_test_id("simple-draft")).not_to_contain_text("先到先得")
@@ -135,13 +148,23 @@ def main():
             button("返回草稿").click()
             expect(opener).to_be_focused()
             assert not f.confirms
+        # Both previews have zero change recipients. Only the open one may recruit.
+        f.draft["instance"]["registrationModeCode"] = "open_apply"
         f.mode = "lost"
+        page.reload()
+        expect(opener).to_be_enabled()
         opener.evaluate("b => { b.click(); b.click() }")
         expect(confirm).to_be_enabled()
         assert len(f.previews) == 5
+        notice = "发布时可能向活动可见范围内的队员发送招募通知"
+        expect(dialog).to_contain_text(notice)
+        expect(dialog).not_to_contain_text("不发送")
+        expect(dialog).not_to_contain_text("通知 0")
         confirm.evaluate("b => { b.click(); b.click() }")
         retry = button("用原操作重试")
         expect(retry).to_be_enabled()
+        expect(dialog).to_contain_text(notice)
+        expect(dialog).not_to_contain_text("已发送")
         assert len(f.confirms) == 1
         retry.click()
         expect(page.get_by_text("活动已发布", exact=True).first).to_be_visible()
@@ -149,6 +172,63 @@ def main():
         assert len(f.confirms) == 2 and f.confirms[0] == f.confirms[1]
         assert len(f.previews) == 5 and not f.unexpected and not errors
         print("PASS missing sessions, missing saved point, offline, double click, lost receipt, same-key recovery")
+
+        # New synthetic trial. Match identifiers, even when both departments have the same display name.
+        f.__init__()
+        f.mode = "same-name-other-org"
+        page.goto(draft_url)
+        page.reload()
+        refresh = button("返回并刷新草稿")
+        for mode, next_mode, reason in (
+            ("same-name-other-org", "wider", "承办组织"),
+            ("wider", "no-scope", "活动可见范围"),
+            ("no-scope", "ok", "无法核实活动的可见范围"),
+        ):
+            opener.click()
+            expect(refresh).to_be_focused()
+            expect(dialog.get_by_role("button")).to_have_count(1)
+            expect(dialog).to_contain_text(reason)
+            expect(dialog).to_contain_text("核对身份，重新读取草稿和发布范围")
+            expect(dialog).not_to_contain_text("确认后将立即发布")
+            expect(confirm).to_have_count(0)
+            expect(button("重新读取预览")).to_have_count(0)
+            gap = dialog.evaluate("""d => d.querySelector("button.el-button").getBoundingClientRect().top
+                - d.querySelector('[role="alert"]').getBoundingClientRect().bottom""")
+            assert gap >= 12 and not f.confirms
+            if mode == "same-name-other-org":
+                assert not f.previews
+            f.mode = next_mode
+            start, targets, previews = len(f.reads), len(f.targets), len(f.previews)
+            refresh.press("Enter")
+            expect(dialog).to_be_hidden()
+            expect(opener).to_be_enabled()
+            expect(page.get_by_role("heading", name=TITLE, exact=True)).to_be_focused()
+            assert ("GET", "/api/admin/v1/me") in f.reads[start:]
+            assert any(m == "GET" and path.endswith("/simple-draft") for m, path in f.reads[start:])
+            assert len(f.targets) == targets + 1 and len(f.previews) == previews and not f.confirms
+
+        opener.click()
+        expect(confirm).to_be_enabled()
+        expect(dialog).to_contain_text("仅承办部门可见 · 测试组织")
+        assert len(f.previews) == 3 and not f.confirms
+        # Even an inconsistent reread carrying the old version cannot authorize a different audience.
+        f.draft["instance"]["visibilityCode"] = "internal"
+        confirm.press("Enter")
+        expect(refresh).to_be_focused()
+        expect(confirm).to_have_count(0)
+        expect(dialog).to_contain_text("活动可见范围与草稿不一致")
+        assert len(f.previews) == 3 and not f.confirms and not f.unexpected and not errors
+        print("PASS wrong department, wider or absent audience and conflicting final reread: zero confirm POST")
+        f.draft["instance"]["visibilityCode"] = "department"
+        f.mode = "rebound"
+        refresh.click()
+        expect(opener).to_be_enabled()
+        opener.click()
+        expect(button("重新加载草稿")).to_be_visible()
+        expect(dialog).to_have_count(0)
+        expect(page.get_by_test_id("simple-draft")).not_to_contain_text(TITLE)
+        assert len(f.previews) == 4 and not f.confirms and not f.unexpected and not errors
+        print("PASS identity change while reading preview hides old content and blocks confirmation")
         browser.close()
 
 

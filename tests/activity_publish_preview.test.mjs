@@ -39,6 +39,93 @@ test("报名入口与录取顺序分开解释，缺报名方式不猜公开、�
   assert.doesNotMatch(show(undefined), /暂未设置|先到先得|公开|候补|管理员/);
 });
 
+test("人数属于变更提醒，公开报名的招募提示不据此承诺人数、送达或渠道", () => {
+  for (const recipientCount of [0, 8, undefined]) {
+    for (const visibilityCode of ["internal", "department"]) {
+      const text = state.recruitmentNotice({
+        registrationModeCode: "open_apply",
+        isPublicRegistration: true,
+        recipientCount,
+        visibilityCode
+      });
+      assert.match(text, /发布时可能.*活动可见范围内的队员.*招募通知/);
+      assert.doesNotMatch(text, /\d|不会|不发送|已通知|送达|微信|短信|全部/);
+    }
+  }
+});
+
+test("只在明确非公开招募时排除招募，不承诺不发其他通知", () => {
+  for (const registrationModeCode of [
+    "admin_only",
+    "invitation_only",
+    "paused"
+  ]) {
+    const saved = { registrationModeCode, isPublicRegistration: false };
+    assert.equal(state.recruitmentNotice(saved), "发布时不发送公开招募通知。");
+    assert.match(
+      state.submissionNotice(saved),
+      /送审时不会招募.*发布时不发送公开招募通知/
+    );
+  }
+  for (const unknown of [
+    undefined,
+    { registrationModeCode: "invitation_only" },
+    { registrationModeCode: "open_apply", isPublicRegistration: false },
+    { isPublicRegistration: false, registrationModeCode: "future" },
+    { isPublicRegistration: true, registrationModeCode: "admin_only" },
+    { recipientCount: 0 }
+  ]) {
+    const message = state.submissionNotice(unknown);
+    assert.match(
+      message,
+      /保存草稿和送审时不会招募.*发布.*可能.*可见范围内的队员/
+    );
+    assert.doesNotMatch(message, /不发送|0 人|已发出/);
+  }
+});
+
+test("直发核对活动号、承办组织、受众及招募设置，同名部门不能代替部门号", () => {
+  const saved = {
+    activityId: "mine",
+    organizationId: "department-a",
+    visibilityCode: "department",
+    registrationModeCode: "admin_only"
+  };
+  const target = {
+    ...saved,
+    organizationName: "培训部",
+    isPublicRegistration: false
+  };
+  const verify = (data, expected = saved) =>
+    state.checkPublishAudience(data, expected);
+  assert.doesNotThrow(() => verify(target));
+  assert.doesNotThrow(() => verify(target, target));
+  for (const change of [
+    { activityId: "other" },
+    { organizationId: "department-b" },
+    { organizationId: "" },
+    { visibilityCode: "internal" },
+    { visibilityCode: undefined },
+    { visibilityCode: "unknown" },
+    { registrationModeCode: "open_apply" }
+  ]) {
+    assert.throws(() => verify({ ...target, ...change }), /发布范围/);
+  }
+  assert.throws(
+    () => verify({ ...target, isPublicRegistration: true }, target),
+    /发布范围/
+  );
+  const legacy = { ...saved, visibilityCode: null };
+  assert.throws(() => verify(target, legacy), /发布范围/);
+  assert.doesNotThrow(() =>
+    verify({ ...target, visibilityCode: "internal" }, legacy)
+  );
+  assert.throws(
+    () => verify({ ...target, visibilityCode: undefined }, legacy),
+    /发布范围/
+  );
+});
+
 test("发布预览必须有有效场次，简单草稿的集合点不能从表单补进预览", () => {
   const point = "东岸二组，装备区集合";
   const session = { sessionId: "main", locationSupplement: point };

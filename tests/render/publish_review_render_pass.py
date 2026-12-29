@@ -142,7 +142,15 @@ def main():
             if wait: expect(page.get_by_role('heading',name='冻结的合成培训',exact=True)).to_be_visible()
         def start(action='approve'):
             page.get_by_role('button',name='通过并发布' if action=='approve' else '退回修改',exact=True).click()
-            expect(page.get_by_role('dialog')).to_be_visible()
+            dialog=page.get_by_role('dialog')
+            expect(dialog).to_be_visible()
+            if action=='approve':
+                expect(dialog).to_contain_text('通过后活动会立即发布')
+                expect(dialog).to_contain_text('可见范围内的队员')
+                expect(dialog).to_contain_text('可能')
+                expect(dialog).to_contain_text('招募')
+            else:
+                expect(dialog).not_to_contain_text('发布时开放招募')
         def confirm(action='approve', note=None, double=False):
             modal=page.get_by_role('dialog')
             if note is not None: modal.get_by_role('textbox').fill(note)

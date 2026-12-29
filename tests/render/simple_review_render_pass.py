@@ -11,6 +11,33 @@ from simple_activity_render_pass import Fixture, snapshot, iso_shift, BASE, LIST
 
 SHOTS = Path(os.environ.get("RP_SHOT_DIR", "/tmp/srvf-simple-review-render"))
 
+def check_waiting(page, *, own=None, focused=False):
+    draft = page.get_by_test_id("simple-draft")
+    tag = draft.locator(".cockpit-header__title .el-tag")
+    result = draft.get_by_test_id("review-progress")
+    expect(tag).to_have_count(1)
+    expect(tag).to_have_text("审核中")
+    expect(result).to_have_accessible_name("审核进度")
+    expect(result).to_contain_text("活动尚未发布，暂不可编辑，请等待审核结果。")
+    expect(result.get_by_role("button", name="刷新审核状态", exact=True)).to_be_enabled()
+    for name in ("刷新状态", "编辑活动", "撤回申请", "确认提交发布审核"):
+        expect(draft.get_by_role("button", name=name, exact=True)).to_have_count(0)
+    expect(draft.get_by_test_id("simple-next-step")).to_have_count(0)
+    assert draft.inner_text().count("审核中") == 1
+    expect(draft).not_to_contain_text("当前审核")
+    if own:
+        expect(result).to_contain_text(f"本次已提交 · 第 {own} 次申请")
+        expect(result).not_to_contain_text("已有申请")
+    else:
+        expect(result).to_contain_text("已有申请，无需再次提交")
+        expect(result).not_to_contain_text("本次已提交")
+        expect(result).not_to_contain_text("次申请")
+    if focused:
+        expect(result).to_be_focused()
+        expect(result).to_be_in_viewport(ratio=1)
+        expect(tag).to_be_in_viewport(ratio=1)
+
+
 class ReviewFixture(Fixture):
     def reset(self):
         self.user = 'organizer-fixture'
@@ -165,6 +192,9 @@ def main():
         card.locator('.el-checkbox').click()
         card.get_by_role('button',name='取消，返回草稿',exact=True).click()
         start(); expect(card.get_by_role('checkbox')).not_to_be_checked(); assert not f.posts
+        preview=page.get_by_test_id("review-confirmation")
+        expect(preview).to_contain_text("保存草稿和送审时不会招募队员")
+        expect(preview).to_contain_text("活动可见范围内的队员")
         f.draft['title']='另一窗口已保存的标题'; f.bump()
         confirm()
         expect(card.get_by_text('已保存内容或审核状态发生变化，下面已更新。请重新核对并确认。',exact=True)).to_be_visible()
@@ -172,9 +202,8 @@ def main():
         page.screenshot(path=str(SHOTS/'01-reconfirm.png'),full_page=True)
         card.locator('.el-checkbox').click()
         card.get_by_role('button',name='确认提交发布审核',exact=True).evaluate('b=>{b.click();b.click()}')
-        expect(card.get_by_text('已提交发布审核，请等待审核结果；本次提交不代表活动已发布。',exact=True)).to_be_visible()
         expect(card.locator('.el-button.is-loading')).to_have_count(0)
-        expect(card.get_by_text('当前审核：审核中',exact=True)).to_be_visible()
+        check_waiting(page, own=1, focused=True)
         expect(page.get_by_role('button',name='编辑活动',exact=True)).to_have_count(0)
         assert len(f.posts)==1 and len(f.reviews)==1 and f.draft['statusCode']=='draft'
         assert not pending_records()
@@ -201,7 +230,7 @@ def main():
         expect(card.get_by_text('上次提交的结果仍待确认',exact=False)).to_be_visible()
         assert pending_records()[0]['body']==original
         f.post_mode='ok'; confirm()
-        expect(card.get_by_text('当前审核：审核中',exact=True)).to_be_visible()
+        check_waiting(page, own=1, focused=True)
         assert len(f.reviews)==1 and all(body==original for body in f.posts)
         assert not pending_records()
         print('PASS lost POST response survives refresh; denied recovery preserves original key; same-key replay creates no second review')
@@ -224,7 +253,7 @@ def main():
         f.get_fail=False; page.reload()
         card.get_by_role('button',name='刷新审核状态',exact=True).click()
         expect(card.locator('.el-button.is-loading')).to_have_count(0)
-        expect(card.get_by_text('当前审核：审核中',exact=True)).to_be_visible()
+        check_waiting(page, own=1, focused=True)
         assert len(f.posts)==1 and not pending_records()
         print('PASS acknowledged POST plus failed GET recovers after refresh with GET only')
 
@@ -233,12 +262,14 @@ def main():
         for row in f.reviews.values(): row['status']='returned'
         f.draft['review']['status']='returned'; f.draft['editable']=True; f.bump()
         page.reload(); card.get_by_role('button',name='继续核对上次提审',exact=True).click(); confirm()
-        expect(card.get_by_text('当前审核：审核已退回',exact=True)).to_be_visible()
+        expect(card.get_by_text('已确认第 1 次提交结果（审核已退回）',exact=False)).to_be_visible()
+        expect(page.locator(".cockpit-header__title .el-tag")).to_have_text("草稿")
+        expect(card).not_to_contain_text("本次已提交")
         ready(); assert len(f.reviews)==1 and len(f.posts)==2 and not pending_records()
         print('PASS replay of an already-returned request does not pretend a new pending review or publish')
 
         reset(); f.post_mode='already-pending'; start(); confirm()
-        expect(card.get_by_text('当前审核：审核中',exact=False)).to_be_visible()
+        check_waiting(page, focused=True)
         assert len(f.posts)==1 and not pending_records()
         assert not page.evaluate("Object.keys(sessionStorage).some(k=>k.startsWith('srvf:simple-review-receipt:'))")
         expect(card.get_by_role('button',name='继续核对上次提审',exact=True)).to_have_count(0)
@@ -252,7 +283,7 @@ def main():
         assert pending_records()[0]['body']==f.posts[0] and len(f.posts)==1
         f.defer_pending_projection=False
         card.get_by_role('button',name='刷新审核状态',exact=True).click()
-        expect(card.get_by_text('当前审核：审核中',exact=True)).to_be_visible()
+        check_waiting(page, focused=True)
         assert len(f.posts)==1 and not pending_records()
         reset(); f.post_mode='key-conflict'; start(); confirm()
         expect(card.get_by_text('这次申请与上次提交的内容不一致，已停止重试。请刷新状态并联系管理员核对。',exact=True)).to_be_visible()

@@ -182,7 +182,12 @@ const latest = ref<AdminSimpleDraftResponseDto | null>(null);
 const uncertainTarget = ref<AdminSaveSimpleActivityDto | null>(null);
 const conflict = ref(false);
 const checking = ref(false);
-const reviewState = ref({ busy: false, locked: false, pending: false });
+const reviewState = ref({
+  busy: false,
+  locked: false,
+  pending: false,
+  correcting: false
+});
 const saveAccess = computed(() =>
   simpleDraftSaveAccess(draft.value, {
     accountInvalid: accountInvalid.value,
@@ -221,8 +226,6 @@ const awaitingReview = computed(() =>
 const nextStep = computed(() => {
   const d = draft.value;
   if (!d) return "";
-  if (d.review?.status === "pending")
-    return "已提交审核，请等待审核结果。审核中不代表活动已发布。";
   if (d.statusCode === "published")
     return "活动已发布。请按现有参与和执行流程组织活动。";
   if (d.statusCode !== "draft")
@@ -248,7 +251,7 @@ const editHint = computed(() => {
       ? "核对发布范围"
       : "核对发布方式";
   return dirty.value
-    ? `有未保存的修改。保存后可以${next}。`
+    ? `有未保存的修改。保存草稿不会招募队员。保存后可以${next}。`
     : `内容未修改，完成编辑后可以${next}。`;
 });
 const rules: FormRules = {
@@ -319,6 +322,11 @@ function showRegistrationFormSaved() {
   void load();
 }
 
+function updateReviewDraft(current: AdminSimpleDraftResponseDto) {
+  notice.value = "";
+  draft.value = current;
+}
+
 function returnToList() {
   return router.push({
     path: activityListPath,
@@ -334,7 +342,12 @@ async function load(edit = false, ownershipOnly = false) {
   loading.value = true;
   error.value = "";
   unavailable.value = "";
-  reviewState.value = { busy: false, locked: false, pending: false };
+  reviewState.value = {
+    busy: false,
+    locked: false,
+    pending: false,
+    correcting: false
+  };
   legacySessions.value = undefined;
   adjustOwnership.value = false;
   draft.value = null;
@@ -744,11 +757,13 @@ async function confirmLeave() {
     confirmingLeave = false;
   }
 }
-function focusSummary() {
+function focusSummary(target?: HTMLElement) {
   void nextTick(() => {
     if (!draft.value || accountInvalid.value || editing.value) return;
     draftPage.value?.scrollIntoView({ block: "start" });
-    draftHeading.value?.focus({ preventScroll: true });
+    const result = target?.isConnected ? target : draftHeading.value;
+    result?.focus({ preventScroll: true });
+    result?.scrollIntoView({ block: "nearest" });
   });
 }
 async function reloadSummary() {
@@ -1040,7 +1055,7 @@ onBeforeUnmount(() => {
       >
       <template #actions
         ><el-button
-          v-if="!editing && canSave"
+          v-if="!editing && canSave && !reviewState.correcting"
           :type="canPublish || canSubmit ? 'default' : 'primary'"
           :disabled="loading || reviewState.locked || questionsPending"
           @click="beginEdit"
@@ -1056,7 +1071,12 @@ onBeforeUnmount(() => {
           @click="editOwnership"
           >调整组织和类型</el-button
         ><el-button
-          v-if="!editing && !ownDraft && !departmentDraft"
+          v-if="
+            !editing &&
+            !ownDraft &&
+            !departmentDraft &&
+            !(draft && (awaitingReview || reviewState.pending))
+          "
           :disabled="loading || reviewState.locked || questionsPending"
           @click="load()"
           >刷新状态</el-button
@@ -1069,6 +1089,7 @@ onBeforeUnmount(() => {
             draft.review?.status !== 'pending'
           "
           :id="id"
+          :draft-source="draft"
           simple
           :editing="editing"
           :status-code="draft.statusCode"
@@ -1088,12 +1109,14 @@ onBeforeUnmount(() => {
           @direct-available="canPublish = $event"
           @review-available="canSubmit = $event"
           @invalid="invalidateAccount"
+          @reload-draft="reloadSummary"
           @done="reloadSummary"
         />
       </template>
       <template #overview>
         <template v-if="draft">
           <el-descriptions
+            v-if="!awaitingReview && !reviewState.pending"
             border
             class="srvf-facts mt-3"
             :label-width="116"
@@ -1102,15 +1125,37 @@ onBeforeUnmount(() => {
             <el-descriptions-item label="承办组织">{{
               organizationName || "承办组织名称暂不可用"
             }}</el-descriptions-item>
-            <el-descriptions-item label="发布审核">
-              <template v-if="awaitingReview"
-                >等待审核结果，<span class="whitespace-nowrap"
-                  >暂不可编辑</span
-                ></template
-              >
-              <template v-else>{{ reviewCaption(draft) }}</template>
-            </el-descriptions-item>
+            <el-descriptions-item label="发布审核">{{
+              reviewCaption(draft)
+            }}</el-descriptions-item>
           </el-descriptions>
+          <div v-show="!editing">
+            <ReviewSubmission
+              :key="`${id}:${userId}`"
+              :draft="draft"
+              :can-submit="canSubmit"
+              :can-edit="canSave"
+              :member-id="memberId"
+              :user-id="userId"
+              :organization-name="organizationName"
+              :editing="editing"
+              :disabled="
+                loading ||
+                saving ||
+                checking ||
+                !!uncertainTarget ||
+                conflict ||
+                questionsPending
+              "
+              :account-invalid="accountInvalid"
+              @updated="updateReviewDraft"
+              @result="focusSummary"
+              @edit="beginEdit"
+              @identity-invalid="invalidateAccount"
+              @owner-changed="ownerChanged"
+              @state="reviewState = $event"
+            />
+          </div>
         </template>
         <template v-else-if="legacySessions && !accountInvalid">
           <p class="my-3 text-sm">
@@ -1309,31 +1354,6 @@ onBeforeUnmount(() => {
         @identity-invalid="invalidateAccount"
         @owner-changed="ownerChanged"
       />
-      <div v-show="!editing" class="draft-review">
-        <ReviewSubmission
-          :key="`${id}:${userId}`"
-          :draft="draft"
-          :can-submit="canSubmit"
-          :review-caption="reviewCaption(draft)"
-          :member-id="memberId"
-          :user-id="userId"
-          :organization-name="organizationName"
-          :editing="editing"
-          :disabled="
-            loading ||
-            saving ||
-            checking ||
-            !!uncertainTarget ||
-            conflict ||
-            questionsPending
-          "
-          :account-invalid="accountInvalid"
-          @updated="draft = $event"
-          @identity-invalid="invalidateAccount"
-          @owner-changed="ownerChanged"
-          @state="reviewState = $event"
-        />
-      </div>
       <el-card
         v-if="editing"
         shadow="never"
@@ -1665,7 +1685,7 @@ onBeforeUnmount(() => {
             :activity-id="id"
             class="mt-3"
           />
-          <p v-if="!canSave" class="mt-3">
+          <p v-if="!canSave && !awaitingReview" class="mt-3">
             仅发起人可在获权的组织内修改自己的草稿。审核中不能修改。{{
               draft.selectedTemplateVersionId
                 ? "已选模板还需要处于启用状态。"
@@ -1675,7 +1695,7 @@ onBeforeUnmount(() => {
         </el-card>
       </template>
       <el-alert
-        v-if="!editing"
+        v-if="!editing && !awaitingReview && !reviewState.pending"
         type="info"
         :closable="false"
         show-icon
@@ -1740,9 +1760,5 @@ onBeforeUnmount(() => {
   .draft-edit-buttons .el-button {
     min-height: 44px;
   }
-}
-
-.draft-review:has(.el-card) {
-  margin-bottom: 12px;
 }
 </style>

@@ -15,6 +15,7 @@ export type PendingReview = {
   receipt?: ReviewReceipt;
   keyConflict?: boolean;
   pendingConflict?: boolean;
+  validationRejected?: true;
   readOnly?: boolean;
 };
 
@@ -158,6 +159,29 @@ export function reviewIssues(
   return issues;
 }
 
+/** 只能证明本标签首次提交内容未被接受。重放遭拒无法排除更早的写入。 */
+export function firstSubmissionRejected(error: unknown, recovering: boolean) {
+  const response = (
+    error as {
+      response?: {
+        status?: number;
+        data?: { code?: number; message?: unknown };
+      };
+    }
+  )?.response;
+  if (recovering || response?.status !== 400) return false;
+  const { code, message } = response.data ?? {};
+  // 旧版服务不识别版本约束时仍保留原请求，不能据此改用无版本提审。
+  if (code === 40000)
+    return !(
+      typeof message === "string" && message.includes("expectedDraftHash")
+    );
+  // 起止时间、报名截止、岗位时间与名额、场次时间窗口校验。
+  return (
+    code !== undefined && [20015, 20016, 20017, 20018, 20135].includes(code)
+  );
+}
+
 export function reviewFailure(error: unknown) {
   const response = (
     error as { response?: { status?: number; data?: { code?: number } } }
@@ -221,7 +245,13 @@ export function reviewRecoveryStore(
         (value.keyConflict !== undefined &&
           typeof value.keyConflict !== "boolean") ||
         (value.pendingConflict !== undefined &&
-          typeof value.pendingConflict !== "boolean")
+          typeof value.pendingConflict !== "boolean") ||
+        (value.validationRejected !== undefined &&
+          (value.validationRejected !== true ||
+            !isVersionedReviewBody(b) ||
+            value.receipt ||
+            value.pendingConflict ||
+            value.keyConflict))
       )
         throw new Error(
           "无法读取上次提交的记录，请保留此页面并联系管理员核对。"
@@ -231,6 +261,21 @@ export function reviewRecoveryStore(
     write(value: PendingReview) {
       if (value.readOnly) throw new ReviewDataError("旧申请只能查询当前进度。");
       session.setItem(key, JSON.stringify(value));
+    },
+    markRejected(value: PendingReview) {
+      const active = this.read();
+      if (
+        !active ||
+        active.readOnly ||
+        active.receipt ||
+        active.pendingConflict ||
+        active.keyConflict ||
+        !isVersionedReviewBody(active.body) ||
+        active.body.operationKey !== value.body.operationKey ||
+        active.body.expectedDraftHash !== value.body.expectedDraftHash
+      )
+        throw new ReviewDataError("待核对的申请已变化，请重新读取。");
+      this.write({ body: active.body, validationRejected: true });
     },
     archiveReceipt(value: PendingReview) {
       if (!value.receipt)

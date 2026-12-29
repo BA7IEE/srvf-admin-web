@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 from simple_return_render_pass import ID, LIST, NOTE, ReturnFixture
+from simple_review_render_pass import check_waiting as check_progress
 
 UPSTREAM = urlsplit(os.environ.get("RP_BASE", "http://127.0.0.1:8848"))
 OUT = Path(os.environ.get("RP_NETWORK_EVIDENCE", "/tmp/srvf-return-network"))
@@ -242,8 +243,8 @@ def run_case(browser, mode, visible):
         status = draft.locator(".cockpit-header__title .el-tag")
         expect(status).to_be_visible()
         expect(status).to_have_text("审核中")
-        summary = draft.locator(".detail-compact .el-descriptions")
-        expect(summary.get_by_role("cell", name=re.compile(r"^等待审核结果，\s*暂不可编辑$"))).to_be_visible()
+        check_progress(page)
+        expect(draft.get_by_test_id("review-progress")).to_contain_text("暂不可编辑，请等待审核结果")
 
     def screenshot(name):
         # Exclude the repository's static personal footer and profile image.
@@ -279,7 +280,7 @@ def run_case(browser, mode, visible):
 
         start()
         click_confirm()
-        expect(card).to_contain_text("当前审核：审核中")
+        check_progress(page, own=1, focused=True)
         settled()
         first = gateway.state()["posts"][0]
         assert not records(page) and len(gateway.state()["reviews"]) == 1
@@ -316,7 +317,8 @@ def run_case(browser, mode, visible):
                 gateway.release_loss.set()
             settled()
             if visible:
-                expect(card).to_contain_text("此活动已有申请正在审核")
+                expect(card).to_contain_text("已有申请，无需再次提交")
+                check_progress(page, focused=True)
                 assert not records(page)
             else:
                 expect(card).to_contain_text("本标签页还有一笔提审需要核对")
@@ -370,7 +372,7 @@ def run_case(browser, mode, visible):
         assert before_receipt["posts"] == [first, second, second]
         assert len(before_receipt["reviews"]) == 2
         gateway.release_replay.set()
-        expect(card).to_contain_text("当前审核：审核中")
+        check_progress(page, own=2, focused=True)
         settled()
         assert not records(page)
         archived = records(page, "srvf:simple-review-receipt:")
@@ -378,7 +380,7 @@ def run_case(browser, mode, visible):
         page.reload()
         # A fully received decision no longer needs a recovery form after reload.
         check_waiting()
-        expect(page.get_by_test_id("simple-next-step")).to_contain_text("审核中不代表活动已发布")
+        expect(page.get_by_test_id("review-progress")).to_contain_text("活动尚未发布")
         expect(page.get_by_role("button", name="核对并提交审核", exact=True)).to_have_count(0)
         assert not records(page)
         final = gateway.state()
