@@ -51,6 +51,7 @@ const {
   statusMeta,
   statusOptions,
   canReadReviews,
+  reviewReadVerified,
   nameDraft,
   statusCode,
   requestType,
@@ -92,6 +93,10 @@ const {
   handleCancel,
   handleDelete
 } = workspace;
+const approvals = {
+  path: "/srvf/workbench/approvals",
+  query: { task: "publish" }
+};
 const root = ref<HTMLElement>();
 function reset() {
   clearFilters();
@@ -508,16 +513,13 @@ onMounted(() => {
       <template #buttons>
         <div class="workspace-tools">
           <RouterLink
-            v-if="reviews && canReadReviews && !narrow"
+            v-if="reviews && reviewReadVerified && !narrow && !accessNote"
             class="workspace-link"
-            :to="{
-              path: '/srvf/workbench/approvals',
-              query: { task: 'publish' }
-            }"
+            :to="approvals"
             >查看全部申请</RouterLink
           >
           <SimpleEntry
-            v-if="!reviews"
+            v-if="!reviews && !pendingCompletion"
             :user-id="userId"
             :has-member="hasMember"
             :quick-create="quickCreate"
@@ -541,6 +543,7 @@ onMounted(() => {
           <kbd>↑</kbd><kbd>↓</kbd> 切换记录 <kbd>Enter</kbd> 打开
         </div>
         <form
+          v-if="!reviews || !accessNote"
           class="workspace-search"
           aria-label="筛选活动"
           @submit.prevent="submitName"
@@ -623,12 +626,9 @@ onMounted(() => {
               }}<el-icon><ArrowUp v-if="more" /><ArrowDown v-else /></el-icon>
             </el-button>
             <RouterLink
-              v-if="reviews && canReadReviews && narrow"
+              v-if="reviews && reviewReadVerified && narrow"
               class="workspace-link end-link"
-              :to="{
-                path: '/srvf/workbench/approvals',
-                query: { task: 'publish' }
-              }"
+              :to="approvals"
               >全部申请</RouterLink
             >
             <RouterLink
@@ -706,16 +706,25 @@ onMounted(() => {
             {{ reviews ? "份申请" : drafts ? "份草稿" : "场活动" }} {{ scope }}
           </template>
         </span>
-        <div v-if="orgFailed" class="org-warning">
+        <div v-if="orgFailed && !accessNote" class="org-warning">
           部门名称加载失败
           <el-button link @click="loadOrganizations">重试</el-button>
         </div>
-        <div v-if="loadFailed || accessNote" class="result-empty" role="alert">
-          <h2>{{ accessNote || "未能读取列表" }}</h2>
-          <p v-if="!accessNote">已保留本次筛选条件。请检查网络和访问权限。</p>
-          <el-button @click="accessNote ? reload() : retryFailedLoad()"
-            >重新加载</el-button
-          >
+        <div v-if="accessNote" class="result-empty" role="status">
+          <h2>{{ accessNote }}</h2>
+          <template v-if="reviews && reviewReadVerified">
+            <p>你仍可查看权限范围内的申请。</p>
+            <RouterLink v-slot="{ href, navigate }" :to="approvals" custom>
+              <el-button tag="a" type="primary" :href="href" @click="navigate"
+                >前往审批工作台</el-button
+              >
+            </RouterLink>
+          </template>
+        </div>
+        <div v-else-if="loadFailed" class="result-empty" role="alert">
+          <h2>{{ reviews ? "暂时无法读取待处理的申请" : "未能读取列表" }}</h2>
+          <p>已保留本次筛选条件。请检查网络和访问权限。</p>
+          <el-button @click="retryFailedLoad">重新加载</el-button>
         </div>
         <div
           v-else-if="!loading && !dataList.length"

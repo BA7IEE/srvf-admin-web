@@ -25,7 +25,7 @@ export const simpleDraftPath = (id: string) =>
   `${activityListPath}/${encodeURIComponent(id)}/simple-draft`;
 
 export const visibilityOptions = [
-  { value: "public", label: "公开可见" },
+  { value: "public", label: "对可查看活动的人可见" },
   { value: "accepted", label: "录取后可见" },
   { value: "staff", label: "工作人员可见" },
   { value: "command", label: "指挥人员可见" }
@@ -38,6 +38,20 @@ export function placeLabel(
   const address = place?.addressText?.trim();
   if (name && address && name !== address) return `${name} · ${address}`;
   return address || name || "未填写";
+}
+
+export function placeDetail(
+  place: AdminSimpleActivityPlaceDto,
+  location: string
+) {
+  if (place.roleCode !== "primary") return placeLabel(place.inline);
+  const values = [
+    place.inline?.name?.trim(),
+    place.inline?.addressText?.trim()
+  ];
+  return [...new Set(values)]
+    .filter(value => value && value !== location.trim())
+    .join(" · ");
 }
 
 export const roleLabels: Record<
@@ -175,8 +189,9 @@ export function draftPoint(draft: AdminSimpleDraftResponseDto) {
   );
 }
 
-export function draftRegistration(draft: AdminSimpleDraftResponseDto) {
-  switch (draft.instance.registrationModeCode) {
+// 预览只给报名方式和公开招募标记，不包含资格、录取顺序或送达结果。
+function registrationName(mode: string | null) {
+  switch (mode) {
     case "admin_only":
       return "由管理员安排";
     case "invitation_only":
@@ -184,12 +199,21 @@ export function draftRegistration(draft: AdminSimpleDraftResponseDto) {
     case "paused":
       return "暂停报名";
     case "open_apply":
-      return draft.allocationModeCode === "first_come"
-        ? "公开报名 · 先到先得"
-        : "公开报名";
-    default:
-      return "按活动报名设置，当前草稿未列明方式";
+      return "开放申请";
   }
+}
+
+export function previewRegistration(mode: string) {
+  return registrationName(mode) ?? "预览未列明报名方式";
+}
+
+export function draftRegistration(draft: AdminSimpleDraftResponseDto) {
+  const mode = draft.instance.registrationModeCode;
+  if (mode === "open_apply")
+    return draft.allocationModeCode === "first_come"
+      ? "活动范围内公开报名 · 先到先得"
+      : "活动范围内公开报名";
+  return registrationName(mode ?? null) ?? "按活动报名设置，当前草稿未列明方式";
 }
 
 // 草稿读取仅用于比较。展示和确认必须使用同一次发布预览返回的安排。

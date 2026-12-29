@@ -109,6 +109,8 @@ export function useWorkspace() {
   const epoch = recentSessionEpoch.value;
   const invalid = ref(!isCurrentSessionEpoch(epoch));
   const accessNote = ref("");
+  const reviewFailed = ref(false);
+  const reviewReadVerified = ref(false);
   const userId = ref("");
   const hasMember = ref(false);
   const organizations = ref<OrgTreeOptionItem[]>([]);
@@ -181,9 +183,9 @@ export function useWorkspace() {
     dataList,
     loading,
     pagination,
-    loadFailed,
+    loadFailed: listFailed,
     onSearch: loadPage,
-    retryFailedLoad
+    retryFailedLoad: retryList
   } = useSrvfList<WorkspaceRow, Query>({
     clearRowsOnLoad: true,
     errorMessage: "未能读取活动，请重试",
@@ -221,11 +223,25 @@ export function useWorkspace() {
         }
       });
       accessNote.value = "";
+      reviewFailed.value = false;
+      reviewReadVerified.value = false;
+      // 查验失败时不展示部分结果。待办只在原处解释失败，避免通用列表再弹一次错误。
+      const reviewFailure = () => {
+        check();
+        reviewFailed.value = true;
+        return local([]);
+      };
       check();
-      const me = await getAdminMe();
+      const me = await getAdminMe().catch(error => {
+        if (!reviews) throw error;
+        return null;
+      });
       check();
       const account = getRecentAccountId();
-      if (me.code !== 0 || !me.data?.userId) throw Error("身份未核实");
+      if (!me || me.code !== 0 || !me.data?.userId) {
+        if (reviews) return reviewFailure();
+        throw Error("身份未核实");
+      }
       if (
         (account && me.data.userId !== account) ||
         (userId.value && userId.value !== me.data.userId)
@@ -267,13 +283,17 @@ export function useWorkspace() {
                 includeDescendants: params.includeDescendants
               },
               params.q,
-              valid
-            )
+              valid,
+              () => {
+                reviewReadVerified.value = true;
+              }
+            ).catch(() => undefined)
           : null;
         check();
+        if (list === undefined) return reviewFailure();
         if (!list)
-          accessNote.value = canReadReviews.value
-            ? "无法核实哪些申请可由你处理，可到审批工作台查看获权的申请。"
+          accessNote.value = reviewReadVerified.value
+            ? "无法核实哪些申请可由你处理"
             : "当前账号没有查看发布申请的权限。";
         return local(list ?? []);
       }
@@ -295,6 +315,7 @@ export function useWorkspace() {
       };
     },
     onLoaded: () => {
+      if (reviewFailed.value || accessNote.value) return;
       const last = Math.max(
         1,
         Math.ceil(pagination.total / pagination.pageSize)
@@ -322,6 +343,8 @@ export function useWorkspace() {
       }
     }
   });
+  const loadFailed = computed(() => listFailed.value || reviewFailed.value);
+  const retryFailedLoad = () => (reviewFailed.value ? loadPage() : retryList());
   let restore = !!stored.focus;
   pagination.currentPage = listPageNumber(stored.page, 1);
   pagination.pageSize = listPageNumber(stored.pageSize, 10, 100);
@@ -443,6 +466,7 @@ export function useWorkspace() {
     managed,
     pendingCompletion,
     canReadReviews,
+    reviewReadVerified,
     personal,
     invalid,
     activities,

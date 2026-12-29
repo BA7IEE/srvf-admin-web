@@ -6,12 +6,21 @@ import {
   readSchedule,
   type EffectiveComparisonDto
 } from "@/api/activity-effective";
-import { displayTime } from "../simple/state";
+import { displayTime, previewRegistration } from "../simple/state";
 
 const props = defineProps<{ preview: EffectiveComparisonDto }>();
 const scope = computed(() => {
-  const [visibility, notice, registration] = audience(props.preview);
-  return { visibility, notice, registration };
+  const data = props.preview;
+  const [visibility, notice] = audience(data);
+  const known =
+    data.isPublicRegistration === false ||
+    (data.isPublicRegistration === true &&
+      ["internal", "department"].includes(data.visibilityCode));
+  return {
+    visibility,
+    notice: known ? notice : "预览未列明招募通知范围",
+    registration: previewRegistration(data.registrationModeCode)
+  };
 });
 const arrangements = computed(() => {
   const data = props.preview;

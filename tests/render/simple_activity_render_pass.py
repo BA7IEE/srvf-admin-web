@@ -327,6 +327,11 @@ def main():
         for heading in ("基本信息", "报名", "签到与考勤", "收尾"):
             expect(page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
         expect(page.get_by_text("仅正式队员", exact=True)).to_be_visible()
+        status_tag = page.get_by_test_id("simple-draft").locator(".cockpit-header__title .el-tag")
+        expect(page.locator(".el-tag").filter(has_text="草稿")).to_be_visible()
+        expect(status_tag).to_have_count(1)
+        expect(status_tag).to_have_text("草稿")
+        expect(page.get_by_role("button", name="编辑活动", exact=True)).to_be_enabled()
         shot(page, "02-draft")
         print("PASS create: validation, options recovery, pagination, double-click guard, same-key replay after refresh, current GET overrides historical receipt, own draft route")
 
@@ -395,8 +400,38 @@ def main():
         page.reload()
         expect(page.get_by_test_id("simple-next-step")).to_contain_text("审核中不代表活动已发布")
         expect(page.get_by_role("button", name="编辑活动")).to_have_count(0)
-        expect(page.locator(".el-tag").filter(has_text="草稿")).to_be_visible()
+        assert f.draft["statusCode"] == "draft" and not f.draft["editable"]
+        expect(status_tag).to_have_count(1)
+        expect(status_tag).to_be_visible()
+        expect(status_tag).to_have_text("审核中")
+        expect(page.locator(".el-tag").filter(has_text="草稿")).to_have_count(0)
+        expect(summary.get_by_role("cell", name="等待审核结果，暂不可编辑", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name="撤回申请", exact=True)).to_have_count(0)
         shot(page, "04-pending")
+        # The server reports the status. There is no withdrawal command on this page.
+        pending_draft = copy.deepcopy(f.draft)
+        previous_saves = len(f.saves)
+        for state in ("withdrawn", "returned"):
+            f.draft = copy.deepcopy(pending_draft)
+            f.draft["review"]["status"] = state
+            f.draft["editable"] = True
+            page.reload()
+            edit = page.get_by_role("button", name="编辑活动", exact=True)
+            expect(edit).to_be_enabled()
+            expect(status_tag).to_have_count(1)
+            expect(status_tag).to_have_text("草稿")
+            expect(summary.get_by_text("暂不可编辑", exact=True)).to_have_count(0)
+            edit.click()
+            expect(field(page, "活动标题")).to_be_editable()
+            expect(field(page, "活动标题")).to_have_value(pending_draft["title"])
+            page.get_by_role("button", name="完成编辑", exact=True).click()
+            expect(edit).to_be_enabled()
+            assert len(f.saves) == previous_saves
+            print("PASS", state, "editable, title retained, no unnecessary save")
+        f.draft = pending_draft
+        page.reload()
+        expect(status_tag).to_have_text("审核中")
+        expect(page.get_by_role("button", name="编辑活动", exact=True)).to_have_count(0)
         print("PASS recovery: matching/mismatching lost PUT readback without retry; denied save retains input; pending review remains draft and readonly")
 
         page.get_by_role("button", name="返回活动列表").click()

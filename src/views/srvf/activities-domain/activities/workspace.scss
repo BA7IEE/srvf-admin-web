@@ -274,6 +274,7 @@
   }
 
   .activity-name:focus-visible,
+  .result-empty a:focus-visible,
   .view-line button:focus-visible {
     outline: 2px solid var(--el-color-primary);
     outline-offset: 2px;
@@ -373,6 +374,10 @@
 
   .result-empty .el-button {
     margin-top: 18px;
+  }
+
+  .result-empty a.el-button--primary {
+    color: var(--el-button-text-color);
   }
 
   &.is-narrow {

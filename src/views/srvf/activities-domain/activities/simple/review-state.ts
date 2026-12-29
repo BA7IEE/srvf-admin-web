@@ -14,6 +14,8 @@ export type PendingReview = {
   body: AdminSubmitSimpleActivityReviewDto;
   receipt?: ReviewReceipt;
   keyConflict?: boolean;
+  pendingConflict?: boolean;
+  readOnly?: boolean;
 };
 
 export function validDraftHash(value: unknown): value is string {
@@ -175,12 +177,19 @@ export function reviewRecoveryStore(
   session: Storage,
   origin: string,
   userId: string,
-  activityId: string
+  activityId: string,
+  memberId?: string
 ) {
-  const key = `srvf:simple-review:v1:${encodeURIComponent(origin)}:admin-v1:${encodeURIComponent(userId)}:${encodeURIComponent(activityId)}`;
+  const previous = `srvf:simple-review:v1:${encodeURIComponent(origin)}:admin-v1:${encodeURIComponent(userId)}:${encodeURIComponent(activityId)}`;
+  const key = memberId
+    ? `${previous}:member:${encodeURIComponent(memberId)}`
+    : previous;
   return {
     read(): PendingReview | null {
-      const raw = session.getItem(key);
+      const current = session.getItem(key);
+      // 老记录没有提交时的队员身份，只允许核对当前活动状态，不重放也不回显旧回执。
+      const unbound = current === null && key !== previous;
+      const raw = unbound ? session.getItem(previous) : current;
       if (!raw) return null;
       const value: PendingReview = JSON.parse(raw);
       const b = value?.body;
@@ -210,14 +219,17 @@ export function reviewRecoveryStore(
               "cancelled"
             ].includes(value.receipt.status))) ||
         (value.keyConflict !== undefined &&
-          typeof value.keyConflict !== "boolean")
+          typeof value.keyConflict !== "boolean") ||
+        (value.pendingConflict !== undefined &&
+          typeof value.pendingConflict !== "boolean")
       )
         throw new Error(
           "无法读取上次提交的记录，请保留此页面并联系管理员核对。"
         );
-      return value;
+      return unbound ? { body: b, readOnly: true } : value;
     },
     write(value: PendingReview) {
+      if (value.readOnly) throw new ReviewDataError("旧申请只能查询当前进度。");
       session.setItem(key, JSON.stringify(value));
     },
     archiveReceipt(value: PendingReview) {
@@ -232,8 +244,17 @@ export function reviewRecoveryStore(
         JSON.stringify(value)
       );
     },
-    clear() {
-      session.removeItem(key);
+    clear(value?: PendingReview) {
+      const slot = value?.readOnly ? previous : key;
+      if (value) {
+        const stored = session.getItem(slot);
+        if (
+          stored &&
+          JSON.parse(stored)?.body?.operationKey !== value.body.operationKey
+        )
+          throw new ReviewDataError("待核对的申请已变化，请重新读取。");
+      }
+      session.removeItem(slot);
     }
   };
 }

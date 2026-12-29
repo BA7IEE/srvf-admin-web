@@ -110,6 +110,13 @@ export function ownDrafts(
     }));
 }
 
+// 动作码只表示可以申请核验。审批范围要逐条取服务端裁决。
+export function canVerifyReviews(actions: string[], permissions: string[]) {
+  return (
+    actions.length > 0 && permissions.includes("authz.action-state.decision")
+  );
+}
+
 // 只认服务端回显的同一份申请、同一动作。缺失或错位不能推断允许。
 export function actionableIds(
   asked: ActionStateItem[],

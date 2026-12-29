@@ -176,7 +176,7 @@ def main():
         print('PASS received old operation -> return reason -> cancel/reopen edit -> save -> cancel/reopen confirmation -> new-key/version resubmit -> pending after reload')
 
         # Unknown first proposal can be returned elsewhere; a general GET still cannot unlock it.
-        reset(False); f.post_mode='lost-after'; start(); confirm()
+        reset(False); f.defer_pending_projection=True; f.post_mode='lost-after'; start(); confirm()
         first=copy.deepcopy(f.posts[-1]); assert records()[0]['body']==first
         f.reviews[first['operationKey']]['status']='returned'
         f.draft['review']['status']='returned'; f.draft['editable']=True; f.bump()

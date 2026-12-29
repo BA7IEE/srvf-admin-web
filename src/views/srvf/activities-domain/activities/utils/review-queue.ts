@@ -23,6 +23,7 @@ import {
 } from "../../../workbench/publish-review/snapshot";
 import {
   actionableIds,
+  canVerifyReviews,
   matchesTitle,
   scopedRows,
   type WorkspaceRow
@@ -54,30 +55,30 @@ export async function reviewQueue(
   userId: string,
   filter: PendingReviewFilter,
   q: string | undefined,
-  current: () => boolean
+  current: () => boolean,
+  onReadVerified?: () => void
 ): Promise<WorkspaceRow[] | null> {
   const [effective, global] = await Promise.all([
     getMyPermissions(),
-    getMyGlobalPermissions()
+    getMyGlobalPermissions().catch(() => null)
   ]);
   if (
     !current() ||
     !userId ||
     effective.code !== 0 ||
-    global.code !== 0 ||
-    !effective.data.permissions.includes(readPermission)
+    !Array.isArray(effective.data?.permissions)
   )
     throw Error("无法核对当前审核权限");
+  // 菜单仍可能保留旧许可。只有本次确实可读时，才提供单独查阅的入口。
+  if (!effective.data.permissions.includes(readPermission)) return null;
+  onReadVerified?.();
   const actions = Object.values(actionPermission).filter(action =>
     effective.data.permissions.includes(action)
   );
-  const canVerify = global.data.permissions.includes(
-    "authz.action-state.decision"
-  );
-  const globalAction = actions.some(action =>
-    global.data.permissions.includes(action)
-  );
-  if (!actions.length || (!canVerify && !globalAction)) return null;
+  if (!actions.length) return null;
+  if (global?.code !== 0 || !Array.isArray(global.data?.permissions))
+    throw Error("无法核对逐条查验权限");
+  if (!canVerifyReviews(actions, global.data.permissions)) return null;
   const orgs = await selectedOrganizations(filter, effective.data.permissions);
   return scopedRows(
     (page, size) =>
@@ -103,14 +104,12 @@ export async function reviewQueue(
           action
         }))
       );
-      let allowed: Set<string> | undefined;
-      if (canVerify && items.length) {
-        const result = await actionStateBatch(items);
-        if (!current() || result.code !== 0) throw Error("无法核对申请范围");
-        allowed = actionableIds(items, result.data.items);
-      }
+      if (!items.length) return [];
+      const result = await actionStateBatch(items);
+      if (!current() || result.code !== 0) throw Error("无法核对申请范围");
+      const allowed = actionableIds(items, result.data.items);
       return candidates
-        .filter(row => (allowed ? allowed.has(row.id) : globalAction))
+        .filter(row => allowed.has(row.id))
         .map(review => ({
           id: review.id,
           title: frozenTitle(review.snapshot),

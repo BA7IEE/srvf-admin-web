@@ -27,6 +27,7 @@ class ReviewFixture(Fixture):
         self.posts, self.reviews, self.submitted_bodies = [], {}, {}
         self.post_mode = 'ok'
         self.get_fail = False
+        self.defer_pending_projection = False
         self.before_reply = None
         self.revision = 0
         self.bump()
@@ -37,6 +38,18 @@ class ReviewFixture(Fixture):
 
     def route(self, route):
         req = route.request
+        # Some responses have no visible review (an older read, or a private
+        # projection). Preserve exact-key recovery tests for that case as well
+        # as the current pending projection exercised in simple_review_current.
+        if self.defer_pending_projection and req.method == "GET" and \
+                urlsplit(req.url).path == f"/api/admin/v1/activities/{ID}/simple-draft" and \
+                (self.draft.get("review") or {}).get("status") == "pending":
+            original = self.draft
+            self.draft = dict(original, review=None)
+            try:
+                return super().route(route)
+            finally:
+                self.draft = original
         if urlsplit(req.url).path != f'/api/admin/v1/activities/{ID}/publish-reviews':
             return super().route(route)
         assert req.method == 'POST'
@@ -92,6 +105,7 @@ class ReviewFixture(Fixture):
         if self.post_mode == 'lost-after':
             self.post_mode = 'ok'
             return route.abort('failed')
+        self.defer_pending_projection = False
         if self.post_mode == 'read-fails':
             self.get_fail = True
         if self.before_reply:
@@ -176,7 +190,7 @@ def main():
         assert pending_records()[0]['body']==f.posts[0] and not f.reviews
         print('PASS expired deadline blocks POST; first definite denial retains sent intent and retry requires same-body confirmation')
 
-        reset(); f.post_mode='lost-after'; start(); confirm()
+        reset(); f.defer_pending_projection=True; f.post_mode='lost-after'; start(); confirm()
         expect(card.get_by_text('本标签页还有一笔提审需要核对',exact=True)).to_be_visible()
         assert len(f.posts)==1 and len(f.reviews)==1
         original=copy.deepcopy(f.posts[0])
@@ -214,7 +228,7 @@ def main():
         assert len(f.posts)==1 and not pending_records()
         print('PASS acknowledged POST plus failed GET recovers after refresh with GET only')
 
-        reset(); f.post_mode='lost-after'; start(); confirm()
+        reset(); f.defer_pending_projection=True; f.post_mode='lost-after'; start(); confirm()
         expect(card.get_by_text('本标签页还有一笔提审需要核对',exact=True)).to_be_visible()
         for row in f.reviews.values(): row['status']='returned'
         f.draft['review']['status']='returned'; f.draft['editable']=True; f.bump()
@@ -225,7 +239,21 @@ def main():
 
         reset(); f.post_mode='already-pending'; start(); confirm()
         expect(card.get_by_text('当前审核：审核中',exact=False)).to_be_visible()
+        assert len(f.posts)==1 and not pending_records()
+        assert not page.evaluate("Object.keys(sessionStorage).some(k=>k.startsWith('srvf:simple-review-receipt:'))")
+        expect(card.get_by_role('button',name='继续核对上次提审',exact=True)).to_have_count(0)
+        # An unreadable status after 20032 retains the original command for
+        # progress checks, never for a second POST.
+        reset(); f.defer_pending_projection=True; f.post_mode='already-pending'; start(); confirm()
         assert len(f.posts)==1 and pending_records()[0]['body']==f.posts[0]
+        page.reload()
+        card.get_by_role('button',name='刷新审核状态',exact=True).click()
+        expect(card.locator('.el-button.is-loading')).to_have_count(0)
+        assert pending_records()[0]['body']==f.posts[0] and len(f.posts)==1
+        f.defer_pending_projection=False
+        card.get_by_role('button',name='刷新审核状态',exact=True).click()
+        expect(card.get_by_text('当前审核：审核中',exact=True)).to_be_visible()
+        assert len(f.posts)==1 and not pending_records()
         reset(); f.post_mode='key-conflict'; start(); confirm()
         expect(card.get_by_text('这次申请与上次提交的内容不一致，已停止重试。请刷新状态并联系管理员核对。',exact=True)).to_be_visible()
         page.reload()

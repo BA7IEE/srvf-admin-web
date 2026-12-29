@@ -90,10 +90,14 @@ def main():
         expect(ca.get_by_text('请负责人核对完整的活动设置',exact=True)).to_be_visible()
         assert records(a)==[{'body':original}], 'UNSAFE: A cleared the logical operation while cloned B still has the same POST in flight'
         a.reload()
+        expect(ca.get_by_role('button',name='继续核对上次提审',exact=True)).to_be_enabled()
         expect(ca.get_by_role('button',name='核对并提交审核',exact=True)).to_have_count(0)
         assert records(a)==[{'body':original}]
         f.qualifications_present=False; f.finish(1)
         expect(cb.locator('.el-button.is-loading')).to_have_count(0)
+        # Test exact-operation replay while the new pending application is
+        # absent from A's read. A visible application is tested separately.
+        f.defer_pending_projection=True
         ca.get_by_role('button',name='继续核对上次提审',exact=True).click()
         ca.locator('.el-checkbox').click()
         ca.get_by_role('button',name='确认核对上次提审',exact=True).click()

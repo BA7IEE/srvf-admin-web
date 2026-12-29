@@ -127,7 +127,12 @@ def main():
         login(page)
         page.goto(BASE + "/" + CENTER)
         expect(page.locator(".settings-link").first).to_be_visible(timeout=20000)
-        page.locator("body").click(position={"x": 2, "y": 2})
+        # The previous (2, 2) click followed the logo back to the welcome page.
+        # Keep the same keyboard starting point without activating that link.
+        logo = page.locator(".sidebar-logo-link:visible").first
+        logo.focus()
+        expect(logo).to_be_focused()
+        expect(page).to_have_url(BASE + "/" + CENTER)
         focused = False
         for _ in range(60):
             page.keyboard.press("Tab")
@@ -136,8 +141,15 @@ def main():
                 break
         try:
             assert focused, "no .settings-link reached by Tab"
+            expect(page).to_have_url(BASE + "/" + CENTER)
+            target = "#/srvf/system/users"
+            active = page.locator(".settings-link:focus")
+            expect(active).to_have_attribute("href", target)
+            print("Tab at", urlsplit(page.url).fragment, "focused", active.get_attribute("href"))
             page.keyboard.press("Enter")
             page.wait_for_url(lambda u: "/srvf/system/users" in u, timeout=8000)
+            expect(page).to_have_url(BASE + "/" + target)
+            print("Enter reached", urlsplit(page.url).fragment)
             print("PASS settings-center: first card reached by Tab, Enter navigates to 系统账号")
         except Exception as err:
             failures.append(f"settings-center keyboard: {str(err).splitlines()[0]}")

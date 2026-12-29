@@ -77,6 +77,7 @@ import {
   reviewLabel,
   reviewStatusLabel,
   placeLabel,
+  placeDetail,
   roleLabels,
   saveBody,
   statusLabel,
@@ -210,6 +211,12 @@ const dirty = computed(
     (editing.value &&
       !!draft.value &&
       !sameFields(fields, fieldsFromDraft(draft.value)))
+);
+const awaitingReview = computed(() =>
+  draft.value
+    ? draft.value.statusCode === "draft" &&
+      draft.value.review?.status === "pending"
+    : legacySessions.value?.review.status === "pending"
 );
 const nextStep = computed(() => {
   const d = draft.value;
@@ -1017,8 +1024,18 @@ onBeforeUnmount(() => {
           }}
         </h1>
         <el-tag
-          :type="draft?.statusCode === 'published' ? 'success' : 'info'"
-          >{{ statusLabel(draft?.statusCode ?? "draft") }}</el-tag
+          :type="
+            awaitingReview
+              ? 'warning'
+              : draft?.statusCode === 'published'
+                ? 'success'
+                : 'info'
+          "
+          >{{
+            awaitingReview
+              ? "审核中"
+              : statusLabel(draft?.statusCode ?? "draft")
+          }}</el-tag
         ></template
       >
       <template #actions
@@ -1085,14 +1102,23 @@ onBeforeUnmount(() => {
             <el-descriptions-item label="承办组织">{{
               organizationName || "承办组织名称暂不可用"
             }}</el-descriptions-item>
-            <el-descriptions-item label="发布审核">{{
-              reviewCaption(draft)
-            }}</el-descriptions-item>
+            <el-descriptions-item label="发布审核">
+              <template v-if="awaitingReview"
+                >等待审核结果，<span class="whitespace-nowrap"
+                  >暂不可编辑</span
+                ></template
+              >
+              <template v-else>{{ reviewCaption(draft) }}</template>
+            </el-descriptions-item>
           </el-descriptions>
         </template>
         <template v-else-if="legacySessions && !accountInvalid">
           <p class="my-3 text-sm">
-            {{ reviewStatusLabel(legacySessions.review.status) }}
+            {{
+              awaitingReview
+                ? "等待审核结果，暂不可编辑"
+                : reviewStatusLabel(legacySessions.review.status)
+            }}
           </p>
           <template v-if="legacySessions.review.status !== 'pending'">
             <el-button
@@ -1304,6 +1330,7 @@ onBeforeUnmount(() => {
           :account-invalid="accountInvalid"
           @updated="draft = $event"
           @identity-invalid="invalidateAccount"
+          @owner-changed="ownerChanged"
           @state="reviewState = $event"
         />
       </div>
@@ -1463,24 +1490,36 @@ onBeforeUnmount(() => {
               activityVisibilityLabel(draft.instance.visibilityCode) ??
               "无法识别"
             }}</el-descriptions-item>
-            <el-descriptions-item
-              :span="narrow ? 1 : 2"
-              label="地点安排（地址及可见范围）"
-              ><p v-for="place in draft.places" :key="place.roleCode">
-                {{ roleLabels[place.roleCode] }}：{{ placeLabel(place.inline) }}
-                ·
-                {{
-                  visibilityOptions.find(v => v.value === place.visibilityCode)
-                    ?.label
-                }}<span v-if="place.inline?.coordinate"
-                  >（{{ place.inline.coordinate.longitude }},
-                  {{ place.inline.coordinate.latitude }}）</span
-                ><span
-                  v-else-if="!draft.isOnline && place.roleCode === 'primary'"
-                  >（未选点）</span
+            <el-descriptions-item :span="narrow ? 1 : 2" label="地点可见范围">
+              <div
+                v-for="place in draft.places"
+                :key="place.roleCode"
+                class="place-access"
+              >
+                <span
+                  >{{ roleLabels[place.roleCode] }} ·
+                  {{
+                    visibilityOptions.find(
+                      v => v.value === place.visibilityCode
+                    )?.label ?? "无法核实"
+                  }}</span
                 >
-              </p></el-descriptions-item
-            >
+                <span v-if="placeDetail(place, draft.location)">{{
+                  placeDetail(place, draft.location)
+                }}</span>
+                <details v-if="place.inline?.coordinate">
+                  <summary>查看坐标</summary>
+                  <span
+                    >经度 {{ place.inline.coordinate.longitude }}，纬度
+                    {{ place.inline.coordinate.latitude }}</span
+                  >
+                </details>
+                <span
+                  v-else-if="!draft.isOnline && place.roleCode === 'primary'"
+                  >未选点</span
+                >
+              </div>
+            </el-descriptions-item>
             <el-descriptions-item :span="narrow ? 1 : 2" label="活动说明"
               ><p class="whitespace-pre-wrap">
                 {{ draft.instance.description || "未填写" }}
@@ -1649,6 +1688,23 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.place-access {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  align-items: baseline;
+}
+
+.place-access summary {
+  color: var(--el-text-color-regular);
+  cursor: pointer;
+}
+
+.place-access summary:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 2px;
+}
+
 .draft-editor,
 .draft-editor :deep(> .el-card__body) {
   overflow: visible;

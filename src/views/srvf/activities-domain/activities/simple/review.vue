@@ -22,7 +22,7 @@ import {
   draftRegistration,
   policyLine,
   reviewLabel,
-  placeLabel,
+  placeDetail,
   roleLabels,
   visibilityOptions
 } from "./state";
@@ -53,6 +53,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   updated: [draft: AdminSimpleDraftResponseDto];
   identityInvalid: [];
+  ownerChanged: [];
   state: [state: { busy: boolean; locked: boolean; pending: boolean }];
 }>();
 function bizErrorMessage(error: unknown, fallback: string) {
@@ -85,7 +86,9 @@ const notice = ref("");
 let alive = true;
 let readGeneration = 0;
 const legacy = computed(
-  () => !!pending.value && !isVersionedReviewBody(pending.value.body)
+  () =>
+    !!pending.value &&
+    (pending.value.readOnly || !isVersionedReviewBody(pending.value.body))
 );
 const inactive = computed(() => invalid.value || props.accountInvalid);
 const unavailable = computed(
@@ -95,6 +98,7 @@ const unavailable = computed(
 const canPrepare = computed(
   () =>
     !legacy.value &&
+    !pending.value?.pendingConflict &&
     (!!pending.value ||
       (props.canSubmit &&
         props.draft.statusCode === "draft" &&
@@ -106,17 +110,9 @@ const store = () =>
     sessionStorage,
     location.origin,
     props.userId,
-    props.draft.activityId
+    props.draft.activityId,
+    props.memberId
   );
-const visiblePlace = computed(
-  () =>
-    visibilityOptions.find(
-      option =>
-        option.value ===
-        preview.value?.places.find(place => place.roleCode === "primary")
-          ?.visibilityCode
-    )?.label ?? "以详情中的地点可见范围为准"
-);
 
 watch(
   [busy, opened, pending, storageBlocked],
@@ -163,24 +159,78 @@ async function readCurrent() {
   const activityId = props.draft.activityId;
   const round = ++readGeneration;
   await verifyIdentity();
-  const result = await getSimpleDraft(activityId);
+  const result = await getSimpleDraft(activityId).catch((error: unknown) => {
+    const response = (
+      error as { response?: { status?: number; data?: { code?: number } } }
+    )?.response;
+    // 读取本身已遭拒绝时，旧页面也不能继续保留此前读到的草稿。
+    if (
+      alive &&
+      round === readGeneration &&
+      activityId === props.draft.activityId &&
+      (response?.status === 403 || response?.data?.code === 20001)
+    ) {
+      invalid.value = true;
+      preview.value = null;
+      emit("ownerChanged");
+    }
+    throw error;
+  });
   ensureActive();
+  await verifyIdentity();
   if (round !== readGeneration || activityId !== props.draft.activityId)
     throw new Error("活动上下文已变化，请重新打开草稿。");
   if (result.code !== 0) throw new Error("未能读取有效草稿，请重试。");
   const data = reviewDraft(result.data, activityId);
+  if (
+    !pending.value &&
+    (props.draft.review?.id !== data.review?.id ||
+      props.draft.review?.status !== data.review?.status)
+  )
+    notice.value = "";
   emit("updated", data);
+  reconcileProgress(data);
   return data;
 }
 function clearPending() {
-  store().clear();
+  if (pending.value) {
+    store().clear(pending.value);
+    storageBlocked.value = false;
+  }
   pending.value = null;
 }
 
-/** A definite POST receipt permits GET-only recovery. GET alone never proves an unknown POST. */
+// 同一活动的待审状态足以停止再送，但不能当作本次操作成功的回执。
+function reconcileProgress(data: AdminSimpleDraftResponseDto) {
+  const attempt = pending.value;
+  if (attempt?.receipt || (!attempt && !opened.value)) return;
+  const current = data.review;
+  const waiting = current?.status === "pending";
+  if (!waiting && !attempt?.pendingConflict) return;
+  if (
+    !current?.id?.trim() ||
+    current.requestType !== "initial" ||
+    (!waiting &&
+      !["returned", "withdrawn", "cancelled", "approved"].includes(
+        current.status
+      ))
+  )
+    throw new ReviewDataError("暂时无法核对最新申请，请刷新审核状态。");
+  clearPending();
+  opened.value = confirmed.value = professional.value = false;
+  preview.value = null;
+  issues.value = [];
+  error.value = "";
+  notice.value = waiting
+    ? "此活动已有申请正在审核，无需再次提交。"
+    : "此活动的审核进度已更新，请按当前状态办理。";
+}
+
+// 只把按原操作号取到的真实回执存入回执记录。
 async function syncCurrent() {
   try {
-    preview.value = await readCurrent();
+    const current = await readCurrent();
+    preview.value = opened.value ? current : null;
     if (pending.value?.receipt) {
       store().archiveReceipt(pending.value);
       clearPending();
@@ -219,10 +269,10 @@ async function prepare() {
   issues.value = [];
   if (!pending.value) receipt.value = null;
   try {
-    preview.value = await readCurrent();
-    issues.value = pending.value
-      ? []
-      : reviewIssues(preview.value, locationError);
+    const current = await readCurrent();
+    if (!opened.value) return;
+    preview.value = current;
+    issues.value = pending.value ? [] : reviewIssues(current, locationError);
   } catch (e) {
     preview.value = null;
     if (alive && !inactive.value)
@@ -232,7 +282,9 @@ async function prepare() {
   }
 }
 function closePreview() {
-  if (busy.value) return;
+  if (!busy.value) closePendingCheck();
+}
+function closePendingCheck() {
   opened.value = false;
   confirmed.value = false;
   preview.value = null;
@@ -244,7 +296,8 @@ async function submitReview() {
     busy.value ||
     unavailable.value ||
     !confirmed.value ||
-    (!pending.value && !preview.value) ||
+    !preview.value ||
+    pending.value?.pendingConflict ||
     issues.value.length ||
     legacy.value ||
     pending.value?.receipt ||
@@ -259,6 +312,7 @@ async function submitReview() {
     if (!pending.value) {
       const confirmedDraft = preview.value!;
       const current = await readCurrent();
+      if (!opened.value) return;
       if (current.draftHash !== confirmedDraft.draftHash) {
         preview.value = current;
         confirmed.value = false;
@@ -283,8 +337,9 @@ async function submitReview() {
       store().write(attempt);
       pending.value = attempt;
     } else {
-      // Recovery is an immutable prior intent. Current GET facts never rebind its version.
-      await verifyIdentity();
+      // 确认按钮停留期间，另一页可能已经提交。先读进度，不能把旧操作改绑到新版本。
+      const current = await readCurrent();
+      if (!pending.value || current.statusCode !== "draft") return;
     }
     ensureActive();
     if (!isVersionedReviewBody(pending.value.body))
@@ -295,6 +350,7 @@ async function submitReview() {
       pending.value.body
     );
     ensureActive();
+    await verifyIdentity();
     const data = result.data;
     if (
       result.code !== 0 ||
@@ -329,7 +385,13 @@ async function submitReview() {
     if (!alive || inactive.value) return;
     confirmed.value = false;
     const kind = reviewFailure(e);
-    if (!sent) {
+    if (!sent && pending.value) {
+      preview.value = null;
+      error.value = bizErrorMessage(
+        e,
+        "暂时无法核对上次提审的进度，本次未重发。请检查网络后重试。"
+      );
+    } else if (!sent) {
       error.value =
         e instanceof DOMException
           ? "浏览器无法保存这次操作，审核申请尚未提交。请检查可用空间后再试。"
@@ -340,6 +402,16 @@ async function submitReview() {
     } else if (kind === "uncertain") {
       error.value =
         "暂时无法确认是否提交成功。请继续核对这次提交，不要重复申请。";
+      await syncCurrent();
+    } else if (kind === "pending" && pending.value) {
+      // 20032 已明确本次没有新建。即使随后断网，恢复时也只能查进度。
+      pending.value = { ...pending.value, pendingConflict: true };
+      try {
+        store().write(pending.value);
+      } catch {
+        storageBlocked.value = true;
+      }
+      closePendingCheck();
       await syncCurrent();
     } else if (kind === "key-conflict") {
       if (pending.value) {
@@ -385,6 +457,16 @@ onMounted(() => {
   try {
     pending.value = store().read();
     receipt.value = pending.value?.receipt ?? null;
+    if (
+      pending.value &&
+      (pending.value.pendingConflict ||
+        props.draft.review?.status === "pending")
+    ) {
+      busy.value = true;
+      void syncCurrent().finally(() => {
+        busy.value = false;
+      });
+    }
     if (pending.value?.keyConflict)
       error.value =
         "这次申请与上次提交的内容不一致，已停止重试。请刷新状态并联系管理员核对。";
@@ -406,15 +488,21 @@ onBeforeUnmount(() => {
 
 <template>
   <el-card
-    v-if="canPrepare || pending || receipt || storageBlocked"
+    v-if="canPrepare || pending || receipt || storageBlocked || notice"
     class="srvf-panel mt-3"
     shadow="never"
     data-testid="simple-review"
   >
     <h2 class="srvf-section-title">
-      {{ pending || receipt ? "核对送审结果" : "提交审核" }}
+      {{
+        draft.review?.status === "pending"
+          ? "审核进度"
+          : pending || receipt
+            ? "核对送审结果"
+            : "提交审核"
+      }}
     </h2>
-    <p class="my-2">
+    <p v-if="canPrepare && !pending && !receipt" class="my-2">
       核对已保存的活动安排后提交。审核期间不能修改草稿，审核通过后才会发布。
     </p>
     <el-alert
@@ -439,12 +527,21 @@ onBeforeUnmount(() => {
         description="上次提交的结果还无法确认。请保留这个页面，联系管理员核对，先不要再次提交。"
       />
       <el-alert
-        v-if="pending && !pending.receipt"
+        v-if="
+          pending && !pending.receipt && !pending.pendingConflict && !legacy
+        "
         class="my-3"
         type="warning"
         :closable="false"
         title="本标签页还有一笔提审需要核对"
         description="请保留此页面。继续核对时，如上次提交未完成，可能会按原版本再次提交。即使这次被拒绝，之前的提交也可能还在处理。核实前不能修改草稿或另行提交，可联系管理员协助。关闭页面或等待超时不会取消申请，清除浏览器数据可能丢失记录。"
+      />
+      <el-alert
+        v-if="pending?.pendingConflict"
+        class="my-3"
+        type="info"
+        :closable="false"
+        title="已有申请，暂时无法读取最新进度。请刷新审核状态，不要再次提交。"
       />
       <el-alert
         v-if="professional"
@@ -553,11 +650,9 @@ onBeforeUnmount(() => {
             <el-descriptions-item label="报名截止">{{
               displayTime(preview.instance.registrationDeadline)
             }}</el-descriptions-item>
-            <el-descriptions-item label="主地点"
-              >{{ preview.location }}（{{
-                visiblePlace
-              }}）</el-descriptions-item
-            >
+            <el-descriptions-item label="主地点">{{
+              preview.location
+            }}</el-descriptions-item>
             <el-descriptions-item
               v-if="draftPoint(preview)"
               label="具体集合点"
@@ -594,9 +689,10 @@ onBeforeUnmount(() => {
                 class="mb-2"
               >
                 <p>
-                  {{ roleLabels[place.roleCode] }}：{{
-                    placeLabel(place.inline)
-                  }}
+                  {{ roleLabels[place.roleCode] }}
+                  <span v-if="placeDetail(place, preview.location)">
+                    · {{ placeDetail(place, preview.location) }}</span
+                  >
                   ·
                   {{
                     visibilityOptions.find(
@@ -674,7 +770,7 @@ onBeforeUnmount(() => {
           </p>
         </template>
         <el-checkbox
-          v-if="preview || pending"
+          v-if="preview"
           v-model="confirmed"
           class="review-confirmation-check"
           :disabled="
@@ -700,12 +796,7 @@ onBeforeUnmount(() => {
             v-if="!pending?.receipt && !pending?.keyConflict && !legacy"
             type="primary"
             :loading="busy"
-            :disabled="
-              unavailable ||
-              !confirmed ||
-              (!pending && !preview) ||
-              !!issues.length
-            "
+            :disabled="unavailable || !confirmed || !preview || !!issues.length"
             @click="submitReview"
             >{{ pending ? "确认核对上次提审" : "确认提交发布审核" }}</el-button
           >
