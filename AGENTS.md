@@ -1,43 +1,36 @@
-# AGENTS.md — SRVF 管理后台协作规则
+# SRVF 管理后台协作规则
 
-做业务或修 Bug 前，先查配对根的 `AGENTS.md` 和 `_cross-repo/README.md`，按需读五份地图中的相关章节、模块规则和技能。独立启动时从任务记录找三仓父目录及 `_cross-repo/SRVF 当前工程交接.md`，核对提交和回执。缺资料时标明未核项，不假定自动加载。
+先弄清谁从哪个入口来、要处理哪一条、怎样知道办成了。先查当前分支和在途改动，接手已有任务时核对上次验证的版本与未完成项。并行写入分开工作区，不覆盖他人改动。配对开发时查父目录 `AGENTS.md` 和 `_cross-repo/README.md` 对应章节。单仓独立工作从实际入口、调用和测试查起，缺失的跨仓信息标为未核实。
 
 ## 分层快测梯子
 
-1. **只改文档、规则或注释**，本地只做轻量校验。用 `git diff --check` 检查差异，核对引用和注释。改协作规则时再跑 `node .claude/hooks/readtax.mjs`、`node .claude/hooks/harness-doctor.mjs` 和 `node .claude/hooks/harness.test.mjs`。
-2. **改代码**，本地优先依次运行 `pnpm contract:check`、`node --experimental-strip-types --test tests/*.mjs`、`pnpm typecheck`。按改动补验受影响的功能。
-3. **完整检查交给 [GitHub CI](.github/workflows/ci.yml)**。合并前确认 PR 最新提交的适用检查全绿。提交钩子照常执行。
+- **文档和注释**核对引用和 `git diff --check`。改协作规则另跑 `node .claude/hooks/readtax.mjs`、`node .claude/hooks/harness-doctor.mjs`、`node .claude/hooks/harness.test.mjs`。
+- **改代码**先复现问题，能自动验证的先补失败用例，修复后跑同一用例和相邻正常路径。优先按用户可见结果、请求参数和次数断言，保留原有保护。再跑 `pnpm contract:check`、`node --experimental-strip-types --test tests/*.mjs`、`pnpm typecheck`。按风险补验交互和受影响的其他入口。
 
 ## 前端任务
 
-- 以目标用户要完成的操作为准。页面结构、交互和信息密度由任务决定。沿用权限和业务规则。保留入口及返回路径，除非任务明确要改。
-- 涉及业务 UI 时查[本仓用例](src/views/srvf/AGENTS.md)。优先找已跑通的业务逻辑、[`@/srvf-kit`](src/srvf-kit/index.ts)、`Re*` 和已接入的 Pure Admin、Element Plus、工具库。缺示例时按关键词查[完整版索引](docs/pure-admin/14-full-version-reference-index.md)。核实本仓导出、注册和调用方式，现有能力合适就直接用，缺的部分在业务侧组合。
-- 沿用主题和字号，颜色使用主题变量。接口报错用 [`bizErrorMessage(error, fallback)`](src/api/srvf-error.ts)，传入当前操作的中文兜底文案。
-
-## 已拍板现状
-
-贡献分不作为报名门槛。E4 保持关闭。登录和通知分开核验，送达另查回执。不使用 `.cursorignore`。
+- [业务页规则和用例](src/views/srvf/AGENTS.md)按任务查阅。保留入口、选中对象和返回路径，除非目标要求改变。先查现有业务逻辑、[`@/srvf-kit`](src/srvf-kit/index.ts)、`Re*`、Pure Admin 和 Element Plus。缺示例再查[完整版索引](docs/pure-admin/14-full-version-reference-index.md)，用前核实本仓实际导出和注册。布局随任务选，缺的能力在业务侧组合。
+- 沿用主题和字号，颜色用主题变量。报错用 [`bizErrorMessage(error, fallback)`](src/api/srvf-error.ts)，给出当前操作的中文说明和可行的下一步。
 
 ## 0. 依据与范围
 
-维护者确认目标和授权。字段、枚举、权限及实际处理看同版后端契约、生成客户端和源码。冲突先核版本与需求。报名、考勤按场次参与身份、打卡事件和结算结果核对，组织归属用 memberships。本规则优先于专题说明，归档只供追溯。
+维护者确认目标和授权。本规则优先于专题说明，归档只供追溯。字段、权限和处理逻辑核对同版后端契约、生成客户端和源码。报名、考勤按场次参与身份、打卡事件和结算结果核对，组织归属用 memberships。贡献分不作报名门槛，E4 保持关闭。登录与通知分开核验，送达另查回执。不使用 `.cursorignore`。
 
 ## 1. 业务与工程边界
 
 - **依赖、绕闸和配置**:依赖变更及平台配置顶层字段增删由维护者执行。已有配置字段允许按范围改值。`guard.mjs` 约束依赖命令、跳过提交钩子、抑制注释、源码 `VITE_*` 硬编码兜底和平台配置字段变更。误报交维护者裁定。
 - **框架**:禁启用 `asyncRoutes`、禁补 `getMenuList`、禁恢复租户菜单;mock 非契约(演示 URL/字段/角色名全不作数)。
 - **红线 1~4**：前端不得发明后端字段、schema、RBAC 码和状态机。接口缺失时记录业务缺口，暂停依赖该接口的部分。
-- **仓库与上游**:本业务仓由维护者公开；上游授权限制仍适用，业务改动不回流 starter。
-- **轴模型**:页面按**任务**设计不按资源——沿轴下钻(`activityId`/`memberId` 走路由进详情页)≠「选择父级下拉看子资源」拍平反模式(doctor [3] 会 WARN)。
-- **掩码回写**:无 `*.read.sensitive` 码时敏感字段返**掩码串或 null**(档案证件号/手机、紧急联系人等);编辑表单提交前必须剔除无权字段(值含 `*` 或 null),靠后端「不发 = 保留」;原样回写 = 掩码覆盖真值。
-- **options 上限**:`*/options` 类选择器端点 limit 后端硬上限 **100**(docs-json 未标注);`permissionCodes` 等批量入参同样 ≤100/次分片。
+- **仓库与上游**:本业务仓由维护者公开，上游授权限制仍适用。仅从 starter 向本仓 cherry-pick，业务改动不回流。
+- **详情导航**沿 `activityId` 或 `memberId` 进入详情和子任务。已有上下文时不用父级下拉框重新选人或活动。doctor 第 3 项会提示这类问题。
+- **掩码回写**缺少 `*.read.sensitive` 权限时，证件号、手机、紧急联系人等可能返回掩码或 null。提交前剔除无权字段，避免覆盖真值。
+- **数量上限**为 `*/options` 传入的 limit 最高 100。`permissionCodes` 等批量参数每次最多 100 项，超出分批。
 - **本地后端**：`:3000` 是用户自己的进程，返回 502 或连接拒绝时不得自行启动。照常推进不依赖该进程的工作，并据实记录验证缺口。
 
 ## 2. 已确认的长期决定
 
 - **登录**按[接入说明](docs/srvf-integration.md)分别走密码、短信或企微。取得会话后并行查本人身份与有效权限，两项通过才进入后台。不得回退到 mock。
 - **鉴权改动**均须申报文件、改动及对登录态、令牌生命周期和路由守卫的影响。`src/api/user.ts`、`src/store/modules/user.ts` 可随业务 PR 申报。`src/utils/http/**`、`src/utils/auth.ts`、`src/views/login/**` 还须事先逐次取得维护者授权。申报不能代替批准。
-- **上游同步**:不反向流 starter(同步只 starter → 本仓 cherry-pick)。
 - **演示角色名**:`admin` / `common` / `*:*:*` / `permission:btn:*` 类演示码永不作正式 RBAC 码;真码逐端点查 live 契约(有的端点仅登录态无码)。
 
 ## 3. 红区与机器闸
@@ -53,10 +46,10 @@
 
 ## 5. 验收与授权
 
-- 验证改动影响的行为并记录实际结果。交互或布局变化时，在隔离环境从实际入口走通主要任务，按风险检查窄屏、加载、无数据、无权限和失败状态。修复发现的问题再复验。无法运行时说明缺口，不用构建通过代替体验验收。开发与测试默认不实发短信或企微消息。先核对目标环境，未经明确授权不得变更开关或实发。开发登录参见后端 `../srvf-nest-api/docs/handoff/admin-web.md` 的「联调测试账号」。禁止读取相邻仓库的 `.env`。
-- [CI](.github/workflows/ci.yml)核对契约、业务测试、lint、类型和构建。`pnpm lint` 会自动写文件，随后用 `git diff --exit-code` 检查。成员名单的[浏览器检查](.github/workflows/render-smoke.yml)由相应 PR 标签触发。合并前核对该提交的适用检查。
-- 提交遵守 Husky 钩子，禁止绕过。依赖安装遵守锁文件。合并、发布、部署、切流及操作生产数据库须经维护者明确授权。按 GitHub 的审批范围执行，PR 沿用 squash 合并。
-- 修改 `.claude/hooks/**` 时保留其自测，`guard.mjs` 或 `verify.mjs` 的行为变更需维护者授权。并行工作隔离写集，保护他人的改动。
+- 交互改动从隔离环境真实入口走到结果和返回，按风险看窄屏、加载、空结果、无权、失败恢复。布局变化保留脱敏前后对比，修完复测。分开报告模拟、浏览器和联调结果。未跑的步骤写明原因。跨仓联调记录实际用到的各端提交和未提交改动，换版后重验受影响的场景。
+- 开发登录查后端 `docs/handoff/admin-web.md` 的「联调测试账号」。禁止读取相邻仓库 `.env`。先核环境，未经明确授权不得改开关或实发短信、企微消息。
+- 保留锁文件约束和 Husky 钩子，禁止绕过。改 `.claude/hooks/**` 保留自测，改 `guard.mjs` 或 `verify.mjs` 行为须维护者授权。[CI](.github/workflows/ci.yml)核对契约、测试、lint、类型和构建。`pnpm lint` 会写文件，随后用 `git diff --exit-code` 检查。[名单浏览器检查](.github/workflows/render-smoke.yml)由相应 PR 标签触发。
+- 提交、推送和 PR 按授权范围执行。合并前确认最新提交的适用检查全绿，沿用 squash。合并、发布、部署、切流和操作生产库须维护者明确授权。
 
 ## 6. 文档索引
 

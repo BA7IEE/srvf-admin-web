@@ -26,7 +26,7 @@ function execute(source, imports) {
 }
 
 // 运行原组件 setup、API 适配器及生成客户端，只替换网络边界。
-function mount(stage, outcome) {
+function mount(stage, outcome, receiptOverrides = {}) {
   const calls = [];
   const row = {
     settlementVersionId: "v1",
@@ -82,7 +82,8 @@ function mount(stage, outcome) {
                 ? "returned"
                 : stage === "first"
                   ? "submitted"
-                  : "approved"
+                  : "approved",
+          ...receiptOverrides
         }
       };
     }
@@ -188,6 +189,28 @@ test("错误版本的回执不算成功，切换单据后不能重发旧操作",
   await vm.decide();
   assert.equal(calls.length, 1);
 });
+// 只改变一个回执字段，其余与成功用例完全相同，避免靠缺字段误过。
+for (const [label, overrides] of [
+  ["其他单据", { settlementVersionId: "different" }],
+  ["其他阶段", { stageCode: "first" }],
+  ["其他决定", { actionCode: "return" }]
+]) {
+  test("终审通过重试收到" + label + "的成功回执时仍需核对", async () => {
+    const { vm, calls } = mount("final", "offline", overrides);
+    vm.startDecision("approve");
+    await vm.decide();
+    await vm.decide();
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].method, "post");
+    assert.ok(calls[0].data.operationKey);
+    assert.deepEqual(calls[1], calls[0]);
+    assert.equal(vm.receipt.value, null);
+    assert.equal(vm.selected.value.settlementVersionId, "v1");
+    assert.ok(vm.pending.value);
+    assert.match(vm.decisionError.value, /重试/);
+  });
+}
+
 test("提示清楚区分只读刷新和重试审核", () => {
   assert.doesNotMatch(sfc, /查询本次(操作)?回执/);
   assert.match(sfc, /关闭并刷新列表/);
