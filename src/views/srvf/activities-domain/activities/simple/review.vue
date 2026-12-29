@@ -114,6 +114,9 @@ const issues = ref<string[]>([]);
 const error = ref("");
 const notice = ref("");
 const correction = ref("");
+// 核对结果只属于本页这次操作，不把服务端说明写入浏览器记录。
+const checkedProgress = ref(false);
+const lastCheckProblem = ref("");
 let rejectionReason = "";
 let alive = true;
 let readGeneration = 0;
@@ -241,6 +244,8 @@ function clearPending() {
     storageBlocked.value = false;
   }
   pending.value = null;
+  checkedProgress.value = false;
+  lastCheckProblem.value = "";
 }
 
 // 同一活动的待审状态足以停止再送，但不能当作本次操作成功的回执。
@@ -261,7 +266,10 @@ function reconcileProgress(data: AdminSimpleDraftResponseDto) {
     rejectionReason = "";
     return;
   }
-  if (!waiting && !attempt?.pendingConflict) return;
+  if (!waiting && !attempt?.pendingConflict) {
+    checkedProgress.value = unresolved.value;
+    return;
+  }
   if (
     !current?.id?.trim() ||
     current.requestType !== "initial" ||
@@ -291,11 +299,15 @@ async function syncCurrent() {
     }
     return true;
   } catch (e) {
-    if (alive && !inactive.value)
+    if (alive && !inactive.value) {
+      checkedProgress.value = false;
       error.value =
         e instanceof DOMException
           ? "审核状态已更新，但浏览器没能保存最新结果。请保留这个页面，检查可用空间后再刷新。"
-          : bizErrorMessage(e, "暂时无法刷新审核状态，请保留页面并重试。");
+          : unresolved.value
+            ? "未能读取最新审核状态。" + bizErrorMessage(e, "请稍后重试。")
+            : bizErrorMessage(e, "暂时无法刷新审核状态，请保留页面并重试。");
+    }
     return false;
   }
 }
@@ -402,6 +414,7 @@ async function submitReview() {
     ensureActive();
     if (!isVersionedReviewBody(pending.value.body))
       throw new Error("只能核对上次的审核申请，不能替换版本或再次提交。");
+    checkedProgress.value = false;
     sent = true;
     const result = await submitSimpleActivityReview(
       props.draft.activityId,
@@ -470,8 +483,6 @@ async function submitReview() {
       }
       await syncCurrent();
     } else if (kind === "uncertain") {
-      error.value =
-        "暂时无法确认是否提交成功。请先刷新审核状态，查询不会重复送审。";
       await syncCurrent();
     } else if (kind === "pending" && pending.value) {
       // 20032 已明确本次没有新建。即使随后断网，恢复时也只能查进度。
@@ -508,7 +519,7 @@ async function submitReview() {
                 403
               ? "当前身份不能提交此活动，请核对本人资格和组织权限"
               : bizErrorMessage(e, "此次核对未完成");
-      error.value = `${reason}。上次提交的结果仍待确认，之前的提交可能还在处理。已保留原来的申请，请继续核对或联系管理员。`;
+      lastCheckProblem.value = `此前核对未通过。${reason.replace(/[。！]+$/, "")}。`;
       await syncCurrent();
     }
   } finally {
@@ -616,7 +627,16 @@ onBeforeUnmount(() => {
       >
         <div v-if="unresolved" class="review-check" role="alert">
           <h2 class="srvf-section-title">本标签页还有一笔提审需要核对</h2>
-          <p>{{ error || "请先刷新审核状态。核实前不能修改或另行提交。" }}</p>
+          <p v-if="lastCheckProblem">{{ lastCheckProblem }}</p>
+          <p v-if="error">{{ error }}</p>
+          <p v-else>
+            {{ checkedProgress ? "已刷新，当前未显示待审申请。" : ""
+            }}{{
+              lastCheckProblem
+                ? "上次提交的结果仍待确认，之前的提交可能还在处理。"
+                : "暂时无法确认是否提交成功。"
+            }}
+          </p>
           <p>
             继续核对可能按原版本再次送审。也可返回活动列表，稍后在本标签页查看。关闭标签页可能丢失记录，但不会取消申请。
           </p>

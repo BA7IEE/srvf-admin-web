@@ -28,6 +28,7 @@ import {
   checkPublishAudience,
   checkPublishPreview,
   draftPoint,
+  draftUsesFirstCome,
   PublishAudienceMismatch,
   type PublishDraftSource
 } from "../simple/state";
@@ -54,6 +55,7 @@ const available = ref<EffectiveTargetDto>();
 const target = ref<EffectiveTargetDto>();
 const review = ref<{
   data: EffectiveComparisonDto;
+  draftFirstCome?: boolean;
   command: ConfirmEffectiveDto;
 }>();
 const form = ref<ScheduleForm>();
@@ -157,7 +159,9 @@ function invalidateDraft(round: number) {
 async function verifyDraft(
   round: number,
   proposal: EffectiveTargetDto
-): Promise<false | { point?: string; sessionId?: string }> {
+): Promise<
+  false | { point?: string; sessionId?: string; firstCome?: boolean }
+> {
   if (!(await sameAuthor(round))) return false;
   if (unknown.value) return {};
   if (!props.draftSource) return false;
@@ -173,7 +177,11 @@ async function verifyDraft(
     )
       return false;
     checkPublishAudience(proposal, data);
-    return { point: draftPoint(data), sessionId: data.session.id };
+    return {
+      point: draftPoint(data),
+      sessionId: data.session.id,
+      firstCome: draftUsesFirstCome(data)
+    };
   }
   const { code, data } = await getManagedChangeState(props.id);
   if (
@@ -186,11 +194,11 @@ async function verifyDraft(
   )
     return false;
   checkPublishAudience(proposal, data.activity);
-  return {};
+  return { firstCome: draftUsesFirstCome(data.activity) };
 }
 let opener: HTMLElement | undefined;
 let confirming = false;
-const closing = ref(false);
+const closing = ref<"cancel" | "published">();
 const safeAction = ref<ButtonInstance>();
 function focusReturn() {
   void nextTick(() => {
@@ -199,13 +207,50 @@ function focusReturn() {
   });
 }
 function focusOnOpen() {
-  // Element Plus 首先把焦点移到弹窗容器。等它完成，再定位到安全的返回键。
-  if (!initial.value) return;
+  // 等弹窗完成初始定位。再次点到遮罩时浏览器可能把焦点交还给页面。
+  if (!initial.value || closing.value) return;
+  const dialog = target.value;
   requestAnimationFrame(() => {
     const back = safeAction.value?.$el;
-    if (back && document.activeElement === back.closest(".el-dialog"))
+    if (
+      back &&
+      target.value === dialog &&
+      (document.activeElement === document.body ||
+        document.activeElement === back.closest(".el-dialog"))
+    )
       focusReturn();
   });
+}
+let lastPointer:
+  | Pick<MouseEvent, "clientX" | "clientY" | "timeStamp">
+  | undefined;
+function rememberPointer({ detail, clientX, clientY, timeStamp }: MouseEvent) {
+  lastPointer = detail ? { clientX, clientY, timeStamp } : undefined;
+}
+function guardPublishClick(event: MouseEvent) {
+  if (
+    !initial.value ||
+    !(event.target instanceof Element) ||
+    !event.target.closest("button")
+  )
+    return;
+  const previous = lastPointer;
+  rememberPointer(event);
+  // 快速连点可能落到刚换位的确认或重试按钮上。触屏会把点击吸附到附近按钮。
+  if (
+    event.detail > 1 ||
+    (event.detail &&
+      previous &&
+      event.timeStamp - previous.timeStamp < 400 &&
+      Math.hypot(
+        event.clientX - previous.clientX,
+        event.clientY - previous.clientY
+      ) <= 12)
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    focusReturn();
+  }
 }
 function open(row: EffectiveTargetDto, event: MouseEvent) {
   if (
@@ -216,13 +261,14 @@ function open(row: EffectiveTargetDto, event: MouseEvent) {
     !isCurrentSessionEpoch(epoch)
   )
     return;
-  closing.value = false;
+  closing.value = undefined;
   mismatched.value = false;
   opener =
     event.currentTarget instanceof HTMLElement
       ? event.currentTarget
       : undefined;
   target.value = row;
+  if (initial.value) rememberPointer(event);
   scope.value = "";
   form.value = editSchedule(row, "");
   // 关闭后再次打开，结果未知的确认仍使用原操作号，只能由本人主动重试。
@@ -261,7 +307,7 @@ async function close() {
   // 预览可以中途取消。下一次打开时不能接收上次的迟到结果。
   generation++;
   busy.value = false;
-  closing.value = true;
+  closing.value = "cancel";
 }
 function backToDraft() {
   if (!mismatched.value) return close();
@@ -270,7 +316,12 @@ function backToDraft() {
   emit("reloadDraft");
 }
 async function restoreFocus() {
-  if (!closing.value) return;
+  if (!closing.value || !target.value) return;
+  if (closing.value === "published") {
+    clear();
+    emit("done");
+    return;
+  }
   const button = opener;
   target.value = undefined;
   await nextTick();
@@ -362,6 +413,10 @@ async function proceed() {
       if (initial.value) checkPublishPreview(data, verified);
       review.value = {
         data,
+        draftFirstCome:
+          verified.firstCome &&
+          !!props.draftSource &&
+          draftUsesFirstCome(props.draftSource),
         command: {
           ...dto,
           confirmation: true,
@@ -386,6 +441,11 @@ async function proceed() {
       if (data.activityId !== t.activityId || !data.receiptId)
         throw new Error();
       message(initial.value ? "活动已发布" : "安排已生效", { type: "success" });
+      if (initial.value) {
+        // 等弹窗和遮罩一起关闭，再让详情接管焦点，避免连点落在后面的详情上。
+        closing.value = "published";
+        return;
+      }
       clear();
       emit("done");
     }
@@ -450,11 +510,17 @@ async function proceed() {
     :align-center="initial"
     :title="initial ? '核对发布' : review ? '核对变更' : '调整安排'"
     @open-auto-focus="focusOnOpen"
+    @focusout.capture="focusOnOpen"
+    @click.capture="guardPublishClick"
     @closed="restoreFocus"
     @keydown.capture="handleEscape"
   >
     <div v-if="initial" class="publish-preview" aria-live="polite">
-      <PublicationSummary v-if="review" :preview="review.data" />
+      <PublicationSummary
+        v-if="review"
+        :preview="review.data"
+        :draft-first-come="!unknown && review.draftFirstCome"
+      />
       <p v-else-if="busy" role="status">正在读取发布预览…</p>
     </div>
     <div v-else class="space-y-3">

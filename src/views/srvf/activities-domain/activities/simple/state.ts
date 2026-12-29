@@ -247,6 +247,15 @@ export type PublishDraftSource =
   | AdminSimpleDraftResponseDto
   | ManagedChangeState["activity"];
 
+// 录取影响只取本次核实的草稿设置，不从报名入口、预览人数或历史命令推断。
+export function draftUsesFirstCome(draft: PublishDraftSource) {
+  const settings = "instance" in draft ? draft.instance : draft;
+  return (
+    settings.registrationModeCode === "open_apply" &&
+    draft.allocationModeCode === "first_come"
+  );
+}
+
 export class PublishAudienceMismatch extends Error {
   constructor(reason: string) {
     super(`${reason}，已停止发布。返回后将核对身份，重新读取草稿和发布范围。`);

@@ -333,6 +333,32 @@ def validation_then_unavailable(page, f):
     assert len(f.requests) == 1 and not f.reviews and not records(page)
 
 
+def check_unresolved_read(page, f, *, attempts, rejected=False, failed=False):
+    area = page.get_by_test_id("review-progress")
+    before = records(page)
+    button(page, "刷新审核状态").click()
+    settled(page)
+    expect(area).to_be_focused()
+    expect(area.get_by_role("alert")).to_have_count(1)
+    expect(area).not_to_contain_text("请先刷新审核状态")
+    expect(area).to_contain_text("继续核对可能按原版本再次送审")
+    expect(button(page, "编辑活动")).to_be_disabled()
+    if failed:
+        expect(area).to_contain_text("未能读取最新审核状态")
+        expect(area).not_to_contain_text("已刷新")
+    else:
+        expect(area).to_contain_text("已刷新，当前未显示待审申请")
+        expect(area).not_to_contain_text("未能读取最新审核状态")
+    if rejected:
+        expect(area).to_contain_text("报名条件不符合")
+        if not failed:
+            expect(area).to_contain_text("上次提交的结果仍待确认")
+    elif not failed:
+        expect(area).to_contain_text("暂时无法确认是否提交成功")
+    assert records(page) == before == [{"body": f.requests[0]}]
+    assert len(f.requests) == attempts and not f.reviews and not f.saves
+
+
 def validation_after_unknown(page, f):
     login(page)
     send(page, f, 1)
@@ -344,6 +370,7 @@ def validation_after_unknown(page, f):
     expect(page.get_by_test_id("simple-draft")).not_to_contain_text("尚未提交审核")
     expect(button(page, "编辑活动")).to_be_disabled()
     expect(page.get_by_test_id("review-confirmation")).to_contain_text("若发布时开放招募")
+    check_unresolved_read(page, f, attempts=1)
     button(page, "暂时关闭，稍后核对").click()
     begin(page, recovery=True).click()
     await_count(page, f, 2)
@@ -353,6 +380,11 @@ def validation_after_unknown(page, f):
     expect(button(page, "编辑活动")).to_be_disabled()
     assert records(page) == [{"body": f.requests[0]}] and f.requests[0] == f.requests[1]
     button(page, "暂时关闭，稍后核对").click()
+    check_unresolved_read(page, f, attempts=2, rejected=True)
+    f.get_fail = True
+    check_unresolved_read(page, f, attempts=2, rejected=True, failed=True)
+    f.get_fail = False
+    check_unresolved_read(page, f, attempts=2, rejected=True)
     button(page, "返回活动列表").click()
     expect(button(page, "留在此页")).to_be_focused()
     button(page, "离开，稍后核对").click()

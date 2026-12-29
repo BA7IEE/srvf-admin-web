@@ -39,6 +39,40 @@ test("报名入口与录取顺序分开解释，缺报名方式不猜公开、�
   assert.doesNotMatch(show(undefined), /暂未设置|先到先得|公开|候补|管理员/);
 });
 
+test("直发的报名方式不含录取规则，须从已核实的当前稿识别录取顺序", () => {
+  assert.equal(state.previewRegistration("open_apply"), "开放申请");
+  assert.doesNotMatch(
+    state.previewRegistration("open_apply"),
+    /先到先得|候补|录取|审核/
+  );
+  assert.equal(state.previewRegistration("admin_only"), "由管理员安排");
+  assert.equal(state.previewRegistration("invitation_only"), "仅限邀请");
+  assert.equal(state.previewRegistration("paused"), "暂停报名");
+  assert.doesNotMatch(
+    state.previewRegistration("future"),
+    /录取|候补|自动|审核/
+  );
+  const open = { registrationModeCode: "open_apply" };
+  const first = { allocationModeCode: "first_come" };
+  const simple = { ...first, instance: open };
+  const managed = { ...first, ...open };
+  for (const source of [simple, managed]) {
+    assert.equal(state.draftUsesFirstCome(source), true);
+    for (const allocationModeCode of [
+      undefined,
+      "lottery",
+      "qualification_rank"
+    ]) {
+      assert.equal(
+        state.draftUsesFirstCome({ ...source, allocationModeCode }),
+        false
+      );
+    }
+  }
+  assert.equal(state.draftUsesFirstCome(draft), false);
+  assert.equal(state.draftUsesFirstCome(first), false);
+});
+
 test("人数属于变更提醒，公开报名的招募提示不据此承诺人数、送达或渠道", () => {
   for (const recipientCount of [0, 8, undefined]) {
     for (const visibilityCode of ["internal", "department"]) {

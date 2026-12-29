@@ -93,6 +93,74 @@ class Publisher(Fixture):
         return super().route(route)
 
 
+def repeat_at_point(page, action, *, touch=False):
+    action.scroll_into_view_if_needed()
+    box = action.bounding_box()
+    point = [round(box["x"] + box["width"] / 2), round(box["y"] + box["height"] / 2)]
+    assert action.evaluate("(b, p) => b.contains(document.elementFromPoint(...p))", point)
+    for count in (1, 2):
+        if touch:
+            page.touchscreen.tap(*point)
+        else:
+            page.mouse.move(*point)
+            page.mouse.down(click_count=count)
+            page.mouse.up(click_count=count)
+        page.wait_for_timeout(120 if count == 1 else 350)
+
+
+def check_touch_recovery(browser):
+    f = Publisher()
+    f.draft["instance"]["registrationModeCode"] = "open_apply"
+    f.mode = "offline"
+    context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True,
+                                  service_workers="block", timezone_id="Asia/Shanghai")
+    context.route("**/*", f.route)
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def button(name):
+        return page.get_by_role("button", name=name, exact=True)
+
+    page.goto(BASE + "/#/login")
+    page.get_by_placeholder("账号").fill("fixture")
+    page.get_by_placeholder("密码").fill("Fixture123456")
+    button("登录").click()
+    page.get_by_role("heading", name="工作台待办列表").or_(
+        page.get_by_role("heading", name="开始工作")
+    ).first.wait_for()
+    if page.locator(".hamburger-container").is_visible():
+        page.locator(".hamburger-container").click()
+    page.get_by_role("link", name="活动列表", exact=True).click()
+    if page.locator(".app-mask").is_visible():
+        page.mouse.click(374, 186)
+    button("我的草稿").click()
+    page.get_by_role("link", name=TITLE, exact=True).click()
+    button("核对并发布").click()
+    retry = button("重新读取预览")
+    expect(retry).to_be_enabled()
+    dialog = page.get_by_role("dialog")
+    f.mode = "lost"
+    repeat_at_point(page, retry, touch=True)
+    confirm = button("确认直接发布")
+    expect(confirm).to_be_enabled()
+    assert dialog.evaluate("d => d.contains(document.activeElement)")
+    assert len(f.previews) == 2 and not f.confirms
+    repeat_at_point(page, confirm, touch=True)
+    recover = button("用原操作重试")
+    assert len(f.confirms) == 1, "second tap repeated the operation without an explicit retry"
+    expect(recover).to_be_enabled()
+    assert dialog.evaluate("d => d.contains(document.activeElement)")
+    recover.press("Enter")
+    expect(dialog).to_be_hidden()
+    expect(page.get_by_text("活动已发布", exact=True).first).to_be_visible()
+    expect(page.get_by_role("heading", name=TITLE, exact=True)).to_be_focused()
+    assert len(f.confirms) == 2 and f.confirms[0] == f.confirms[1]
+    assert not f.unexpected and not errors
+    context.close()
+    print("PASS repeat touch at preview retry, confirm and lost receipt: explicit same-operation recovery only")
+
+
 def main():
     f = Publisher()
     errors = []
@@ -122,11 +190,13 @@ def main():
         expect(page.get_by_test_id("simple-draft")).not_to_contain_text("先到先得")
         dialog = page.get_by_role("dialog")
         confirm = button("确认直接发布")
-        opener.click()
+        repeat_at_point(page, opener)
         expect(confirm).to_be_enabled()
         expect(dialog).to_have_count(1)
         for text in (TITLE, "09:00", "12:30", POINT, "12 人", "由管理员安排", "不发送公开招募通知"):
             expect(dialog).to_contain_text(text)
+        expect(dialog).not_to_contain_text("报名不保证录取")
+        expect(dialog).not_to_contain_text("可能直接录取")
         assert len(f.previews) == 1 and not f.confirms
         expect(button("返回草稿")).to_be_focused()
         for key in ["Tab"] * 5 + ["Shift+Tab"] * 5:
@@ -138,6 +208,7 @@ def main():
         assert not f.confirms
         print("PASS synthetic owner route, location, allocation, preview only, keyboard loop, focus restored")
 
+        check_touch_recovery(browser)
         for mode in ("empty", "omitted", "offline"):
             f.mode = mode
             opener.click()
@@ -160,13 +231,21 @@ def main():
         expect(dialog).to_contain_text(notice)
         expect(dialog).not_to_contain_text("不发送")
         expect(dialog).not_to_contain_text("通知 0")
+        expect(dialog).to_contain_text("开放申请，报名不保证录取")
+        expect(dialog).to_contain_text("当前草稿")
+        expect(dialog).to_contain_text("可能直接录取或进入候补")
+        expect(dialog).not_to_contain_text("保证人工审核")
         confirm.evaluate("b => { b.click(); b.click() }")
         retry = button("用原操作重试")
         expect(retry).to_be_enabled()
         expect(dialog).to_contain_text(notice)
         expect(dialog).not_to_contain_text("已发送")
+        expect(dialog).to_contain_text("开放申请，报名不保证录取")
+        expect(dialog).not_to_contain_text("当前草稿")
+        expect(dialog).not_to_contain_text("可能直接录取")
         assert len(f.confirms) == 1
-        retry.click()
+        repeat_at_point(page, retry)
+        expect(dialog).to_be_hidden()
         expect(page.get_by_text("活动已发布", exact=True).first).to_be_visible()
         expect(page.get_by_role("heading", name=TITLE, exact=True)).to_be_focused()
         assert len(f.confirms) == 2 and f.confirms[0] == f.confirms[1]

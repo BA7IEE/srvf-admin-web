@@ -12,14 +12,19 @@ import {
   recruitmentNotice
 } from "../simple/state";
 
-const props = defineProps<{ preview: EffectiveComparisonDto }>();
+const props = defineProps<{
+  preview: EffectiveComparisonDto;
+  draftFirstCome?: boolean;
+}>();
 const scope = computed(() => {
   const data = props.preview;
   const [visibility] = audience(data);
   return {
     visibility,
     notice: recruitmentNotice(data),
-    registration: previewRegistration(data.registrationModeCode)
+    registration:
+      previewRegistration(data.registrationModeCode) +
+      (data.registrationModeCode === "open_apply" ? "，报名不保证录取" : "")
   };
 });
 const arrangements = computed(() => {
@@ -82,6 +87,12 @@ function period(startAt: string, endAt: string) {
       <dd>{{ scope.visibility }}</dd>
       <dt>报名方式</dt>
       <dd>{{ scope.registration }}</dd>
+      <template
+        v-if="draftFirstCome && preview.registrationModeCode === 'open_apply'"
+      >
+        <dt>当前草稿</dt>
+        <dd>先到先得，符合条件的申请可能直接录取或进入候补。</dd>
+      </template>
       <template v-if="preview.requiresInsurance">
         <dt>保险要求</dt>
         <dd>参加须有有效保险</dd>
