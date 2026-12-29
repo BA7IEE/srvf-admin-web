@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
+import { showEntry } from "@/views/srvf/menu-access";
+import { computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { hasPerms } from "@/utils/auth";
 import { APPROVALS_PATH } from "@/views/srvf/workbench/utils/queues";
@@ -14,33 +15,35 @@ const router = useRouter();
 const { queues } = useApprovalTodos();
 const startsInWorkbench = queues.value.length > 0;
 
-const tasks = [
-  {
-    label: "查找和管理活动",
-    path: "/srvf/activities-domain/activities",
-    permission: "activity.read.record"
-  },
-  {
-    label: "查看队员档案",
-    path: "/srvf/members-domain/members",
-    permission: "member.read.record"
-  },
-  {
-    label: "查看组织和成员",
-    path: "/srvf/base-data/organizations",
-    permission: "org.read.node"
-  },
-  {
-    label: "管理通知",
-    path: "/srvf/notification-domain/notifications",
-    permission: "notification.read.record"
-  },
-  {
-    label: "管理文章和公告",
-    path: "/srvf/content-domain/contents",
-    permission: "content.read.record"
-  }
-].filter(task => hasPerms(task.permission));
+const tasks = computed(() =>
+  [
+    {
+      label: "查找和管理活动",
+      path: "/srvf/activities-domain/activities",
+      permission: "activity.read.record"
+    },
+    {
+      label: "查看队员档案",
+      path: "/srvf/members-domain/members",
+      permission: "member.read.record"
+    },
+    {
+      label: "查看组织和成员",
+      path: "/srvf/base-data/organizations",
+      permission: "org.read.node"
+    },
+    {
+      label: "管理通知",
+      path: "/srvf/notification-domain/notifications",
+      permission: "notification.read.record"
+    },
+    {
+      label: "管理文章和公告",
+      path: "/srvf/content-domain/contents",
+      permission: "content.read.record"
+    }
+  ].filter(task => showEntry(task.path) && hasPerms(task.permission))
+);
 
 onMounted(() => {
   if (startsInWorkbench) void router.replace(APPROVALS_PATH);

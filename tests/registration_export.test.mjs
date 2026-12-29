@@ -344,3 +344,34 @@ test("计时器尚未调度也要检查过期或新会话，文件迟到及重�
     assert.equal(files.length, 0);
   }
 });
+
+test("按活动在服务端筛选待审核与候补，切换清空过期选择并回到第一页", async t => {
+  const { state, requests, load } = mount(t);
+  await load(page(true));
+  state.pagination.currentPage = 3;
+  state.selectedRows.value = [{ id: "old", statusCode: "pending" }];
+  const first = state.selectRegistrationFilter("pending");
+  assert.equal(state.selectedRows.value.length, 0);
+  assert.equal(state.canExport.value, false);
+  assert.equal(requests.at(-1).path, listPath);
+  assert.deepEqual(requests.at(-1).options.params, {
+    page: 1,
+    pageSize: 10,
+    statusCode: "pending"
+  });
+  const older = requests.at(-1);
+  const next = state.selectRegistrationFilter("waitlisted");
+  assert.equal(requests.at(-1).options.params.statusCode, "waitlisted");
+  const fresh = page(false);
+  fresh.data.items[0].statusCode = "waitlisted";
+  requests.at(-1).resolve(fresh);
+  await next;
+  older.resolve(page(true));
+  await first;
+  assert.equal(state.dataList.value[0].statusCode, "waitlisted");
+  assert.equal(state.canExport.value, false);
+  const all = state.selectRegistrationFilter("");
+  assert.equal(requests.at(-1).options.params.statusCode, undefined);
+  requests.at(-1).resolve(page(false));
+  await all;
+});

@@ -133,6 +133,8 @@ export type ActivityDetail = ActivityItem & {
   registrationSchema: Record<string, unknown> | null;
   /** 相册图片 URL 数组（Json） */
   galleryImageUrls: string[] | null;
+  editableGalleryAttachmentIds?: string[];
+  editableCoverAttachmentId?: string | null;
   /** 正文内容（Json；前端约定结构，后端不解析） */
   content: Record<string, unknown> | null;
   registrationModeCode: ActivityRegistrationMode | null;
@@ -220,11 +222,26 @@ export const updateActivity = (id: string, body: UpdateActivityBody) =>
   );
 
 /** 配置已存在草稿的活动自有附件作为封面；传 null 清空。 */
-export const setActivityCover = (id: string, attachmentId: string | null) =>
+export const setActivityCover = (
+  id: string,
+  attachmentId: string | null,
+  expectedUpdatedAt?: string
+) =>
   http.request<Envelope<ActivityDetail>>(
     "put",
     `/api/admin/v1/activities/${encodeURIComponent(id)}/cover`,
-    { data: { attachmentId } }
+    { data: { attachmentId, expectedUpdatedAt } }
+  );
+
+export const setActivityGallery = (
+  id: string,
+  attachmentIds: string[],
+  expectedUpdatedAt: string
+) =>
+  http.request<Envelope<ActivityDetail>>(
+    "put",
+    `/api/admin/v1/activities/${encodeURIComponent(id)}/gallery`,
+    { data: { attachmentIds, expectedUpdatedAt } }
   );
 
 /** 设或清本人负责活动的封面，沿用活动负责人的 App 权限。 */

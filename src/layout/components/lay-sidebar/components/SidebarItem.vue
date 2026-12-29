@@ -124,7 +124,13 @@ function resolvePath(routePath) {
       hasOneShowingChild(item.children, item) &&
       (!onlyOneChild.children || onlyOneChild.noShowingChildren)
     "
-    :to="item"
+    :to="
+      item.redirect &&
+      onlyOneChild.path?.startsWith('/') &&
+      item.redirect !== onlyOneChild.path
+        ? onlyOneChild
+        : item
+    "
   >
     <el-menu-item
       :index="resolvePath(onlyOneChild.path)"

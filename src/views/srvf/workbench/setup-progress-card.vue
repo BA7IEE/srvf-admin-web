@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showEntry } from "@/views/srvf/menu-access";
 import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { hasPerms } from "@/utils/auth";
@@ -141,7 +142,13 @@ onMounted(() => {
           <span class="setup-card__label">{{ item.label }}</span>
           <span class="setup-card__desc">{{ item.desc }}</span>
         </div>
-        <el-button type="primary" link size="small" @click="goSettings">
+        <el-button
+          v-if="showEntry('/srvf/settings-center')"
+          type="primary"
+          link
+          size="small"
+          @click="goSettings"
+        >
           去配置
         </el-button>
       </div>

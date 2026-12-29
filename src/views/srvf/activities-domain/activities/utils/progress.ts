@@ -1,4 +1,9 @@
 import { ref, watch, type Ref } from "vue";
+import {
+  ensureGlobalAccess,
+  globalAccessFailed,
+  globalAllowed
+} from "@/views/srvf/menu-access";
 import { hasPerms } from "@/utils/auth";
 import { getMyGlobalPermissions } from "@/api/srvf-authz";
 import type { ActivityItem } from "@/api/srvf-activity";
@@ -9,13 +14,15 @@ import {
 } from "@/api/srvf-activity-publish-review";
 import { getSimpleDraft } from "@/api/srvf-simple-activity";
 import { settlementReviewClient } from "@/api/srvf-settlement-review";
-import { forEachVisible } from "@/srvf-kit/utils/page-reads";
 import { settlementReadPermission } from "../../../workbench/settlement-review/state";
 import { closeoutState, isPendingCompletion, type Closeout } from "./closeout";
 
-export const canReadSettlement = () => hasPerms(settlementReadPermission);
+export const canReadSettlement = () => globalAllowed(settlementReadPermission);
 
 export async function readCloseout(activityId: string): Promise<Closeout> {
+  await ensureGlobalAccess();
+  if (globalAccessFailed())
+    return { label: "权限读取失败，请刷新重试", blocked: false };
   if (!canReadSettlement()) return { label: "无权查看结算", blocked: false };
   try {
     const { code, data } =
@@ -97,41 +104,35 @@ async function draftProgress(
 
 export function useActivityProgress(rows: Ref<ActivityItem[]>) {
   const progress = ref<Record<string, Closeout>>({});
-  watch(rows, (items, _, onCleanup) => {
-    let current = true;
-    onCleanup(() => {
-      current = false;
-    });
+  const checking = ref<Record<string, boolean>>({});
+  let revision = 0;
+  watch(rows, () => {
+    revision++;
+    checking.value = {};
     progress.value = {};
-    let global: Promise<boolean> | undefined;
-    const globalRead = () =>
-      (global ??= getMyGlobalPermissions()
-        .then(
-          result =>
+  });
+  async function checkProgress(row: ActivityItem) {
+    if (checking.value[row.id] || !rows.value.includes(row)) return;
+    const stamp = revision;
+    const current = () => stamp === revision && rows.value.includes(row);
+    checking.value[row.id] = true;
+    try {
+      if (row.statusCode === "draft") {
+        const label = await draftProgress(row, current, async () => {
+          const result = await getMyGlobalPermissions();
+          return (
             result.code === 0 &&
             result.data.permissions.includes(reviewPermission)
-        )
-        .catch(() => false));
-    void forEachVisible(
-      items.filter(
-        row => isPendingCompletion(row) || row.statusCode === "draft"
-      ),
-      () => current,
-      async row => {
-        const data =
-          row.statusCode === "draft"
-            ? {
-                label: await draftProgress(
-                  row,
-                  () => current,
-                  globalRead
-                ).catch(() => "审核状态不可用"),
-                blocked: false
-              }
-            : await readCloseout(row.id);
-        if (current) progress.value[row.id] = data;
+          );
+        }).catch(() => "审核状态不可用");
+        if (current()) progress.value[row.id] = { label, blocked: false };
+      } else if (isPendingCompletion(row)) {
+        const result = await readCloseout(row.id);
+        if (current()) progress.value[row.id] = result;
       }
-    );
-  });
-  return progress;
+    } finally {
+      if (current()) checking.value[row.id] = false;
+    }
+  }
+  return { progress, checking, checkProgress };
 }

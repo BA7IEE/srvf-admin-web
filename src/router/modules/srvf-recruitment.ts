@@ -1,3 +1,4 @@
+import { showEntry } from "@/views/srvf/menu-access";
 import RecruitmentIcon from "~icons/ri/user-add-line";
 
 const Layout = () => import("@/layout/index.vue");
@@ -21,6 +22,9 @@ export default [
         component: () =>
           import("@/views/srvf/recruitment-domain/overview/index.vue"),
         meta: {
+          get showLink() {
+            return showEntry("/srvf/recruitment-domain/overview");
+          },
           icon: "ri/funds-line",
           title: "招新总览"
         }
@@ -31,6 +35,9 @@ export default [
         component: () =>
           import("@/views/srvf/recruitment-domain/cycles/index.vue"),
         meta: {
+          get showLink() {
+            return showEntry("/srvf/recruitment-domain/cycles");
+          },
           icon: "ri/user-search-line",
           title: "招新轮次"
         }
@@ -53,6 +60,9 @@ export default [
         component: () =>
           import("@/views/srvf/recruitment-domain/team-join/cycles/index.vue"),
         meta: {
+          get showLink() {
+            return showEntry("/srvf/recruitment-domain/team-join");
+          },
           icon: "ri/shield-star-line",
           title: "入队轮次"
         }

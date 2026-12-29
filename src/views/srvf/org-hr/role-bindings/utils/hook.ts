@@ -1,3 +1,4 @@
+import { globalAllowed } from "@/views/srvf/menu-access";
 import dayjs from "dayjs";
 import { formatVisibleMember } from "@/srvf-kit/utils/member-label";
 import { h, ref, watch } from "vue";
@@ -7,11 +8,7 @@ import { useBindingScopeLabels } from "./scope-labels";
 import { useBindingCreation } from "./create-binding";
 import { principalSearch } from "./role-binding-view";
 import { message } from "@/utils/message";
-import {
-  hasPerms,
-  isCurrentSessionEpoch,
-  recentSessionEpoch
-} from "@/utils/auth";
+import { isCurrentSessionEpoch, recentSessionEpoch } from "@/utils/auth";
 import { useSrvfList } from "@/srvf-kit";
 import {
   getRoleBindingsPage,
@@ -72,10 +69,10 @@ export function useRoleBindings() {
   const isCurrentSession = () =>
     !sessionChanged.value && isCurrentSessionEpoch(initialSessionEpoch);
   const messageBoxClass = `srvf-role-binding-${Math.random().toString(36).slice(2)}`;
-  const canRead = hasPerms("role-binding.read.record");
-  const canCreate = hasPerms("role-binding.create.record");
-  const canUpdate = hasPerms("role-binding.update.record");
-  const canDelete = hasPerms("role-binding.delete.record");
+  const canRead = globalAllowed("role-binding.read.record");
+  const canCreate = globalAllowed("role-binding.create.record");
+  const canUpdate = globalAllowed("role-binding.update.record");
+  const canDelete = globalAllowed("role-binding.delete.record");
 
   const principalTypeFilter = ref<"" | PrincipalType>("");
   const scopeTypeFilter = ref<"" | ScopeType>("");

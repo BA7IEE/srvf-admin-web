@@ -42,15 +42,15 @@ function previewUrls(detail: ContentDetail): Record<string, string> {
   );
 }
 
-export function useContents() {
+export function useContents(allowed: (code: string) => boolean = hasPerms) {
   const dict = useSrvfDictStoreHook();
   dict.ensureTypes(["content_type"]);
 
-  const canRead = hasPerms("content.read.record");
-  const canCreate = hasPerms("content.create.record");
-  const canUpdate = hasPerms("content.update.record");
-  const canDelete = hasPerms("content.delete.record");
-  const canPublish = hasPerms("content.publish.record");
+  const canRead = allowed("content.read.record");
+  const canCreate = allowed("content.create.record");
+  const canUpdate = allowed("content.update.record");
+  const canDelete = allowed("content.delete.record");
+  const canPublish = allowed("content.publish.record");
 
   const statusFilter = ref<string>("");
   const keyword = ref<string>("");
@@ -58,12 +58,15 @@ export function useContents() {
   const {
     dataList,
     loading,
+    loadFailed,
+    retryFailedLoad,
     pagination,
     onSearch,
     onFilterChange,
     handleSizeChange,
     handleCurrentChange
   } = useSrvfList<ContentListItem, ContentListQuery>({
+    clearRowsOnLoad: true,
     fetch: getContents,
     buildParams: () => ({
       ...(statusFilter.value ? { statusCode: statusFilter.value } : {}),
@@ -441,6 +444,8 @@ export function useContents() {
     canDelete,
     canPublish,
     loading,
+    loadFailed,
+    retryFailedLoad,
     statusFilter,
     statusOptions,
     keyword,

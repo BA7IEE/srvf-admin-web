@@ -61,6 +61,7 @@ const {
   canRead,
   canCreate,
   refreshCreateAccess,
+  rowAllowed,
   canUpdate,
   canDelete,
   canUpdateStatus,
@@ -100,7 +101,13 @@ function changeMemberView(enabled: boolean) {
   showMembers.value = enabled;
 }
 
-const canManageRows = canUpdate || canUpdateStatus || canDelete;
+function canManageRows(id: string) {
+  return (
+    (canUpdate.value && rowAllowed(id, "member.update.record")) ||
+    (canUpdateStatus.value && rowAllowed(id, "member.update.status")) ||
+    (canDelete.value && rowAllowed(id, "member.delete.record"))
+  );
+}
 
 function reloadAfterSessionChange() {
   window.location.reload();
@@ -175,6 +182,7 @@ watch(
 );
 </script>
 
+<!-- 路由使用 out-in 过渡，名单和名册必须保留共同根节点。 -->
 <template>
   <div v-if="sessionChanged" class="main">
     <el-alert type="warning" :closable="false" show-icon>
@@ -186,7 +194,6 @@ watch(
       </template>
     </el-alert>
   </div>
-  <!-- 路由使用 out-in 过渡，名单和名册必须保留共同根节点。 -->
   <section v-else class="member-directory">
     <MemberGroupRoster
       :can-read-members="canRead"
@@ -198,6 +205,11 @@ watch(
     </div>
     <SrvfListPage
       v-else-if="showMembers"
+      :key="
+        columns
+          .map(column => column.slot || column.type || column.prop)
+          .join('-')
+      "
       ref="list"
       :can-read="canRead"
       title="队员列表"
@@ -336,7 +348,11 @@ watch(
         </el-tag>
       </template>
       <template #operation="{ row, size }">
-        <el-dropdown v-if="canManageRows" trigger="click" class="member-menu">
+        <el-dropdown
+          v-if="canManageRows(row.id)"
+          trigger="click"
+          class="member-menu"
+        >
           <el-button
             link
             :size="size"
@@ -348,19 +364,19 @@ watch(
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item
-                v-if="canUpdate"
+                v-if="rowAllowed(row.id, 'member.update.record')"
                 @click="openDialog('编辑', row)"
               >
                 编辑队员资料
               </el-dropdown-item>
               <el-dropdown-item
-                v-if="canUpdateStatus"
+                v-if="rowAllowed(row.id, 'member.update.status')"
                 @click="handleToggleStatus(row)"
               >
                 {{ row.status === "ACTIVE" ? "办理离队" : "恢复在队" }}
               </el-dropdown-item>
               <el-dropdown-item
-                v-if="canDelete"
+                v-if="rowAllowed(row.id, 'member.delete.record')"
                 divided
                 @click="handleDelete(row)"
               >

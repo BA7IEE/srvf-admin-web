@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EffectiveAction from "./components/EffectiveAction.vue";
 import { onMounted } from "vue";
 import { isPendingCompletion, settlementRoute } from "./utils/closeout";
 import { canReadSettlement } from "./utils/progress";
@@ -32,6 +33,8 @@ const {
   canCancel,
   canComplete,
   progress,
+  checking,
+  checkProgress,
   stateBlocked,
   stateTip,
   loading,
@@ -54,7 +57,7 @@ const {
   editActivity,
   openCockpit,
   handleDelete,
-  handlePublish,
+
   handleComplete,
   handleCancel,
   handleSizeChange,
@@ -63,14 +66,11 @@ const {
 
 function completionBlocked(row: ActivityItem) {
   return (
+    checking.value[row.id] ||
     !progress.value[row.id] ||
     progress.value[row.id].blocked ||
     stateBlocked(row.id, "activity.complete.record")
   );
-}
-
-function showPublish(row: ActivityItem) {
-  return canPublish && row.statusCode === "draft";
 }
 
 function showComplete(row: ActivityItem) {
@@ -83,10 +83,6 @@ function showCancel(row: ActivityItem) {
 
 function handleActivityAction(command: unknown, row: ActivityItem) {
   switch (command) {
-    case "publish":
-      if (showPublish(row) && !stateBlocked(row.id, "activity.publish.record"))
-        handlePublish(row);
-      break;
     case "cancel":
       if (showCancel(row) && !stateBlocked(row.id, "activity.cancel.record"))
         handleCancel(row);
@@ -175,6 +171,11 @@ onMounted(() => {
         type="info"
         :closable="false"
       />
+      <EffectiveAction
+        v-if="canPublish && !pendingCompletion"
+        :version="dataList.map(row => row.id + row.statusCode).join()"
+        @done="onSearch"
+      />
       <SimpleEntry
         v-if="!pendingCompletion"
         :quick-create="quickCreate"
@@ -216,13 +217,21 @@ onMounted(() => {
         v-if="row.statusCode === 'draft' || isPendingCompletion(row)"
         class="mt-1 text-sm"
       >
-        {{ progress[row.id]?.label ?? "读取中…" }}
+        {{ progress[row.id]?.label }}
+        <el-button
+          link
+          type="primary"
+          :loading="checking[row.id]"
+          @click="checkProgress(row)"
+        >
+          {{ row.statusCode === "draft" ? "核对发布审核" : "核对结算进度" }}
+        </el-button>
       </div>
       <RouterLink
         v-if="isPendingCompletion(row) && canReadSettlement()"
         class="srvf-list-link"
         :to="settlementRoute(row.id)"
-        >去结算审核</RouterLink
+        >查看结算审核进度</RouterLink
       >
     </template>
     <template #isPublicRegistration="{ row }">
@@ -270,13 +279,17 @@ onMounted(() => {
         :disabled="completionBlocked(row)"
         :title="
           stateTip(row.id, 'activity.complete.record') ||
-          (progress[row.id]?.blocked ? '请先完成结算入账' : '')
+          (!progress[row.id]
+            ? '请先核对结算进度'
+            : progress[row.id].blocked
+              ? '请先完成结算入账'
+              : '')
         "
         @click="!completionBlocked(row) && handleComplete(row)"
         >完结</el-button
       >
       <el-dropdown
-        v-if="showPublish(row) || showCancel(row) || canDelete"
+        v-if="showCancel(row) || canDelete"
         trigger="click"
         @command="command => handleActivityAction(command, row)"
       >
@@ -286,20 +299,7 @@ onMounted(() => {
         <template #dropdown>
           <el-dropdown-menu>
             <el-dropdown-item
-              v-if="showPublish(row)"
-              command="publish"
-              :disabled="stateBlocked(row.id, 'activity.publish.record')"
-            >
-              <span class="activity-menu-item">
-                发布
-                <small v-if="stateBlocked(row.id, 'activity.publish.record')">
-                  {{ stateTip(row.id, "activity.publish.record") }}
-                </small>
-              </span>
-            </el-dropdown-item>
-            <el-dropdown-item
               v-if="showCancel(row)"
-              :divided="showPublish(row)"
               command="cancel"
               :disabled="stateBlocked(row.id, 'activity.cancel.record')"
             >
@@ -318,11 +318,7 @@ onMounted(() => {
                 </small>
               </span>
             </el-dropdown-item>
-            <el-dropdown-item
-              v-if="canDelete"
-              :divided="!showCancel(row) && showPublish(row)"
-              command="delete"
-            >
+            <el-dropdown-item v-if="canDelete" command="delete">
               <span class="activity-menu-danger">删除</span>
             </el-dropdown-item>
           </el-dropdown-menu>

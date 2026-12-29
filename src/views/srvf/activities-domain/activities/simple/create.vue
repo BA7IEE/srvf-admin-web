@@ -1,4 +1,14 @@
 <script setup lang="ts">
+import { ElMessageBox } from "element-plus";
+import { getMyGlobalPermissions } from "@/api/srvf-authz";
+import { uploadAttachment } from "@/api/srvf-attachment";
+import { draftGallery } from "./draft-gallery";
+import {
+  getActivity,
+  setActivityGallery,
+  setActivityCover
+} from "@/api/srvf-activity";
+import { canSetCover, draftCover } from "./draft-cover";
 import {
   createDirectActivity,
   getActivityTypes,
@@ -75,6 +85,92 @@ const error = ref("");
 const blocked = ref(false);
 const accountInvalid = ref(false);
 const pending = ref<PendingCreate | null>(null);
+const saveGallery = draftGallery();
+const gallery = ref<{ file: File; url: string }[]>([]);
+const galleryError = ref("");
+const galleryCount = ref(0);
+let createdHere = "";
+let bindingUnknown = false;
+const coverInput = ref<HTMLInputElement>();
+const galleryInput = ref<HTMLInputElement>();
+function pickReplacement(index: number) {
+  document.getElementById(`gallery-${index}`)?.click();
+}
+function removePhoto(index: number) {
+  if (busy.value) return;
+  const [photo] = gallery.value.splice(index, 1);
+  if (photo) URL.revokeObjectURL(photo.url);
+  galleryError.value = "";
+}
+function selectPhotos(event: Event, index?: number) {
+  const input = event.target as HTMLInputElement;
+  const files = Array.from(input.files ?? []);
+  input.value = "";
+  if (!files.length || busy.value || accountInvalid.value) return;
+  if (
+    files.some(
+      file =>
+        !file.size ||
+        !["image/jpeg", "image/png", "image/gif", "image/webp"].includes(
+          file.type
+        )
+    )
+  ) {
+    galleryError.value = "请选择非空的 JPEG、PNG、GIF 或 WebP 图片。";
+    return;
+  }
+  if (index === undefined && files.length + gallery.value.length > 20) {
+    galleryError.value = "相册最多 20 张，请减少选择。";
+    return;
+  }
+  galleryError.value = "";
+  const photos = files.map(file => ({ file, url: URL.createObjectURL(file) }));
+  if (index === undefined) gallery.value.push(...photos);
+  else {
+    removePhoto(index);
+    gallery.value.splice(index, 0, photos[0]);
+  }
+}
+const cover = draftCover();
+const coverFile = ref<File>();
+const coverUrl = ref("");
+const coverAllowed = ref(false);
+let active = true;
+function selectCover(file?: File) {
+  if (
+    file &&
+    (!file.size ||
+      !["image/jpeg", "image/png", "image/gif", "image/webp"].includes(
+        file.type
+      ))
+  ) {
+    error.value = "请选择非空的 JPEG、PNG、GIF 或 WebP 图片。";
+    return;
+  }
+  if (coverUrl.value) URL.revokeObjectURL(coverUrl.value);
+  coverUrl.value = file ? URL.createObjectURL(file) : "";
+  coverFile.value = file;
+  cover.clear();
+}
+function pickCover(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (file && !busy.value && !accountInvalid.value) selectCover(file);
+}
+async function checkCoverAccess() {
+  try {
+    const result = await getMyGlobalPermissions();
+    return (
+      active &&
+      !accountInvalid.value &&
+      result.code === 0 &&
+      canSetCover(result.data.permissions)
+    );
+  } catch {
+    return false;
+  }
+}
 const page = ref(1);
 const total = ref(0);
 const useTemplate = ref(false);
@@ -424,8 +520,90 @@ async function submit() {
           ? await createSimpleActivity(body)
           : await createDirectActivity(body);
       id = data.activityId;
+      if (data.createdStatusCode === "draft" && data.replayed === false)
+        createdHere = id;
       pending.value = { ...pending.value, activityId: id };
       store.putPending(pending.value);
+    }
+    // 已确认活动 ID 后，任何图片错误都不能触发创建失败的清理分支。
+    sent = false;
+    if (gallery.value.length) {
+      const owner = id;
+      const current = () =>
+        active && !accountInvalid.value && pending.value?.activityId === owner;
+      galleryCount.value = 0;
+      try {
+        if (!current() || !(await checkCoverAccess())) throw Error();
+        const verifyEmpty = async () => {
+          const { code, data } = await getActivity(owner);
+          // An empty signed URL list alone is inconclusive when signing fails.
+          return current() &&
+            !bindingUnknown &&
+            owner === createdHere &&
+            code === 0 &&
+            data.id === owner &&
+            data.statusCode === "draft" &&
+            Array.isArray(data.galleryImageUrls) &&
+            !data.galleryImageUrls.length &&
+            Number.isFinite(Date.parse(data.createdAt)) &&
+            data.updatedAt === data.createdAt
+            ? data.updatedAt
+            : undefined;
+        };
+        if (bindingUnknown || !(await verifyEmpty())) {
+          error.value =
+            "相册状态无法确认。为避免覆盖，请先核对原草稿，不要重复创建。";
+          return;
+        }
+        await saveGallery(
+          owner,
+          gallery.value.map(item => item.file),
+          (activity, file) => uploadAttachment("activity", activity, file),
+          async (activity, ids) => {
+            const expectedUpdatedAt = await verifyEmpty();
+            if (!expectedUpdatedAt || !current()) throw Error();
+            bindingUnknown = true;
+            const result = await setActivityGallery(
+              activity,
+              ids,
+              expectedUpdatedAt
+            );
+            if (result.code !== 0 || result.data.id !== owner || !current())
+              throw Error();
+            bindingUnknown = false;
+            return result;
+          },
+          current,
+          count => {
+            galleryCount.value = count;
+          }
+        );
+        gallery.value.forEach(photo => URL.revokeObjectURL(photo.url));
+        gallery.value = [];
+      } catch {
+        error.value = bindingUnknown
+          ? "保存结果未知，请先核对原草稿。为避免覆盖，已停止重复保存相册。"
+          : `草稿已保存。相册有 ${galleryCount.value} 张附件已确认，相册保存未确认。请核对后重试，不用重新创建。`;
+        return;
+      }
+    }
+    if (coverFile.value) {
+      try {
+        if (!(await checkCoverAccess())) throw Error();
+        await cover.save(
+          id,
+          coverFile.value,
+          (owner, file) => uploadAttachment("activity", owner, file),
+          setActivityCover,
+          () =>
+            active && !accountInvalid.value && pending.value?.activityId === id
+        );
+        selectCover();
+      } catch {
+        error.value =
+          "草稿已保存，封面未确认。可重试、更换图片，或移除选择后进入原草稿。";
+        return;
+      }
     }
     rememberOrganization(organizationKey, pending.value.body.organizationId);
     store.remember(id);
@@ -461,8 +639,58 @@ async function submit() {
   }
 }
 
+const dirty = ref(false);
+const baseline = JSON.stringify(
+  [fields, directSettings, useTemplate.value],
+  (key, value) => (key === "organizationId" ? undefined : value)
+);
+watch(
+  [fields, directSettings, useTemplate],
+  () => {
+    dirty.value =
+      JSON.stringify(
+        [fields, directSettings, useTemplate.value],
+        (key, value) => (key === "organizationId" ? undefined : value)
+      ) !== baseline;
+  },
+  { deep: true }
+);
+let confirming = false;
+async function confirmClose() {
+  if (busy.value || confirming) return false;
+  if (
+    (!dirty.value && !coverFile.value && !gallery.value.length) ||
+    accountInvalid.value
+  )
+    return true;
+  confirming = true;
+  try {
+    await ElMessageBox.confirm(
+      pending.value
+        ? "已提交的记录会保留。离开后未保存的修改将丢失。"
+        : "离开后，本次未保存的内容将丢失。",
+      "放弃未保存的修改？",
+      {
+        confirmButtonText: "放弃修改",
+        cancelButtonText: "继续编辑",
+        type: "warning"
+      }
+    );
+    return !busy.value;
+  } catch {
+    return false;
+  } finally {
+    confirming = false;
+  }
+}
 function preventClose(e: BeforeUnloadEvent) {
-  if (busy.value || pending.value) {
+  if (
+    busy.value ||
+    pending.value ||
+    dirty.value ||
+    coverFile.value ||
+    gallery.value.length
+  ) {
     e.preventDefault();
     e.returnValue = "";
   }
@@ -480,23 +708,29 @@ watch(fields, () => {
 });
 onMounted(() => {
   restore();
+  void checkCoverAccess().then(allowed => {
+    coverAllowed.value = allowed;
+  });
   loadOrganizations();
   if (!pending.value) void loadTypes();
   window.addEventListener("beforeunload", preventClose);
   window.addEventListener("storage", accountChanged);
 });
 onBeforeUnmount(() => {
+  active = false;
+  gallery.value.forEach(photo => URL.revokeObjectURL(photo.url));
+  selectCover();
   templateRequest++;
   window.removeEventListener("beforeunload", preventClose);
   window.removeEventListener("storage", accountChanged);
 });
-defineExpose({ busy });
+defineExpose({ busy, confirmClose });
 </script>
 
 <template>
   <div data-testid="simple-create" class="simple-create">
     <el-alert
-      v-if="pending"
+      v-if="pending && !pending.activityId"
       class="mb-4"
       type="warning"
       :closable="false"
@@ -804,6 +1038,12 @@ defineExpose({ busy });
             : "录取方式：先到先得，满额可候补"
         }}
       </span>
+      <p
+        v-if="!useTemplate"
+        class="my-2 text-sm text-(--el-text-color-secondary)"
+      >
+        发布审核决定活动能否公开。符合报名资格后，本场有名额可直接录取，满额可能候补。请以报名结果为准。
+      </p>
       <div v-show="more" id="activity-create-options">
         <el-row :gutter="16">
           <re-col v-if="!useTemplate" :value="12" :xs="24">
@@ -871,6 +1111,89 @@ defineExpose({ busy });
         </el-form-item>
       </div>
     </el-form>
+    <section v-if="coverAllowed && !accountInvalid && !blocked" class="mb-4">
+      <h3 class="srvf-subtitle">活动封面</h3>
+      <p>可先选图预览。保存草稿后上传到该活动，图片只在当前窗口保留。</p>
+      <img
+        v-if="coverUrl"
+        :src="coverUrl"
+        alt="封面预览"
+        class="my-2 max-h-44 max-w-full rounded"
+      />
+      <el-button :disabled="busy" @click="coverInput?.click()">{{
+        coverFile ? "更换封面" : "选择活动封面"
+      }}</el-button>
+      <input
+        ref="coverInput"
+        class="hidden"
+        type="file"
+        aria-label="选择活动封面"
+        :disabled="busy"
+        accept="image/jpeg,image/png,image/gif,image/webp"
+        @change="pickCover"
+      />
+      <el-button v-if="coverFile" link :disabled="busy" @click="selectCover()"
+        >移除选择</el-button
+      >
+    </section>
+    <section
+      v-if="
+        coverAllowed &&
+        !accountInvalid &&
+        !blocked &&
+        (!pending || gallery.length)
+      "
+      class="mb-4"
+    >
+      <h3 class="srvf-subtitle">活动相册</h3>
+      <p>按选择顺序展示，最多 20 张。创建草稿后再上传，不会插入正文。</p>
+      <el-button
+        :disabled="busy || gallery.length >= 20"
+        @click="galleryInput?.click()"
+        >选择相册图片</el-button
+      >
+      <input
+        ref="galleryInput"
+        class="hidden"
+        type="file"
+        multiple
+        aria-label="选择相册图片"
+        accept="image/jpeg,image/png,image/gif,image/webp"
+        :disabled="busy || gallery.length >= 20"
+        @change="selectPhotos($event)"
+      />
+      <div class="mt-2 flex flex-wrap gap-3">
+        <div v-for="(item, index) in gallery" :key="item.url" class="w-44">
+          <img
+            :src="item.url"
+            :alt="`相册预览 ${index + 1}`"
+            class="h-28 w-full rounded object-cover"
+          />
+          <input
+            :id="`gallery-${index}`"
+            type="file"
+            class="hidden"
+            accept="image/jpeg,image/png,image/gif,image/webp"
+            :disabled="busy"
+            @change="selectPhotos($event, index)"
+          />
+          <el-button
+            link
+            type="primary"
+            :disabled="busy"
+            @click="pickReplacement(index)"
+            >更换第 {{ index + 1 }} 张</el-button
+          >
+          <el-button link :disabled="busy" @click="removePhoto(index)"
+            >移除</el-button
+          >
+        </div>
+      </div>
+      <p v-if="galleryError" role="alert">{{ galleryError }}</p>
+    </section>
+    <p v-if="!pending" class="mb-2 text-sm text-(--el-text-color-secondary)">
+      保存后仅为草稿。补齐信息后，由本组织有发布权限的人核对并发布。
+    </p>
     <div class="srvf-dialog-actions flex flex-wrap justify-end gap-2">
       <el-button :disabled="busy" @click="emit('cancel')">{{
         pending ? "暂时关闭，稍后确认" : "取消"
@@ -880,7 +1203,17 @@ defineExpose({ busy });
         :loading="busy"
         :disabled="blocked || !canCreate"
         @click="submit"
-        >{{ pending ? "继续确认创建结果" : "创建草稿" }}</el-button
+        >{{
+          pending?.activityId
+            ? gallery.length
+              ? "保存图片并进入草稿"
+              : coverFile
+                ? "保存封面并进入草稿"
+                : "进入已保存的草稿"
+            : pending
+              ? "继续确认创建结果"
+              : "创建草稿"
+        }}</el-button
       >
     </div>
   </div>

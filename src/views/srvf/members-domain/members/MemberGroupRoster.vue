@@ -197,6 +197,13 @@ onBeforeUnmount(stop);
       @refresh="refresh"
     />
   </template>
+  <div v-else-if="!canReadMembers" class="main">
+    <p role="status">当前没有可查看的名册，请核对任职和组织范围。</p>
+    <el-button link type="primary" @click="refresh">重新核对</el-button>
+    <RouterLink to="/srvf/activities-domain/activities"
+      >返回活动列表</RouterLink
+    >
+  </div>
 </template>
 <style scoped>
 .roster-switch {

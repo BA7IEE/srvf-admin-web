@@ -20,6 +20,9 @@ const props = defineProps<{
   status: "draft" | "published";
   allowSingleSession?: boolean;
 }>();
+const emit = defineEmits<{
+  (event: "draftState", value: "pending" | "editable" | "unknown"): void;
+}>();
 const eligible = ref(false);
 const open = ref(false);
 const busy = ref(false);
@@ -95,10 +98,13 @@ async function minimumEditableSessions() {
   if (
     state.code !== 0 ||
     detail?.activity?.id !== props.activityId ||
-    detail.activity.statusCode !== props.status ||
-    detail.publishReview.status === "pending"
+    detail.activity.statusCode !== props.status
   )
     return null;
+  if (detail.publishReview.status === "pending") {
+    if (active && props.status === "draft") emit("draftState", "pending");
+    return null;
+  }
   online.value = detail.activity.isOnline ?? false;
   if (props.status === "published")
     return detail.myResponsibility?.responsibilityType === "owner" ? 2 : null;
@@ -110,6 +116,7 @@ async function minimumEditableSessions() {
   )
     return null;
 
+  if (active) emit("draftState", "editable");
   const allocation = detail.activity.allocationModeCode;
   return props.allowSingleSession &&
     (allocation === "lottery" || allocation === "qualification_rank")

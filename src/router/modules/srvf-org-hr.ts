@@ -1,3 +1,4 @@
+import { globalPage, showEntry } from "@/views/srvf/menu-access";
 import OrganizationIcon from "~icons/ri/community-line";
 
 const Layout = () => import("@/layout/index.vue");
@@ -24,8 +25,14 @@ export default [
         path: "/srvf/base-data/organizations",
         name: "SrvfOrganizations",
         component: () =>
-          import("@/views/srvf/base-data/organizations/index.vue"),
+          import("@/views/srvf/base-data/organizations/index.vue").then(
+            module =>
+              globalPage("SrvfOrganizations", "org.read.node", module.default)
+          ),
         meta: {
+          get showLink() {
+            return showEntry("/srvf/base-data/organizations");
+          },
           icon: "ri/organization-chart",
           title: "组织架构",
           auths: ["org.read.node"]
@@ -34,8 +41,18 @@ export default [
       {
         path: "/srvf/org-hr/memberships",
         name: "SrvfMemberships",
-        component: () => import("@/views/srvf/org-hr/memberships/index.vue"),
+        component: () =>
+          import("@/views/srvf/org-hr/memberships/index.vue").then(module =>
+            globalPage(
+              "SrvfMemberships",
+              "membership.list.record",
+              module.default
+            )
+          ),
         meta: {
+          get showLink() {
+            return showEntry("/srvf/org-hr/memberships");
+          },
           icon: "ri/exchange-2-line",
           title: "归属总表",
           auths: ["membership.list.record"]
@@ -60,8 +77,18 @@ export default [
         path: "/srvf/org-hr/position-assignments",
         name: "SrvfPositionAssignments",
         component: () =>
-          import("@/views/srvf/org-hr/position-assignments/index.vue"),
+          import("@/views/srvf/org-hr/position-assignments/index.vue").then(
+            module =>
+              globalPage(
+                "SrvfPositionAssignments",
+                "position-assignment.read.record",
+                module.default
+              )
+          ),
         meta: {
+          get showLink() {
+            return showEntry("/srvf/org-hr/position-assignments");
+          },
           icon: "ri/user-star-line",
           title: "任命记录",
           auths: ["position-assignment.read.record"]
@@ -73,8 +100,18 @@ export default [
         path: "/srvf/org-hr/supervision-assignments",
         name: "SrvfSupervisionAssignments",
         component: () =>
-          import("@/views/srvf/org-hr/supervision-assignments/index.vue"),
+          import("@/views/srvf/org-hr/supervision-assignments/index.vue").then(
+            module =>
+              globalPage(
+                "SrvfSupervisionAssignments",
+                "supervision-assignment.read.record",
+                module.default
+              )
+          ),
         meta: {
+          get showLink() {
+            return showEntry("/srvf/org-hr/supervision-assignments");
+          },
           icon: "ri/eye-line",
           title: "分管总表",
           auths: ["supervision-assignment.read.record"]

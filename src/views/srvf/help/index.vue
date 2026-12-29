@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showEntry } from "@/views/srvf/menu-access";
 import { ref } from "vue";
 import { useRoute } from "vue-router";
 import {
@@ -179,7 +180,7 @@ const activeGuide = ref<string[]>([fromWorkbench ? "approval" : "activity"]);
             class="mt-2"
           />
           <RouterLink
-            v-if="g.entry"
+            v-if="g.entry && showEntry(g.entry.path)"
             class="guide-entry srvf-list-link"
             :to="g.entry.path"
           >

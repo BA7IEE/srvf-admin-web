@@ -4,7 +4,7 @@ import { computed, onMounted } from "vue";
 import { useRoles } from "./utils/hook";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { isProtectedRole } from "@/api/srvf-role";
-import { hasPerms } from "@/utils/auth";
+import { globalAllowed } from "@/views/srvf/menu-access";
 
 import Refresh from "~icons/ri/refresh-line";
 import AddFill from "~icons/ri/add-circle-line";
@@ -53,7 +53,9 @@ const {
   openPermissionsDrawer
 } = useRoles();
 
-const canReadBindings = computed(() => hasPerms("role-binding.read.record"));
+const canReadBindings = computed(() =>
+  globalAllowed("role-binding.read.record")
+);
 
 onMounted(() => {
   onSearch();

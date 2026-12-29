@@ -20,7 +20,7 @@ import {
   type DialogOptions
 } from "@/components/ReDialog";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
-import { useSrvfList } from "@/srvf-kit";
+import { useActionStates, useSrvfList } from "@/srvf-kit";
 import MemberForm, {
   type MemberFormModel,
   type MemberGradeOption
@@ -83,12 +83,25 @@ export function useMembers() {
   const canRead = hasPerms("member.read.record");
   if (canRead) dict.ensureTypes(["member_grade"]);
   /** 写权限（按钮级显隐；SUPER_ADMIN 拥有全部码故全部可见） */
-  const { canCreate, refreshCreateAccess } = useMemberCreateAccess();
-  const canUpdate = hasPerms("member.update.record");
-  const canDelete = hasPerms("member.delete.record");
-  const canUpdateStatus = hasPerms("member.update.status");
+  const { canCreate, refreshCreateAccess, globallyAllowed } =
+    useMemberCreateAccess();
+  const decisions = useActionStates();
+  const rowActions = [
+    "member.update.record",
+    "member.update.status",
+    "member.delete.record"
+  ];
+  const rowAllowed = (id: string, code: string) => {
+    const state = decisions.stateOf(id, code);
+    return hasPerms(code) && (state ? state.allowed : globallyAllowed(code));
+  };
+  const anyRow = (code: string) =>
+    dataList.value.some(row => rowAllowed(row.id, code));
+  const canUpdate = computed(() => anyRow("member.update.record"));
+  const canDelete = computed(() => anyRow("member.delete.record"));
+  const canUpdateStatus = computed(() => anyRow("member.update.status"));
   /** 批量开号码（复用单条开号码，绑 ops-admin） */
-  const canBulkGrant = hasPerms("member.grant.account");
+  const canBulkGrant = computed(() => globallyAllowed("member.grant.account"));
 
   /** 勾选行（供批量开号用；选择列仅在有批量开号权限时渲染） */
   const selectedRows = ref<MemberItem[]>([]);
@@ -106,9 +119,9 @@ export function useMembers() {
   });
   const appliedFilters = { ...searchForm };
 
-  const columns: TableColumnList = [
+  const columns = computed<TableColumnList>(() => [
     // 勾选列仅供「批量开通账号」用；无该权限时不渲染，避免摆一列没有对应动作的空勾选框
-    ...(canBulkGrant
+    ...(canBulkGrant.value
       ? [{ type: "selection" as const, width: 50, align: "center" as const }]
       : []),
     {
@@ -154,7 +167,7 @@ export function useMembers() {
       formatter: ({ createdAt }) =>
         dayjs(createdAt).format("YYYY-MM-DD HH:mm:ss")
     },
-    ...(canUpdate || canUpdateStatus || canDelete
+    ...(canUpdate.value || canUpdateStatus.value || canDelete.value
       ? [
           {
             label: "操作",
@@ -165,7 +178,7 @@ export function useMembers() {
           }
         ]
       : [])
-  ];
+  ]);
 
   const {
     dataList,
@@ -206,6 +219,21 @@ export function useMembers() {
       }
     }
   });
+
+  watch(
+    [dataList, loading],
+    ([rows, pending]) => {
+      const actions = rowActions.filter(code => hasPerms(code));
+      void decisions.load(
+        decisions.buildItems(
+          "member",
+          pending ? [] : rows.map(row => row.id),
+          actions
+        )
+      );
+    },
+    { flush: "sync" }
+  );
 
   pagination.currentPage = listPageNumber(publicFilters.page, 1);
   pagination.pageSize = listPageNumber(publicFilters.pageSize, 10, 100);
@@ -548,6 +576,7 @@ export function useMembers() {
     canRead,
     canCreate,
     refreshCreateAccess,
+    rowAllowed,
     canUpdate,
     canDelete,
     canUpdateStatus,

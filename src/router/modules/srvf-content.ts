@@ -1,3 +1,4 @@
+import { globalPage, showEntry } from "@/views/srvf/menu-access";
 import ContentIcon from "~icons/ri/article-line";
 
 const Layout = () => import("@/layout/index.vue");
@@ -24,8 +25,14 @@ export default [
         path: "/srvf/content-domain/contents",
         name: "SrvfContents",
         component: () =>
-          import("@/views/srvf/content-domain/contents/index.vue"),
+          import("@/views/srvf/content-domain/contents/index.vue").then(
+            module =>
+              globalPage("SrvfContents", "content.read.record", module.default)
+          ),
         meta: {
+          get showLink() {
+            return showEntry("/srvf/content-domain/contents");
+          },
           icon: "ri/file-text-line",
           title: "内容列表"
         }
@@ -35,8 +42,18 @@ export default [
         path: "/srvf/notification-domain/notifications",
         name: "SrvfNotifications",
         component: () =>
-          import("@/views/srvf/notification-domain/notifications/index.vue"),
+          import("@/views/srvf/notification-domain/notifications/index.vue").then(
+            module =>
+              globalPage(
+                "SrvfNotifications",
+                "notification.read.record",
+                module.default
+              )
+          ),
         meta: {
+          get showLink() {
+            return showEntry("/srvf/notification-domain/notifications");
+          },
           icon: "ri/mail-send-line",
           title: "通知管理"
         }

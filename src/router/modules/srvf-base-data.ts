@@ -1,3 +1,4 @@
+import { globalPage } from "@/views/srvf/menu-access";
 const Layout = () => import("@/layout/index.vue");
 
 /**
@@ -22,7 +23,9 @@ export default [
         path: "/srvf/base-data/dictionaries",
         name: "SrvfDictionaries",
         component: () =>
-          import("@/views/srvf/base-data/dictionaries/index.vue"),
+          import("@/views/srvf/base-data/dictionaries/index.vue").then(module =>
+            globalPage("SrvfDictionaries", "dict.read.type", module.default)
+          ),
         meta: {
           icon: "ri/book-2-line",
           title: "选项管理",
@@ -33,7 +36,14 @@ export default [
       {
         path: "/srvf/base-data/positions",
         name: "SrvfPositions",
-        component: () => import("@/views/srvf/base-data/positions/index.vue"),
+        component: () =>
+          import("@/views/srvf/base-data/positions/index.vue").then(module =>
+            globalPage(
+              "SrvfPositions",
+              "position.read.definition",
+              module.default
+            )
+          ),
         meta: {
           icon: "ri/shield-star-line",
           title: "职务定义",
@@ -46,7 +56,14 @@ export default [
         path: "/srvf/base-data/position-rules",
         name: "SrvfPositionRules",
         component: () =>
-          import("@/views/srvf/base-data/position-rules/index.vue"),
+          import("@/views/srvf/base-data/position-rules/index.vue").then(
+            module =>
+              globalPage(
+                "SrvfPositionRules",
+                "position-rule.read.record",
+                module.default
+              )
+          ),
         meta: {
           icon: "ri/list-settings-line",
           title: "职务规则",
@@ -59,7 +76,14 @@ export default [
         path: "/srvf/base-data/certificate-standards",
         name: "SrvfCertificateStandards",
         component: () =>
-          import("@/views/srvf/base-data/certificate-standards/index.vue"),
+          import("@/views/srvf/base-data/certificate-standards/index.vue").then(
+            module =>
+              globalPage(
+                "SrvfCertificateStandards",
+                "certificate-standard.read.record",
+                module.default
+              )
+          ),
         meta: {
           icon: "ri/award-line",
           title: "证书标准库",
@@ -72,7 +96,14 @@ export default [
         path: "/srvf/base-data/contribution-rules",
         name: "SrvfContributionRules",
         component: () =>
-          import("@/views/srvf/base-data/contribution-rules/index.vue"),
+          import("@/views/srvf/base-data/contribution-rules/index.vue").then(
+            module =>
+              globalPage(
+                "SrvfContributionRules",
+                "contribution.read.rule",
+                module.default
+              )
+          ),
         meta: {
           icon: "ri/scales-3-line",
           title: "贡献值规则",

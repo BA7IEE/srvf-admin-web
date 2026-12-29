@@ -1,3 +1,4 @@
+import { globalPage } from "@/views/srvf/menu-access";
 const Layout = () => import("@/layout/index.vue");
 
 // IA v3（UX 升级蓝图 §4.3.1）：「通知管理」可见项已迁入「内容与通知」组（srvf-content.ts,
@@ -19,7 +20,14 @@ export default [
         path: "/srvf/notification-domain/wechat-templates",
         name: "SrvfNotificationWechatTemplates",
         component: () =>
-          import("@/views/srvf/notification-domain/wechat-templates/index.vue"),
+          import("@/views/srvf/notification-domain/wechat-templates/index.vue").then(
+            module =>
+              globalPage(
+                "SrvfNotificationWechatTemplates",
+                "notification.read.record",
+                module.default
+              )
+          ),
         meta: {
           icon: "ri/wechat-line",
           title: "微信模板配置",

@@ -110,7 +110,7 @@ onBeforeUnmount(() => {
     </template>
     <p class="my-3 text-sm">
       <template v-if="draft.statusCode === 'draft'">
-        按意见修改并保存草稿，再核对提交新的审核申请。退回意见会保留到下一次提审；审核通过后才会发布。
+        按意见修改并保存草稿，再由本组织有发布权限的人核对并发布。
       </template>
       <template v-else>
         这是最近一次申请的处理意见，活动当前状态以页面标题为准。本页不能修改已离开草稿阶段的活动。

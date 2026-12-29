@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { globalAllowed } from "@/views/srvf/menu-access";
 import { onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
@@ -23,7 +24,7 @@ const router = useRouter();
 function consumeQuickCreate() {
   if (route.query.create !== "1") return;
   router.replace({ path: route.path });
-  if (canCreate) openDialog("新建");
+  if (canRead && canCreate) openDialog("新建");
 }
 
 const {
@@ -35,6 +36,8 @@ const {
   canSendRowSms,
   smsBusy,
   loading,
+  loadFailed,
+  retryFailedLoad,
   statusFilter,
   statusOptions,
   typeFilter,
@@ -52,7 +55,7 @@ const {
   handleDelete,
   handleSizeChange,
   handleCurrentChange
-} = useNotifications();
+} = useNotifications(globalAllowed);
 
 function canManagePublished(row: NotificationListItem) {
   return (canPublish && row.statusCode === "published") || canSendRowSms(row);
@@ -66,7 +69,16 @@ onMounted(() => {
 </script>
 
 <template>
+  <div v-if="!canRead">
+    <el-empty
+      description="当前账号暂无查看权限，请联系管理员核对。"
+    /><RouterLink to="/welcome">返回首页</RouterLink>
+  </div>
+  <div v-else-if="loadFailed" role="alert">
+    列表读取失败。<el-button @click="retryFailedLoad()">重新加载</el-button>
+  </div>
   <SrvfListPage
+    v-else
     :can-read="canRead"
     title="通知管理"
     :columns="columns"

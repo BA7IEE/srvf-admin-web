@@ -1,3 +1,4 @@
+import { globalPage, showEntry } from "@/views/srvf/menu-access";
 import { hasPerms } from "@/utils/auth";
 import type { NavigationGuard } from "vue-router";
 import CalendarEventIcon from "~icons/ri/calendar-event-line";
@@ -96,6 +97,9 @@ export default [
         component: () =>
           import("@/views/srvf/members-domain/members/index.vue"),
         meta: {
+          get showLink() {
+            return showEntry("/srvf/members-domain/members");
+          },
           icon: "ri/user-3-line",
           title: "队员列表"
         }
@@ -104,8 +108,18 @@ export default [
         path: "/srvf/members-domain/team-insurance",
         name: "SrvfTeamInsurancePolicies",
         component: () =>
-          import("@/views/srvf/members-domain/team-insurance/index.vue"),
+          import("@/views/srvf/members-domain/team-insurance/index.vue").then(
+            module =>
+              globalPage(
+                "SrvfTeamInsurancePolicies",
+                "team-insurance-policy.read.record",
+                module.default
+              )
+          ),
         meta: {
+          get showLink() {
+            return showEntry("/srvf/members-domain/team-insurance");
+          },
           icon: "ri/shield-check-line",
           title: "队保单"
         }
@@ -114,9 +128,19 @@ export default [
         path: "/srvf/members-domain/insurance-review",
         name: "SrvfInsuranceReview",
         component: () =>
-          import("@/views/srvf/members-domain/insurance-review/index.vue"),
+          import("@/views/srvf/members-domain/insurance-review/index.vue").then(
+            module =>
+              globalPage(
+                "SrvfInsuranceReview",
+                "member-insurance.read.other",
+                module.default
+              )
+          ),
         beforeEnter: requireReadPermission("member-insurance.read.other"),
         meta: {
+          get showLink() {
+            return showEntry("/srvf/members-domain/insurance-review");
+          },
           icon: "ri/shield-user-line",
           title: "保险审核",
           auths: ["member-insurance.read.other"]
@@ -130,6 +154,9 @@ export default [
         component: () =>
           import("@/views/srvf/members-domain/certificates-workbench/index.vue"),
         meta: {
+          get showLink() {
+            return showEntry("/srvf/members-domain/certificates");
+          },
           icon: "ri/award-line",
           title: "证书管理",
           auths: ["certificate.read.record"]
@@ -169,6 +196,9 @@ export default [
         name: "SrvfSettingsCenter",
         component: () => import("@/views/srvf/settings-center/index.vue"),
         meta: {
+          get showLink() {
+            return showEntry("/srvf/settings-center");
+          },
           icon: SettingsIcon,
           title: "队务设置"
         }
@@ -188,8 +218,10 @@ export default [
       {
         path: "/srvf/system/rbac",
         name: "SrvfRbac",
-        component: () => import("@/views/srvf/system/rbac/index.vue"),
-        beforeEnter: requireReadPermission("rbac.role.read"),
+        component: () =>
+          import("@/views/srvf/system/rbac/index.vue").then(module =>
+            globalPage("SrvfRbac", "rbac.role.read", module.default)
+          ),
         meta: {
           icon: "ri/shield-keyhole-line",
           title: "角色权限",
@@ -216,7 +248,14 @@ export default [
         // 角色绑定（后端 handoff §2.6 定位其为系统管理配置面;权限四入口聚拢在设置中心「账号与权限」区）
         path: "/srvf/org-hr/role-bindings",
         name: "SrvfRoleBindings",
-        component: () => import("@/views/srvf/org-hr/role-bindings/index.vue"),
+        component: () =>
+          import("@/views/srvf/org-hr/role-bindings/index.vue").then(module =>
+            globalPage(
+              "SrvfRoleBindings",
+              "role-binding.read.record",
+              module.default
+            )
+          ),
         meta: {
           icon: "ri/user-follow-line",
           title: "角色绑定",
@@ -241,7 +280,10 @@ export default [
       {
         path: "/srvf/system/sms-logs",
         name: "SrvfSmsLogs",
-        component: () => import("@/views/srvf/system/sms-logs/index.vue"),
+        component: () =>
+          import("@/views/srvf/system/sms-logs/index.vue").then(module =>
+            globalPage("SrvfSmsLogs", "sms-send-log.read.list", module.default)
+          ),
         meta: {
           icon: "ri/message-2-line",
           title: "短信日志",

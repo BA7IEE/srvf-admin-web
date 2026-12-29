@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { globalAllowed } from "@/views/srvf/menu-access";
 import { onMounted } from "vue";
 import { PureTableBar } from "@/components/RePureTableBar";
 import { useWechatTemplates } from "./utils/hook";
@@ -9,7 +10,7 @@ defineOptions({
 });
 
 const { canRead, canUpdate, loading, columns, dataList, onSearch, openDialog } =
-  useWechatTemplates();
+  useWechatTemplates(globalAllowed);
 
 onMounted(() => {
   onSearch();

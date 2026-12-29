@@ -380,8 +380,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <el-card class="srvf-panel mt-3" shadow="never" data-testid="simple-review">
-    <h2 class="srvf-section-title">提交发布审核</h2>
+  <el-card
+    v-if="pending || receipt || storageBlocked"
+    class="srvf-panel mt-3"
+    shadow="never"
+    data-testid="simple-review"
+  >
+    <h2 class="srvf-section-title">核对历史送审结果</h2>
     <p class="my-2">
       核对已保存的活动安排后提交。审核期间不能修改草稿，审核通过后才会发布。
     </p>
@@ -450,7 +455,11 @@ onBeforeUnmount(() => {
       <p class="my-2">当前审核：{{ reviewLabel(draft.review) }}</p>
       <el-button
         v-if="
-          canPrepare && !opened && !pending?.receipt && !pending?.keyConflict
+          pending &&
+          canPrepare &&
+          !opened &&
+          !pending?.receipt &&
+          !pending?.keyConflict
         "
         type="primary"
         :loading="busy"

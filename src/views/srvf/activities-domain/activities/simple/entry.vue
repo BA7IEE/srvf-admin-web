@@ -2,7 +2,7 @@
 import { h, onMounted, onBeforeUnmount, ref, computed, watch } from "vue";
 import { useDocumentVisibility } from "@vueuse/core";
 import { forEachVisible } from "@/srvf-kit/utils/page-reads";
-import { useRouter } from "vue-router";
+import { onBeforeRouteLeave, useRouter } from "vue-router";
 import { addDialog, closeDialog } from "@/components/ReDialog";
 import { hasPerms } from "@/utils/auth";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
@@ -263,11 +263,19 @@ async function load() {
   }
 }
 
+const form = ref<InstanceType<typeof CreateForm>>();
+// App clears all dialogs in its global guard. Decide before the dialog unmounts.
+onBeforeRouteLeave(async to => {
+  if (!dialogOpen.value) return true;
+  if (to.path !== "/login" && !(await form.value?.confirmClose())) return false;
+  dialogOpen.value = false;
+  return true;
+});
+
 function openCreate() {
   if (dialogOpen.value || !userId.value || error.value || !canCreate.value)
     return;
   dialogOpen.value = true;
-  const form = ref<InstanceType<typeof CreateForm>>();
   addDialog({
     title: "新建活动",
     width: "min(1040px, calc(100vw - 32px))",
@@ -277,8 +285,8 @@ function openCreate() {
     hideFooter: true,
     closeOnClickModal: false,
     closeOnPressEscape: false,
-    beforeClose: done => {
-      if (!form.value?.busy) done();
+    beforeClose: async done => {
+      if (await form.value?.confirmClose()) done();
     },
     closeCallBack: () => {
       dialogOpen.value = false;
@@ -288,8 +296,8 @@ function openCreate() {
       h(CreateForm, {
         ref: form,
         userId: userId.value,
-        onCancel: () => {
-          if (!form.value?.busy) closeDialog(options, index);
+        onCancel: async () => {
+          if (await form.value?.confirmClose()) closeDialog(options, index);
         },
         onCreated: id => {
           closeDialog(options, index);

@@ -6,7 +6,7 @@ import ts from "typescript";
 import { settlementReadPermission } from "../src/views/srvf/workbench/settlement-review/state.ts";
 
 // 执行实际队列权限筛选和 Vue 监听，把计时器、会话及网络换成可控的测试输入。
-function mount(t) {
+function mount(t, globalRead = true) {
   const user = vue.reactive({
     username: "A",
     roles: [],
@@ -48,6 +48,10 @@ function mount(t) {
   let poll;
   const modules = {
     vue,
+    "../../menu-access": {
+      ensureGlobalAccess: async () => {},
+      globalAllowed: code => globalRead && user.permissions.includes(code)
+    },
     "@vueuse/core": {
       createSharedComposable: setup => setup,
       useDocumentVisibility: () => visibility,
@@ -94,6 +98,7 @@ test("队列各取一条读取总数，正在读取时复用请求，单项失�
   const { todos, calls } = mount(t);
   const round = todos.refresh();
   assert.equal(todos.refresh(), round);
+  await vue.nextTick();
   assert.deepEqual(
     calls.map(({ api, query }) => [api, query]),
     [
@@ -119,8 +124,10 @@ test("队列各取一条读取总数，正在读取时复用请求，单项失�
 test("审核后强制刷新，较早的响应不能回填已经处理过的数量", async t => {
   const { todos, calls } = mount(t);
   const older = todos.refresh();
+  await vue.nextTick();
   const first = calls.splice(0);
   const latest = todos.refresh(true);
+  await vue.nextTick();
   calls[0].resolve(summary(0));
   for (const r of calls.slice(1)) r.resolve(total(0));
   await latest;
@@ -138,6 +145,7 @@ test("审核后强制刷新，较早的响应不能回填已经处理过的数�
 test("会话切换立即清空数量和摘要，后续只读取新账号可见的队列，隐藏窗口停止轮询", async t => {
   const { todos, calls, user, epoch, poll, visibility } = mount(t);
   const earlier = todos.refresh();
+  await vue.nextTick();
   const first = calls.splice(0);
   first[1].resolve(total(10));
   first[0].resolve(summary(4));
@@ -150,6 +158,7 @@ test("会话切换立即清空数量和摘要，后续只读取新账号可见�
   assert.equal(todos.summary.value, null);
   assert.equal(calls.length, 0);
   user.username = "B";
+  await vue.nextTick();
   assert.deepEqual(
     calls.map(r => r.api),
     ["summary", "settlements"]
@@ -174,4 +183,17 @@ test("会话切换立即清空数量和摘要，后续只读取新账号可见�
   calls[3].resolve(total(-1));
   await todos.refresh();
   assert.deepEqual(todos.counts.value, {});
+});
+
+test("仅有组织范围考勤读权不请求结算，保留其余审批队列", async t => {
+  const { calls, todos } = mount(t, false);
+  await vue.nextTick();
+  assert.deepEqual(
+    calls.map(r => r.api),
+    ["summary", "registrations", "publish"]
+  );
+  assert.deepEqual(
+    todos.queues.value.map(q => q.task),
+    ["registrations", "publish"]
+  );
 });
