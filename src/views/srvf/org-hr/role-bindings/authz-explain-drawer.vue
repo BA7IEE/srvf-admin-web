@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { bizErrorMessage } from "@/api/srvf-error";
 import { SrvfPermEmpty } from "@/srvf-kit";
-import { computed, nextTick, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import type { FormInstance, FormRules } from "element-plus";
 import { message } from "@/utils/message";
-import { hasPerms } from "@/utils/auth";
+import {
+  hasPerms,
+  isCurrentSessionEpoch,
+  recentSessionEpoch
+} from "@/utils/auth";
 import { getAdminMe } from "@/api/user";
-import { getUserOptions, type UserOptionItem } from "@/api/srvf-user";
+import { createPrincipalSearch } from "./utils/create-binding";
 import {
   explainAuthz,
   explainAuthzBatch,
@@ -30,8 +34,11 @@ defineOptions({
 const canExplain = hasPerms("authz.explain.decision");
 const canReadUsers = hasPerms("user.read.account");
 const loading = ref(false);
-const usersLoading = ref(false);
-const userOptions = ref<UserOptionItem[]>([]);
+const epoch = recentSessionEpoch.value;
+const users = createPrincipalSearch(
+  () => canExplain && canReadUsers && isCurrentSessionEpoch(epoch)
+);
+const selectedUser = ref<{ id: string; label: string }>();
 const result = ref<ExplainAuthzResult | null>(null);
 const formRef = ref<FormInstance>();
 
@@ -78,9 +85,18 @@ const actions = new Map([
   ["attendance.read.sheet", "查看考勤表"]
 ]);
 
+watch(
+  () => form.userId,
+  id => {
+    selectedUser.value = users.state.options.find(user => user.id === id);
+  },
+  { flush: "sync" }
+);
+
 function accountName(id: string) {
-  const user = userOptions.value.find(item => item.id === id);
-  if (user) return userLabel(user);
+  const user = users.state.options.find(item => item.id === id);
+  if (user) return user.label;
+  if (selectedUser.value?.id === id) return selectedUser.value.label;
   return id === currentUserId.value && id ? "当前登录账号" : "指定账号";
 }
 
@@ -99,12 +115,6 @@ const reasonLabel = computed(() => {
   return r ? (AUTHZ_REASON_LABEL[r] ?? "具体原因请查看诊断详情") : "—";
 });
 
-function userLabel(user: UserOptionItem) {
-  return user.label === user.username
-    ? user.label
-    : `${user.label}（${user.username}）`;
-}
-
 function applyInitial() {
   result.value = null;
 }
@@ -113,26 +123,17 @@ async function fillCurrentUserIfNeeded() {
   if (form.userId) return;
   try {
     const { code, data } = await getAdminMe();
-    if (code === 0) {
+    if (code === 0 && isCurrentSessionEpoch(epoch)) {
       currentUserId.value = data.userId;
-      form.userId = data.userId;
+      if (!form.userId) form.userId = data.userId;
     }
   } catch {
     // 当前身份获取失败时保留手填，不阻塞抽屉使用
   }
 }
 
-async function loadUserOptions() {
-  if (!canReadUsers || userOptions.value.length > 0) return;
-  usersLoading.value = true;
-  try {
-    const { code, data } = await getUserOptions({ limit: 100 });
-    if (code === 0) userOptions.value = data.items;
-  } catch {
-    // 无用户列表权限或接口失败时退化为 userId 手填
-  } finally {
-    usersLoading.value = false;
-  }
+function loadUserOptions(q = "") {
+  return users.search("USER", q);
 }
 
 function resetForm() {
@@ -402,22 +403,26 @@ onMounted(async () => {
         <el-select
           v-model="form.userId"
           filterable
+          remote
           clearable
-          :loading="usersLoading"
-          placeholder="请选择账号"
+          value-on-clear=""
+          :remote-method="loadUserOptions"
+          :loading="users.state.loading"
+          :no-data-text="
+            users.state.failed ? '读取失败，请重新搜索' : '没有匹配的账号'
+          "
+          :placeholder="
+            canReadUsers
+              ? '搜索用户名、昵称、邮箱或手机号'
+              : '可在诊断详情中填写账号编号'
+          "
           class="w-full"
         >
+          <template #label>{{ accountName(form.userId) }}</template>
           <el-option
-            v-if="
-              form.userId && !userOptions.some(user => user.id === form.userId)
-            "
-            :label="accountName(form.userId)"
-            :value="form.userId"
-          />
-          <el-option
-            v-for="user in userOptions"
+            v-for="user in users.state.options"
             :key="user.id"
-            :label="userLabel(user)"
+            :label="user.label"
             :value="user.id"
           />
         </el-select>

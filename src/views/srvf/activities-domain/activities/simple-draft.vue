@@ -1434,7 +1434,7 @@ onBeforeUnmount(() => {
               </p></el-descriptions-item
             >
             <el-descriptions-item v-else label="工时与贡献"
-              >暂未选择政策</el-descriptions-item
+              >按活动类型和考勤角色的默认规则计算</el-descriptions-item
             >
           </el-descriptions>
           <ActivitySetupLink

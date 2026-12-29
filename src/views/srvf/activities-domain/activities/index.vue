@@ -26,7 +26,7 @@ const phaseLabels: Record<string, string> = {
 };
 
 const {
-  canUpdate,
+  canEdit,
   canDelete,
   canPublish,
   canCancel,
@@ -252,7 +252,7 @@ onMounted(() => {
     </template>
     <template #operation="{ row, size }">
       <el-button
-        v-if="canUpdate"
+        v-if="canEdit(row)"
         class="reset-margin"
         link
         :size="size"
