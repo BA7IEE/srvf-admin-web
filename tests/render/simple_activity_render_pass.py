@@ -332,6 +332,14 @@ def main():
 
         page.get_by_role("button", name="编辑活动").click()
         field(page, "活动标题").fill("修改后取消")
+        for label, key in [("取消编辑并重新读取", "Enter"), ("返回活动列表", "Escape")]:
+            page.get_by_role("button", name=label, exact=True).first.click()
+            keep = page.get_by_role("button", name="继续编辑", exact=True)
+            expect(keep).to_be_focused()
+            page.keyboard.press(key)
+            expect(keep).to_be_hidden()
+            expect(field(page, "活动标题")).to_have_value("修改后取消")
+            assert not f.saves
         page.get_by_role("button", name="取消编辑并重新读取").click()
         page.get_by_role("button", name="放弃本次编辑", exact=True).click()
         expect(page.get_by_role("heading", name="周末急救培训", exact=True)).to_be_visible()

@@ -2,8 +2,7 @@
 import { useMediaQuery } from "@vueuse/core";
 import {
   activityVisibilityLabel,
-  gradeLabel,
-  registrationModeOptions
+  gradeLabel
 } from "../components/participation-settings";
 import { locationError } from "../utils/activity-defaults";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
@@ -19,6 +18,8 @@ import {
 } from "@/api/srvf-simple-activity";
 import {
   displayTime,
+  draftPoint,
+  draftRegistration,
   policyLine,
   reviewLabel,
   placeLabel,
@@ -529,8 +530,7 @@ onBeforeUnmount(() => {
               >{{ displayTime(preview.startAt) }} 至
               {{ displayTime(preview.endAt) }}</el-descriptions-item
             >
-            <el-descriptions-item label="录取方式"
-              >先到先得 ·
+            <el-descriptions-item label="活动名额">
               {{
                 preview.instance.capacity === null
                   ? "不限人数"
@@ -541,9 +541,7 @@ onBeforeUnmount(() => {
               gradeLabel(preview.instance.gradeCodes)
             }}</el-descriptions-item>
             <el-descriptions-item label="报名方式">{{
-              registrationModeOptions.find(
-                opt => opt.value === preview.instance.registrationModeCode
-              )?.label ?? "暂未设置"
+              draftRegistration(preview)
             }}</el-descriptions-item>
             <el-descriptions-item label="性别限制">{{
               preview.instance.genderRequirementCode === "male"
@@ -559,6 +557,11 @@ onBeforeUnmount(() => {
               >{{ preview.location }}（{{
                 visiblePlace
               }}）</el-descriptions-item
+            >
+            <el-descriptions-item
+              v-if="draftPoint(preview)"
+              label="具体集合点"
+              >{{ draftPoint(preview) }}</el-descriptions-item
             >
             <el-descriptions-item :span="narrow ? 1 : 2" label="场次安排"
               >{{ preview.session.name }} ·
@@ -601,7 +604,13 @@ onBeforeUnmount(() => {
                     )?.label
                   }}
                 </p>
-                <p v-if="place.inline?.instruction">
+                <p
+                  v-if="
+                    place.inline?.instruction &&
+                    (place.roleCode !== 'primary' ||
+                      place.inline.instruction.trim() !== draftPoint(preview))
+                  "
+                >
                   {{ place.inline.instruction }}
                 </p>
                 <details

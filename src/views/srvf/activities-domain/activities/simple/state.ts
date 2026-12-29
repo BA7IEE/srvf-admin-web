@@ -1,3 +1,4 @@
+import type { EffectiveComparisonDto } from "@/api/activity-effective";
 import type {
   ManagedChangeState,
   PublishReviewStatus,
@@ -163,6 +164,53 @@ export function markdownBody(content: unknown) {
     : "";
 }
 
+export function draftPoint(draft: AdminSimpleDraftResponseDto) {
+  if (draft.isOnline) return "";
+  return (
+    draft.locationSupplement?.trim() ||
+    draft.places
+      .find(place => place.roleCode === "primary")
+      ?.inline?.instruction?.trim() ||
+    ""
+  );
+}
+
+export function draftRegistration(draft: AdminSimpleDraftResponseDto) {
+  switch (draft.instance.registrationModeCode) {
+    case "admin_only":
+      return "由管理员安排";
+    case "invitation_only":
+      return "仅限邀请";
+    case "paused":
+      return "暂停报名";
+    case "open_apply":
+      return draft.allocationModeCode === "first_come"
+        ? "公开报名 · 先到先得"
+        : "公开报名";
+    default:
+      return "按活动报名设置，当前草稿未列明方式";
+  }
+}
+
+// 草稿读取仅用于比较。展示和确认必须使用同一次发布预览返回的安排。
+export function checkPublishPreview(
+  data: EffectiveComparisonDto,
+  saved: { sessionId?: string; point?: string }
+) {
+  if (!data.sessions?.length)
+    throw Error("未读到可发布的场次，请返回草稿核对安排。");
+  if (!saved.sessionId) return;
+  const session = data.sessions[0];
+  if (data.sessions.length !== 1 || session.sessionId !== saved.sessionId)
+    throw Error("场次与已保存的草稿不一致，请返回草稿核对。");
+  if (
+    saved.point &&
+    (data.overview.locationSupplement?.trim() !== saved.point ||
+      session.locationSupplement?.trim() !== saved.point)
+  )
+    throw Error("发布预览未能核实草稿中的具体集合点，请返回草稿核对。");
+}
+
 export function fieldsFromDraft(
   draft: AdminSimpleDraftResponseDto
 ): DraftFields {
@@ -172,10 +220,7 @@ export function fieldsFromDraft(
     endAt: beijingInput(draft.endAt),
     location: draft.location,
     isOnline: draft.isOnline ?? false,
-    locationSupplement:
-      draft.locationSupplement ??
-      draft.places.find(p => p.roleCode === "primary")?.inline?.instruction ??
-      "",
+    locationSupplement: draftPoint(draft),
     capacity: draft.instance.capacity,
     registrationDeadline: beijingInput(draft.instance.registrationDeadline),
     description: draft.instance.description ?? "",

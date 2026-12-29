@@ -3,8 +3,7 @@ import EffectiveAction from "./components/EffectiveAction.vue";
 import { useElementBounding, useMediaQuery } from "@vueuse/core";
 import {
   activityVisibilityLabel,
-  gradeLabel,
-  registrationModeOptions
+  gradeLabel
 } from "./components/participation-settings";
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import {
@@ -69,6 +68,8 @@ import {
   canKeepPreviousPlace,
   canEditPrimaryPlace,
   displayTime,
+  draftPoint,
+  draftRegistration,
   fieldsFromDraft,
   matchesTarget,
   recoveryStore,
@@ -696,44 +697,44 @@ async function beginEdit() {
   await load(true);
 }
 
+let confirmingLeave = false;
 async function confirmLeave() {
   if (registrationQuestions.value?.busy || departmentMetrics.value?.busy)
     return false;
   if (planner.value && !(await planner.value.confirmLeave())) return false;
   if (saving.value || checking.value || reviewState.value.busy) return false;
-  if (reviewState.value.pending) {
-    try {
-      await ElMessageBox.confirm(
-        "还有一笔提审需要核对。可回到本标签页继续确认；关闭标签页可能丢失恢复记录。确定离开？",
-        "离开活动详情",
-        {
-          confirmButtonText: "离开，稍后核对",
-          cancelButtonText: "留在此页",
-          type: "warning"
-        }
-      );
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  if (!dirty.value && !uncertainTarget.value && !questionsPending.value)
+  if (confirmingLeave) return false;
+  const pending = reviewState.value.pending;
+  if (
+    !pending &&
+    !dirty.value &&
+    !uncertainTarget.value &&
+    !questionsPending.value
+  )
     return true;
+  confirmingLeave = true;
   try {
     await ElMessageBox.confirm(
-      uncertainTarget.value
-        ? "保存结果尚未确认，离开后可用此详情链接重新读取。确定离开？"
-        : "尚有未保存的修改，确定放弃并离开编辑？",
-      "离开编辑",
+      pending
+        ? "还有一笔提审需要核对。可回到本标签页继续确认。关闭标签页可能丢失恢复记录，确定离开？"
+        : uncertainTarget.value
+          ? "保存结果尚未确认，离开后可用此详情链接重新读取。确定离开？"
+          : "尚有未保存的修改，确定放弃并离开编辑？",
+      pending ? "离开活动详情" : "离开编辑",
       {
-        confirmButtonText: "放弃本次编辑",
-        cancelButtonText: "继续编辑",
+        // Element Plus 默认聚焦确认键。只有明确选择离开才能丢弃本次输入。
+        confirmButtonText: pending ? "留在此页" : "继续编辑",
+        cancelButtonText: pending ? "离开，稍后核对" : "放弃本次编辑",
+        distinguishCancelAndClose: true,
+        closeOnClickModal: false,
         type: "warning"
       }
     );
-    return true;
-  } catch {
     return false;
+  } catch (action) {
+    return action === "cancel";
+  } finally {
+    confirmingLeave = false;
   }
 }
 function focusSummary() {
@@ -743,10 +744,12 @@ function focusSummary() {
     draftHeading.value?.focus({ preventScroll: true });
   });
 }
-async function cancelEdit() {
-  if (!(await confirmLeave())) return;
+async function reloadSummary() {
   await load();
   focusSummary();
+}
+async function cancelEdit() {
+  if (await confirmLeave()) await reloadSummary();
 }
 
 async function verifyAccount() {
@@ -1068,7 +1071,7 @@ onBeforeUnmount(() => {
           @direct-available="canPublish = $event"
           @review-available="canSubmit = $event"
           @invalid="invalidateAccount"
-          @done="load()"
+          @done="reloadSummary"
         />
       </template>
       <template #overview>
@@ -1453,11 +1456,9 @@ onBeforeUnmount(() => {
               :label="draft.isOnline ? '线上参与方式' : '地图标准地址'"
               >{{ draft.location }}</el-descriptions-item
             >
-            <el-descriptions-item
-              v-if="draft.locationSupplement && !draft.isOnline"
-              label="具体集合点"
-              >{{ draft.locationSupplement }}</el-descriptions-item
-            >
+            <el-descriptions-item v-if="draftPoint(draft)" label="具体集合点">{{
+              draftPoint(draft)
+            }}</el-descriptions-item>
             <el-descriptions-item label="活动可见范围">{{
               activityVisibilityLabel(draft.instance.visibilityCode) ??
               "无法识别"
@@ -1516,9 +1517,9 @@ onBeforeUnmount(() => {
             :label-width="narrow ? 116 : 168"
             border
           >
-            <el-descriptions-item label="录取方式"
-              >先到先得，满额后可以候补</el-descriptions-item
-            >
+            <el-descriptions-item label="报名方式">{{
+              draftRegistration(draft)
+            }}</el-descriptions-item>
             <el-descriptions-item label="名额">{{
               draft.session.capacity ?? "不限人数"
             }}</el-descriptions-item>
@@ -1526,11 +1527,6 @@ onBeforeUnmount(() => {
               >{{ draft.position.name }} ·
               {{ draft.position.capacity ?? "不限" }} 人</el-descriptions-item
             >
-            <el-descriptions-item label="报名方式">{{
-              registrationModeOptions.find(
-                option => option.value === draft.instance.registrationModeCode
-              )?.label ?? "暂未设置"
-            }}</el-descriptions-item>
             <el-descriptions-item label="队员等级限制">{{
               gradeLabel(draft.instance.gradeCodes)
             }}</el-descriptions-item>
