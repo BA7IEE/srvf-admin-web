@@ -131,6 +131,7 @@ const positions = ref<{ name: string; code: string }[]>([]);
 const remainingPositions = ref(0);
 const error = ref(""),
   notice = ref("");
+const canSubmit = ref(false);
 const pending = computed(() => props.detail.publishReview.status === "pending");
 const creationOrganizationId = ref<string>();
 // 父页已核对当前发起人。用创建权续编时，原承办组织还须在本人可发起范围内。
@@ -499,8 +500,7 @@ async function perform(kind: "save" | "submit" | "position") {
       stale.value = true;
       error.value = "暂时无法核对保存结果，请刷新状态，先不要重复提交。";
     } else if (editing.value === "metric" && status === 403)
-      error.value =
-        "你没有设置成果要求的权限。请让超级管理员在电脑端打开这份草稿，选好后再由本组织有发布权限的人发布。";
+      error.value = "你没有设置成果要求的权限。请联系管理员核对本人权限。";
     else
       error.value =
         e instanceof DraftIssue
@@ -900,12 +900,27 @@ async function refresh() {
       <EffectiveAction
         v-if="!pending && !detail.publishReview.emergencyDraft"
         :id="id"
+        status-code="draft"
+        :user-id="userId"
+        :member-id="detail.initiator?.id"
+        :version="activity.updatedAt"
         :disabled="needsProtection || !total || !ready || stale"
+        @review-available="canSubmit = $event"
+        @invalid="refresh"
         @done="refresh"
       />
-      <p v-if="!pending && !detail.publishReview.emergencyDraft">
-        保存后由本组织有发布权限的人核对并发布。
-      </p>
+      <el-button
+        v-if="
+          canSubmit &&
+          editable &&
+          !addingFromSingle &&
+          !detail.publishReview.emergencyDraft
+        "
+        :disabled="needsProtection || !total || !ready"
+        type="primary"
+        @click="perform('submit')"
+        >提交发布审核</el-button
+      >
       <el-button :disabled="busy" @click="refresh">刷新状态</el-button>
     </div>
   </div>

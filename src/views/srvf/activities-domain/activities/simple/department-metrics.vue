@@ -169,9 +169,7 @@ async function save() {
 <template>
   <el-card class="mt-3" shadow="never">
     <h2 class="srvf-section-title mb-2!">成果要求</h2>
-    <p class="mb-2">
-      发起人还没有选好成果要求时，可以在这里帮他补上。已有的选择会保留。
-    </p>
+    <p class="mb-2">可在这里补充本次活动的成果要求。已有的选择会保留。</p>
     <p v-if="disabled" class="mb-2">请先处理上方的修改。</p>
     <p
       v-if="

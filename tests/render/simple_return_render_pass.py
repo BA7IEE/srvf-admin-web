@@ -48,6 +48,7 @@ class ReturnFixture(ReviewFixture):
             data = self.summary()
             if self.note_mode == 'wrong-activity': data['activity']['id'] = 'another-activity'
             if self.note_mode == 'wrong-org': data['activity']['organizationId'] = 'another-organization'
+            if self.note_mode == 'new-initiator': data['initiator'] = {'id': 'new-member'}
             if self.note_mode == 'wrong-review': data['publishReview']['latestRequestId'] = 'another-review'
             if self.note_mode == 'changed-status': data['publishReview']['status'] = 'approved'
             if self.note_mode == 'hold':
@@ -109,11 +110,24 @@ def main():
             reset(); f.note_mode=mode; page.reload()
             expect(note.get_by_role('alert')).to_be_visible()
             expect(note).not_to_contain_text(NOTE)
+            expect(note).not_to_contain_text("退回")
+            expect(page.get_by_role("button", name="按意见修改草稿", exact=True)).to_have_count(0)
+            expect(page.get_by_test_id("simple-draft")).not_to_contain_text("审核已退回")
             assert not f.posts and not records()
             f.note_mode='ok'
-            note.get_by_role('button',name='重新读取退回原因',exact=True).click()
+            note.get_by_role('button',name='重新核对审核记录',exact=True).click()
             expect(note).to_contain_text(NOTE)
         print('PASS 403/404 and activity/organization/review/status mismatches hide reason; explicit retry recovers without new intent')
+
+        reset(); f.note_mode='403'; page.reload()
+        expect(note.get_by_role('alert')).to_be_visible()
+        f.note_mode='new-initiator'
+        note.get_by_role('button',name='重新核对审核记录',exact=True).click()
+        expect(page.get_by_role('button',name='重新加载草稿',exact=True)).to_be_visible()
+        expect(page.get_by_test_id('simple-draft')).not_to_contain_text(NOTE)
+        expect(page.get_by_test_id('simple-draft')).not_to_contain_text(f.draft['title'])
+        assert not f.posts
+        print('PASS a different initiator on reread invalidates both the old draft and the returned note')
 
         reset(); f.note=None; page.reload()
         expect(note).to_contain_text('未提供可显示的退回原因')
@@ -122,8 +136,8 @@ def main():
         expect(note.get_by_role('alert')).to_be_visible()
         f.note_mode='hold'
         with page.expect_request(lambda r: urlsplit(r.url).path == f'/api/app/v1/my/managed-activities/{ID}'):
-            note.get_by_role('button',name='重新读取退回原因',exact=True).click()
-        expect(note).to_contain_text('正在读取退回原因')
+            note.get_by_role('button',name='重新核对审核记录',exact=True).click()
+        expect(note).to_contain_text('正在核对审核记录')
         f.user='another-user'
         f.release_note()
         expect(page.get_by_test_id('simple-draft')).to_contain_text('登录信息已改变')
@@ -196,6 +210,8 @@ def main():
         expect(page.get_by_test_id('simple-draft')).not_to_contain_text(NOTE)
         readonly = browser.new_context(service_workers='block')
         rf = ReturnFixture(); rf.reset(); rf.returned(); rf.permissions=['activity.create.record']
+        # Creation permission alone is insufficient without this draft's organization.
+        rf.org_mode = 'empty'
         readonly.route('**/api/**',rf.route)
         rp = readonly.new_page(); rp.set_default_timeout(10000)
         rp.on('pageerror',lambda e:errors.append(str(e)))
@@ -208,8 +224,16 @@ def main():
         expect(rp.get_by_role('button',name='编辑活动',exact=True)).to_have_count(0)
         expect(rp.get_by_role('button',name='按意见修改草稿',exact=True)).to_have_count(0)
         assert not rf.saves and not rf.posts
+        rf.org_mode = 'ok'
+        rp.reload()
+        expect(rp.get_by_test_id('returned-review')).to_contain_text(NOTE)
+        expect(rp.get_by_role('button',name='按意见修改草稿',exact=True)).to_be_enabled()
+        expect(rp.get_by_role('button',name='编辑活动',exact=True)).to_be_enabled()
+        expect(rp.get_by_role('button',name='添加场次和岗位',exact=True)).to_have_count(0)
+        expect(rp.get_by_role('button',name='调整组织和类型',exact=True)).to_have_count(0)
+        assert not rf.saves and not rf.posts
         readonly.close()
-        print('PASS member can read their return note without acquiring update/reviewer permissions; edit actions remain unavailable')
+        print('PASS returned note is readable without update/reviewer permissions; own simple edit requires creation scope, other updates remain unavailable')
         reset(); page.set_viewport_size({'width':390,'height':844})
         expect(note).to_contain_text(NOTE)
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')

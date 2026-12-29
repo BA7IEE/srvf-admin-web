@@ -1,4 +1,5 @@
-import { h } from "vue";
+import { h, watch } from "vue";
+import { isCurrentSessionEpoch, recentSessionEpoch } from "@/utils/auth";
 import { ElMessageBox } from "element-plus";
 import { deviceDetection } from "@pureadmin/utils";
 import { message } from "@/utils/message";
@@ -10,6 +11,8 @@ import PublishConfirm, {
 } from "../publish-confirm.vue";
 import {
   publishActivity,
+  getActivity,
+  type ActivityItem,
   completeActivity,
   cancelActivity,
   activityBizErrorMessage
@@ -78,36 +81,42 @@ export function openPublishDialog(
  * @param onDone 完结成功后的回调
  */
 export function openCompleteDialog(
-  target: Pick<ActivityLifecycleTarget, "id" | "title">,
+  target: Pick<ActivityItem, "id" | "title" | "updatedAt" | "statusCode">,
   onDone: () => void
 ) {
-  ElMessageBox.confirm(
-    h("div", { class: "leading-6" }, [
-      h("p", `确定要完结活动「${target.title}」吗？`),
-      h(
-        "p",
-        { class: "mt-2 font-medium" },
-        "有考勤记录的场次，请先在手机端核对并锁定考勤，提交结算。时长入账后再完结活动。"
-      ),
-      h(
-        "p",
-        { class: "mt-2" },
-        "完结后不能再补签退、作废打卡或补录到场队员，也不能再报名或通过待审报名。已入账的时长和贡献值不变。"
-      )
-    ]),
-    "完结活动",
-    {
-      confirmButtonText: "确定完结",
-      cancelButtonText: "再想想",
-      type: "warning"
-    }
+  const epoch = recentSessionEpoch.value;
+  void confirmActivityAction(target, () =>
+    ElMessageBox.confirm(
+      h("div", { class: "leading-6" }, [
+        h("p", `确定要完结活动「${target.title}」吗？`),
+        h(
+          "p",
+          { class: "mt-2 font-medium" },
+          "有考勤记录的场次，请先在手机端核对并锁定考勤，提交结算。时长入账后再完结活动。"
+        ),
+        h(
+          "p",
+          { class: "mt-2" },
+          "完结后不能再补签退、作废打卡或补录到场队员，也不能再报名或通过待审报名。已入账的时长和贡献值不变。"
+        )
+      ]),
+      "完结活动",
+      {
+        confirmButtonText: "确定完结",
+        cancelButtonText: "再想想",
+        type: "warning"
+      }
+    )
   )
-    .then(async () => {
+    .then(async confirmed => {
+      if (!confirmed || !isCurrentSessionEpoch(epoch)) return;
       try {
         await completeActivity(target.id);
+        if (!isCurrentSessionEpoch(epoch)) return;
         message("活动已完结", { type: "success" });
         onDone();
       } catch (error: unknown) {
+        if (!isCurrentSessionEpoch(epoch)) return;
         // 保留接口给出的具体结算阻止原因，不能笼统提示刷新重试。
         message(bizErrorMessage(error, "完结失败，请先核对考勤和结算状态"), {
           type: "error"
@@ -118,40 +127,78 @@ export function openCompleteDialog(
     .catch(() => {});
 }
 
+// 弹框挂在业务页外，只有操作中的确认框才监听换号。旧会话的确认不能沿用。
+export async function confirmActivityAction<T>(
+  target: Pick<ActivityItem, "id" | "updatedAt" | "statusCode">,
+  open: () => Promise<T>
+) {
+  const epoch = recentSessionEpoch.value;
+  if (!isCurrentSessionEpoch(epoch)) return;
+  const stop = watch(recentSessionEpoch, () => ElMessageBox.close(), {
+    once: true,
+    flush: "sync"
+  });
+  const result = await open()
+    .catch(() => null)
+    .finally(stop);
+  if (!result || !isCurrentSessionEpoch(epoch)) return;
+  if (["draft", "archived", "cancelled"].includes(target.statusCode)) {
+    // 仅点击确认时重读所选记录，不按列表逐行查询。
+    const latest = await getActivity(target.id).catch(() => null);
+    if (!isCurrentSessionEpoch(epoch)) return;
+    if (
+      !latest ||
+      latest.data.updatedAt !== target.updatedAt ||
+      latest.data.statusCode !== target.statusCode
+    ) {
+      message("活动状态或权限已改变，请刷新列表核对。", { type: "warning" });
+      return;
+    }
+  }
+  return result;
+}
+
 /** 列表和详情共用；退出弹窗不发送请求。 */
 export function openCancelDialog(
-  target: Pick<ActivityLifecycleTarget, "id" | "title">,
+  target: Pick<ActivityItem, "id" | "title" | "updatedAt" | "statusCode">,
   onDone: () => void
 ) {
   const { id, title } = target;
-  ElMessageBox.prompt(
-    h("div", { class: "leading-6" }, [
-      h("p", `即将取消活动「${title}」。`),
-      h(
-        "p",
-        "确认后，活动状态将变为「已取消」，报名将关闭。已有报名可能被取消，报名者可能收到活动取消通知。原因可不填。"
-      )
-    ]),
-    "取消这场活动",
-    {
-      confirmButtonText: "确认取消活动",
-      cancelButtonText: "返回，不取消",
-      confirmButtonClass: "el-button--danger",
-      autofocus: false,
-      closeOnClickModal: false,
-      type: "warning",
-      inputType: "textarea",
-      inputPlaceholder: "取消原因（选填，最多 500 字）",
-      inputValidator: (value: string) =>
-        !value || value.length <= 500 || "取消原因不能超过 500 字"
-    }
+  const epoch = recentSessionEpoch.value;
+  void confirmActivityAction(target, () =>
+    ElMessageBox.prompt(
+      h("div", { class: "leading-6" }, [
+        h("p", `即将取消活动「${title}」。`),
+        h(
+          "p",
+          "确认后，活动状态将变为「已取消」，报名将关闭。已有报名可能被取消，报名者可能收到活动取消通知。原因可不填。"
+        )
+      ]),
+      "取消这场活动",
+      {
+        confirmButtonText: "确认取消活动",
+        cancelButtonText: "返回，不取消",
+        confirmButtonClass: "el-button--danger",
+        autofocus: false,
+        closeOnClickModal: false,
+        type: "warning",
+        inputType: "textarea",
+        inputPlaceholder: "取消原因（选填，最多 500 字）",
+        inputValidator: (value: string) =>
+          !value || value.length <= 500 || "取消原因不能超过 500 字"
+      }
+    )
   )
-    .then(async ({ value }) => {
+    .then(async result => {
+      if (!result || !isCurrentSessionEpoch(epoch)) return;
+      const { value } = result;
       try {
         await cancelActivity(id, value ? { cancelReason: value } : {});
+        if (!isCurrentSessionEpoch(epoch)) return;
         message("活动已取消", { type: "success" });
         onDone();
       } catch (error: unknown) {
+        if (!isCurrentSessionEpoch(epoch)) return;
         message(activityBizErrorMessage(error, "取消活动失败"), {
           type: "error"
         });

@@ -44,6 +44,7 @@ export const getSimpleDraft = (id: string) =>
  * Pinned DTO/controller: srvf-nest-api 923c6c57. Only this projection is consumed.
  */
 export type ManagedActivityReviewContext = {
+  initiator: { id: string } | null;
   activity: { id: string; organizationId: string; statusCode: string };
   publishReview: {
     latestRequestId: string | null;

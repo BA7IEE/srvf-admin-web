@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from "vue";
+import { ref, computed, watch, nextTick, onBeforeUnmount } from "vue";
 import { ElMessageBox } from "element-plus";
 import { message } from "@/utils/message";
-import { hasPerms } from "@/utils/auth";
+import {
+  hasPerms,
+  recentSessionEpoch,
+  isCurrentSessionEpoch
+} from "@/utils/auth";
+import { getAdminMe } from "@/api/user";
+import { getManagedChangeState } from "@/api/srvf-activity-publish-review";
+import { getSimpleDraft } from "@/api/srvf-simple-activity";
 import { bizErrorMessage } from "@/api/srvf-error";
 import {
   audience,
@@ -19,12 +26,22 @@ import {
 import ActivityLocationField from "./ActivityLocationField.vue";
 import type { LocationSelection } from "./participation-settings";
 const props = defineProps<{
-  id?: string;
+  id: string;
+  statusCode: string;
+  userId?: string;
+  memberId?: string | null;
+  simple?: boolean;
+  editing?: boolean;
   disabled?: boolean;
   version?: string;
 }>();
-const emit = defineEmits<{ done: [] }>();
-const items = ref<EffectiveTargetDto[]>([]);
+const emit = defineEmits<{
+  done: [];
+  invalid: [];
+  reviewAvailable: [available: boolean];
+  directAvailable: [available: boolean];
+}>();
+const available = ref<EffectiveTargetDto>();
 const target = ref<EffectiveTargetDto>();
 const review = ref<{
   data: EffectiveComparisonDto;
@@ -37,34 +54,119 @@ const scope = ref(""),
   unknown = ref(false);
 const initial = computed(() => target.value?.statusCode === "draft");
 let generation = 0;
+const epoch = recentSessionEpoch.value;
+function clear() {
+  generation++;
+  busy.value = false;
+  target.value = available.value = undefined;
+  review.value = form.value = undefined;
+  unknown.value = false;
+  error.value = "";
+  emit("reviewAvailable", false);
+  emit("directAvailable", false);
+}
+const current = (round: number) =>
+  round === generation && isCurrentSessionEpoch(epoch);
 async function refresh() {
-  const round = ++generation;
-  items.value = [];
-  if (!hasPerms("activity.publish.record")) return;
+  clear();
+  const round = generation;
+  const draft = props.statusCode === "draft";
+  if (
+    !current(round) ||
+    !props.id ||
+    (draft
+      ? !props.userId || !props.memberId
+      : props.statusCode !== "published")
+  )
+    return;
+  if (!hasPerms("activity.publish.record")) {
+    emit("reviewAvailable", draft);
+    return;
+  }
   try {
-    const list = props.id
-      ? await api.AdminActivityPublishReviewsControllerGetEffectiveTarget(
-          props.id
-        )
-      : await api.AdminActivityPublishReviewsControllerListEffectiveDrafts();
-    if (round === generation) items.value = list.data.items;
+    const { data } =
+      await api.AdminActivityPublishReviewsControllerGetEffectiveTarget(
+        props.id
+      );
+    if (!current(round)) return;
+    if (data.items.length === 0) {
+      emit("reviewAvailable", draft);
+      return;
+    }
+    const row = data.items[0];
+    if (
+      data.items.length !== 1 ||
+      row.activityId !== props.id ||
+      row.statusCode !== props.statusCode
+    )
+      throw new Error();
+    available.value = row;
+    emit("directAvailable", draft);
   } catch {
-    if (round === generation) error.value = "未能读取发布权限，请刷新重试。";
+    if (current(round)) error.value = "未能核对发布范围。";
   }
 }
 watch(
-  () => [props.id, props.version],
-  () => {
-    target.value = undefined;
-    void refresh();
-  },
-  { immediate: true }
+  () => [
+    props.id,
+    props.statusCode,
+    props.userId,
+    props.memberId,
+    props.version,
+    hasPerms("activity.publish.record")
+  ],
+  refresh,
+  { immediate: true, flush: "sync" }
 );
+watch(recentSessionEpoch, clear, { flush: "sync" });
+onBeforeUnmount(() => {
+  generation++;
+});
+
+// 只有在发起人已核实的详情页才读取单条候选。预览和生效前重读本人及版本，
+// 既有确认请求结果未知时只允许同账号以原操作号取回结果。
+async function verifyDraft(round: number) {
+  const me = await getAdminMe();
+  if (!current(round)) return false;
+  if (
+    me.code !== 0 ||
+    !me.data?.memberId ||
+    me.data.memberId !== props.memberId ||
+    me.data.userId !== props.userId
+  )
+    return false;
+  if (unknown.value) return true;
+  if (props.simple) {
+    const { code, data } = await getSimpleDraft(props.id);
+    return (
+      code === 0 &&
+      data.activityId === props.id &&
+      data.statusCode === "draft" &&
+      data.review?.status !== "pending" &&
+      data.draftHash === props.version
+    );
+  }
+  const { code, data } = await getManagedChangeState(props.id);
+  return (
+    code === 0 &&
+    data.activity.id === props.id &&
+    data.activity.statusCode === "draft" &&
+    data.initiator?.id === me.data.memberId &&
+    data.publishReview.status !== "pending" &&
+    data.activity.updatedAt === props.version
+  );
+}
 let opener: HTMLElement | undefined;
 let confirming = false;
 const closing = ref(false);
 function open(row: EffectiveTargetDto, event: MouseEvent) {
-  if (busy.value || props.disabled) return;
+  if (
+    busy.value ||
+    props.disabled ||
+    row !== available.value ||
+    !isCurrentSessionEpoch(epoch)
+  )
+    return;
   closing.value = false;
   opener =
     event.currentTarget instanceof HTMLElement
@@ -159,7 +261,17 @@ async function proceed() {
     return;
   busy.value = true;
   error.value = "";
+  const round = generation;
+  let sent = false;
   try {
+    if (initial.value && !(await verifyDraft(round))) {
+      if (current(round)) {
+        clear();
+        emit("invalid");
+      }
+      return;
+    }
+    if (!current(round) || props.disabled || target.value !== t) return;
     if (!review.value) {
       const dto = requestFor(t, scope.value, form.value);
       const { data } =
@@ -167,7 +279,13 @@ async function proceed() {
           t.activityId,
           dto
         );
-      if (target.value !== t) return;
+      if (!current(round) || target.value !== t) return;
+      if (
+        data.activityId !== t.activityId ||
+        data.statusCode !== t.statusCode ||
+        !data.snapshotHash
+      )
+        throw new Error("活动已改变，请重新读取。");
       review.value = {
         data,
         command: {
@@ -178,19 +296,30 @@ async function proceed() {
         }
       };
     } else {
-      await api.AdminActivityPublishReviewsControllerConfirmEffective(
-        t.activityId,
-        review.value.command
-      );
+      sent = true;
+      const { data } =
+        await api.AdminActivityPublishReviewsControllerConfirmEffective(
+          t.activityId,
+          review.value.command
+        );
+      if (!current(round) || target.value !== t) return;
+      if (data.activityId !== t.activityId || !data.receiptId)
+        throw new Error();
       message(initial.value ? "活动已发布" : "安排已生效", { type: "success" });
-      target.value = undefined;
+      clear();
       emit("done");
-      void refresh();
     }
   } catch (e) {
-    const response = (e as { response?: { data?: { code?: number } } })
-      .response;
-    unknown.value = !!review.value && !response;
+    if (!current(round) || target.value !== t) return;
+    const response = (
+      e as { response?: { status?: number; data?: { code?: number } } }
+    ).response;
+    if (response?.status === 403 || response?.status === 404) {
+      clear();
+      emit("invalid");
+      return;
+    }
+    unknown.value = unknown.value || (sent && !response);
     if (response?.data?.code === 20144) {
       review.value = undefined;
       error.value = "活动或名单有变化，输入已保留，请重新核对最新差异。";
@@ -201,34 +330,23 @@ async function proceed() {
           ? e.message
           : bizErrorMessage(e, "无法完成操作，请检查内容和权限。");
   } finally {
-    busy.value = false;
+    if (current(round)) busy.value = false;
   }
 }
 </script>
 <template>
-  <template v-if="items.length">
-    <el-button
-      v-if="id"
-      :disabled="disabled"
-      :type="items[0].statusCode === 'draft' ? 'primary' : 'default'"
-      @click="open(items[0], $event)"
-      >{{
-        items[0].statusCode === "draft" ? "核对并发布" : "调整时间、地点或名额"
-      }}</el-button
-    >
-    <details v-else class="my-3">
-      <summary class="cursor-pointer">
-        可发布的草稿 · {{ items.length }}
-      </summary>
-      <el-button
-        v-for="row in items"
-        :key="row.activityId"
-        class="mt-2"
-        @click="open(row, $event)"
-        >{{ row.title }} · {{ row.organizationName }}</el-button
-      >
-    </details>
-  </template>
+  <el-button
+    v-if="available && !editing"
+    :disabled="disabled"
+    :type="available.statusCode === 'draft' ? 'primary' : 'default'"
+    @click="open(available, $event)"
+    >{{
+      available.statusCode === "draft" ? "核对并发布" : "调整时间、地点或名额"
+    }}</el-button
+  >
+  <span v-else-if="error && !editing" role="alert">
+    {{ error }}<el-button link @click="refresh">重新核对</el-button>
+  </span>
   <el-dialog
     v-if="target && form"
     :model-value="!closing"

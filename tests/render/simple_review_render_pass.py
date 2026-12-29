@@ -101,10 +101,10 @@ class ReviewFixture(Fixture):
 def main():
     SHOTS.mkdir(exist_ok=True, parents=True)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=os.environ.get("RP_CHROMIUM", "/usr/bin/chromium"), headless=True, args=['--no-sandbox'])
+        browser = pw.chromium.launch(executable_path=os.environ.get("RP_CHROMIUM", "/usr/bin/chromium"), headless=True)
         context = browser.new_context(timezone_id='America/Los_Angeles', service_workers='block')
         f = ReviewFixture(); f.reset()
-        context.route('**/api/**', f.route)
+        context.route('**/*', lambda r: f.route(r) if urlsplit(r.request.url).netloc == urlsplit(BASE).netloc else r.abort('blockedbyclient'))
         page = context.new_page()
         page.set_default_timeout(10000)
         errors=[]; page.on('pageerror',lambda e: errors.append(str(e)))
@@ -134,8 +134,9 @@ def main():
         assert f.permissions == ['activity.create.record','activity.update.record']
         page.get_by_role('button',name='编辑活动',exact=True).click()
         field(page,'活动标题').fill('未保存的标题')
-        expect(card.get_by_role('button',name='核对并提交审核',exact=True)).to_be_disabled()
-        expect(card.get_by_text('请先保存或取消本次编辑，再核对提审。',exact=True)).to_be_visible()
+        expect(card.get_by_role('button',name='核对并提交审核',exact=True,include_hidden=True)).to_be_disabled()
+        expect(card.get_by_role('button',name='核对并提交审核',exact=True)).to_have_count(0)
+        expect(page.get_by_text('保存后可以核对并提交审核。',exact=False)).to_be_visible()
         page.get_by_role('button',name='取消编辑并重新读取',exact=True).click()
         page.get_by_role('button',name='放弃本次编辑',exact=True).click()
         ready(); assert not f.posts

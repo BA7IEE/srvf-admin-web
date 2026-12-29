@@ -297,7 +297,7 @@ export function useLegacyDraftEditor(detail: ManagedChangeState) {
   );
 }
 
-/** 部门编辑必须有明确的非本人归属，不能把本人详情读取失败当作跨账号。 */
+/** 旧版草稿和组织调整也只接受已核对的发起人，部门权限不能证明归属。 */
 export function departmentEditAllowed(
   actorMemberId: string | null | undefined,
   initiatorMemberId: string | null | undefined,
@@ -305,7 +305,7 @@ export function departmentEditAllowed(
 ) {
   if (initiatorMemberId === undefined) return false;
   const own = !!actorMemberId && initiatorMemberId === actorMemberId;
-  return selection === "department" ? !own : own;
+  return selection !== "department" && own;
 }
 
 export function templateHasOverrides(

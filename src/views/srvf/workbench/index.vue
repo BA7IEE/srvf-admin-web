@@ -6,6 +6,7 @@ import {
   showEntry
 } from "@/views/srvf/menu-access";
 import RegistrationAttachmentsButton from "@/views/srvf/activities-domain/registrations/attachments-button.vue";
+import { visibleRecent } from "@/srvf-kit/composables/useSrvfGlobalSearch";
 import { preferredQueue } from "./utils/queue-selection";
 import { useApprovalTodos } from "./utils/todos";
 import { computed, ref, watch, onMounted } from "vue";
@@ -111,7 +112,9 @@ function quickCreate(action: { path: string }) {
 
 /** 最近访问（与全局搜索 Ctrl/Cmd+K 同一份数据;点击回到上次看的实体） */
 const recents = useSrvfRecentsStoreHook();
-const recentItems = computed(() => recents.items.slice(0, 8));
+const recentItems = computed(() =>
+  recents.items.filter(visibleRecent).slice(0, 8)
+);
 const RECENT_TYPE_LABEL: Record<SrvfRecentEntity["type"], string> = {
   member: "队员",
   activity: "活动",
@@ -120,7 +123,7 @@ const RECENT_TYPE_LABEL: Record<SrvfRecentEntity["type"], string> = {
 };
 
 function openRecent(item: SrvfRecentEntity) {
-  if (!recents.contains(item)) return;
+  if (!recents.contains(item) || !visibleRecent(item)) return;
   if (item.routeName) {
     useMultiTagsStoreHook().handleTags("push", {
       path: item.path,

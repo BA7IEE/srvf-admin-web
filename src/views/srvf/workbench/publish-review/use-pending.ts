@@ -1,5 +1,12 @@
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
-import { hasPerms } from "@/utils/auth";
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  watch
+} from "vue";
+import { hasPerms, recentSessionEpoch } from "@/utils/auth";
 import {
   getPendingPublishReviews,
   type PublishReview
@@ -46,6 +53,17 @@ export function usePendingPublishReviews() {
       if (round === generation) loading.value = false;
     }
   }
+  watch(
+    [recentSessionEpoch, canRead],
+    () => {
+      generation++;
+      loading.value = false;
+      rows.value = [];
+      pagination.total = 0;
+      error.value = "";
+    },
+    { flush: "sync" }
+  );
   onMounted(() => load());
   onBeforeUnmount(() => {
     generation++;

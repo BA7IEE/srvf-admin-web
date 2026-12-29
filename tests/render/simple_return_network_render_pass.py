@@ -165,6 +165,7 @@ class Gateway:
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.origin = f"http://127.0.0.1:{self.server.server_port}"
+        self.fixture.origin = self.origin
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
 
     def start(self):
@@ -342,7 +343,11 @@ def run_case(browser, mode):
         archived = records(page, "srvf:simple-review-receipt:")
         assert len(archived) == 2 and any(x["body"] == second and x["receipt"]["id"] == before_receipt["reviews"][1]["id"] for x in archived)
         page.reload()
-        expect(card).to_contain_text("当前审核：审核中")
+        # A fully received decision no longer needs a recovery form after reload.
+        summary = page.get_by_test_id("simple-draft").locator(".detail-compact .el-descriptions")
+        expect(summary.get_by_role("cell", name="审核中", exact=True)).to_be_visible()
+        expect(page.get_by_test_id("simple-next-step")).to_contain_text("审核中不代表活动已发布")
+        expect(page.get_by_role("button", name="核对并提交审核", exact=True)).to_have_count(0)
         assert not records(page)
         final = gateway.state()
         assert final["posts"] == [first, second, second]

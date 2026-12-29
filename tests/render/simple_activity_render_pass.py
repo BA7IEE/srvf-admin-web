@@ -8,6 +8,7 @@ This is not a live backend integration test. Covers template defaults, new locat
 import copy
 import json
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
@@ -50,6 +51,8 @@ def snapshot(body):
 class Fixture:
     def __init__(self):
         self.user = "organizer-fixture"
+        self.member = "member-fixture-0001"
+        self.origin = BASE
         self.multi = False
         self.permissions = ["activity.create.record", "activity.update.record"]
         self.org_mode = "ok"
@@ -63,10 +66,14 @@ class Fixture:
         self.unexpected = []
         self.get_fail = False
         self.before_save_response = None
+        self.draft_pages = []
 
     def route(self, route):
         request = route.request
-        path = urlsplit(request.url).path
+        url = urlsplit(request.url)
+        if url.netloc != urlsplit(self.origin).netloc:
+            return route.abort("blockedbyclient")
+        path = url.path
         if not path.startswith("/api/"):
             return route.continue_()
         method = request.method
@@ -78,7 +85,7 @@ class Fixture:
         if path == "/api/auth/v1/login":
             return ok({"accessToken": "fixture-only-token", "tokenType": "Bearer", "expiresIn": "2h", "refreshToken": "fixture-refresh", "refreshExpiresAt": "2099-01-01T00:00:00.000Z"})
         if path == "/api/admin/v1/me":
-            return ok({"userId": self.user, "username": "fixture", "email": None, "nickname": "测试组织者", "avatarKey": None, "role": "ADMIN" if self.multi else "USER", "status": "ACTIVE", "lastLoginAt": None, "memberId": "member-fixture-0001"})
+            return ok({"userId": self.user, "username": "fixture", "email": None, "nickname": "测试组织者", "avatarKey": None, "role": "ADMIN" if self.multi else "USER", "status": "ACTIVE", "lastLoginAt": None, "memberId": self.member})
         if path == "/api/system/v1/authz/me/effective-permissions":
             return ok({"permissions": self.permissions})
         if path.endswith("/activity-type-options"):
@@ -150,22 +157,37 @@ class Fixture:
                 return ok({"activity": draft, "initiator": {"id": draft["initiatorMemberId"]},
                            "counts": {"sessions": 2}, "publishReview": {"status": "returned"}})
             if path == "/api/admin/v1/activities":
-                return ok({"items": [draft], "page": 1, "total": 1, "pageSize": 10})
+                query = parse_qs(url.query)
+                current, size = int(query["page"][0]), int(query["pageSize"][0])
+                if query["statusCode"] != ["draft"]:
+                    return ok({"items": [], "page": current, "total": 0, "pageSize": size})
+                assert query["initiatedByMe"] == ["true"]
+                self.draft_pages.append(current)
+                items = [dict(draft, id=f"other-{i}", title=f"其他草稿 {i}") for i in range(10)] + [draft]
+                return ok({"items": items[(current-1)*size:current*size], "page": current, "total": len(items), "pageSize": size})
             if path == f"/api/admin/v1/activities/{MULTI}":
                 return ok(draft)
             if path == f"/api/admin/v1/activities/{MULTI}/simple-draft":
                 self.unexpected.append((method, path))
                 return fail(20004, "单场表单不能查看多场草稿", 404)
             if path == "/api/app/v1/my/managed-activities":
-                current = int(parse_qs(urlsplit(request.url).query)["page"][0])
-                items = [{"activityId": f"other-{i}", "relationship": "initiator", "title": f"其他草稿 {i}"} for i in range(10)]
-                if current == 2:
-                    items = [{"activityId": MULTI, "relationship": "initiator", "title": draft["title"]}]
-                return ok({"items": items, "page": current, "total": 11, "pageSize": 10})
+                query = parse_qs(url.query)
+                current, size = int(query["page"][0]), int(query["pageSize"][0])
+                items = [{"activityId": f"other-{i}", "relationship": "initiator", "title": f"其他草稿 {i}",
+                          "startAt": draft["startAt"], "endAt": draft["endAt"], "statusCode": "draft"} for i in range(10)]
+                items.append(dict(items[0],activityId=MULTI,title=draft["title"]))
+                return ok({"items": items[(current-1)*size:current*size], "page": current, "total": len(items), "pageSize": size})
         if path == f"/api/app/v1/my/managed-activities/{ID}" and method == "GET":
             return fail(20004, "不可通过队员端读取此活动", 404)
         if path == "/api/app/v1/my/managed-activities" and method == "GET":
-            return ok({"items": [], "total": 0, "page": 1, "pageSize": 10})
+            query = parse_qs(url.query)
+            assert query["statusCode"] == ["draft"]
+            if self.get_fail: return fail(40400, "暂时无法读取", 404)
+            rows = []
+            if self.draft and self.user == "organizer-fixture" and self.draft["statusCode"] == "draft":
+                rows.append({"activityId": ID, "relationship": "initiator", "title": self.draft["title"], "statusCode": "draft",
+                             "startAt": self.draft["startAt"], "endAt": self.draft["endAt"]})
+            return ok({"items": rows, "total": len(rows), "page": 1, "pageSize": int(query["pageSize"][0])})
         if path == "/api/admin/v1/activities" and method == "GET":
             # Ordinary USER cannot see a draft in the legacy list.
             return ok({"items": [], "total": 0, "page": 1, "pageSize": 10})
@@ -199,7 +221,7 @@ def main():
     f = Fixture()
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("RP_CHROMIUM", "/usr/bin/chromium"), headless=True)
-        context = browser.new_context(viewport={"width": 1280, "height": 1000}, timezone_id="America/Los_Angeles")
+        context = browser.new_context(viewport={"width": 1280, "height": 1000}, timezone_id="America/Los_Angeles", service_workers="block")
         context.route("**/*", f.route)
         page = context.new_page()
         page_errors = []
@@ -286,20 +308,21 @@ def main():
         # A creation receipt remains historical even if the current activity is published.
         f.draft.update(statusCode="published", editable=False, review={"id": "review-fixture-0001", "status": "approved", "requestType": "initial"})
         page.get_by_role("button", name="继续确认创建结果").click()
-        page.wait_for_url("**/simple-draft")
+        page.wait_for_url("**/simple-draft?view=drafts&edit=1")
         expect(page.get_by_role("heading", name="周末急救培训", exact=True)).to_be_visible()
         assert len(f.creates) == 2 and f.creates[0] == f.creates[1]
         expect(page.get_by_test_id("simple-next-step")).to_contain_text("活动已发布")
         expect(page.get_by_role("button", name="编辑活动")).to_have_count(0)
         # Independent editable-draft fixture for the remaining save scenarios.
         f.draft.update(statusCode="draft", editable=True, review=None)
+        page.goto(BASE + "/#" + LIST + f"/{ID}/simple-draft?view=drafts")
         page.reload()
         summary = page.get_by_test_id("simple-draft").locator(".detail-compact .el-descriptions")
         for label, value in [("承办组织", "测试队 / 测试组织"), ("发布审核", "尚未提交审核")]:
             cell = summary.get_by_text(label, exact=True).locator("xpath=following-sibling::td[1]")
             expect(cell).to_be_visible()
             expect(cell).to_have_text(value)
-        expect(page.get_by_test_id("simple-next-step")).to_contain_text("下方提交发布审核")
+        expect(page.get_by_test_id("simple-next-step")).to_contain_text("核对并提交审核")
         assert not any(path == f"/api/admin/v1/activities/{ID}" for _, path in f.reads)
         for heading in ("基本信息", "报名", "签到与考勤", "收尾"):
             expect(page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
@@ -318,7 +341,7 @@ def main():
         page.get_by_role("spinbutton", name="名额").fill("8")
         expect(page.get_by_text("当前选择：仅正式队员", exact=True)).to_be_visible()
         page.get_by_role("button", name="保存草稿", exact=True).evaluate("b => { b.click(); b.click(); }")
-        expect(page.get_by_text("草稿已保存，请核对下方场次和下一步。", exact=True)).to_be_visible()
+        expect(page.get_by_text("草稿已保存，请核对活动安排。", exact=True)).to_be_visible()
         assert len(f.saves) == 1 and f.draft["session"]["capacity"] == 8
         page.get_by_role("button", name="编辑活动").click()
         field(page, "活动标题").fill("本次尚未覆盖的修改")
@@ -369,37 +392,60 @@ def main():
         print("PASS recovery: matching/mismatching lost PUT readback without retry; denied save retains input; pending review remains draft and readonly")
 
         page.get_by_role("button", name="返回活动列表").click()
-        recent = entry.get_by_role("button", name="我的草稿", exact=True)
+        work = page.get_by_test_id("activity-workspace")
+        recent = work.get_by_role("button", name="我的草稿", exact=True)
+        opened = work.get_by_role("link", name="读回时已有其他修改", exact=True)
         def expect_recent_open():
-            page.wait_for_url("**" + LIST)
+            page.wait_for_url(lambda url: LIST in url and "view=drafts" in url)
             expect(entry.get_by_role("button", name="新建活动", exact=True)).to_be_enabled()
-            expect(recent).to_have_attribute("aria-expanded", "true")
-            expect(entry.locator("#activity-recent-drafts")).to_be_visible()
+            expect(recent).to_have_attribute("aria-current", "page")
+            expect(work).to_be_visible()
         expect_recent_open()
-        expect(entry.get_by_role("button", name="读回时已有其他修改", exact=True)).to_be_visible()
+        expect(opened).to_be_visible()
+        expect(work.get_by_text("最近打开", exact=True)).to_be_visible()
+        reads = len(f.reads)
         f.get_fail = True
-        entry.get_by_role("button", name="刷新草稿").click()
-        expect(entry.get_by_text("没有找到相应记录，请刷新后核对", exact=True)).to_be_visible()
-        expect(entry.get_by_role("button", name="读取草稿", exact=True)).to_be_visible()
-        expect(entry.get_by_role("button", name="读取草稿", exact=True)).to_be_enabled()
+        work.get_by_role("button", name="查询", exact=True).click()
+        expect(work.get_by_text("未能读取列表", exact=True)).to_be_visible()
+        expect(opened).to_have_count(0)
+        retry = work.get_by_role("button", name="重新加载", exact=True)
+        expect(retry).to_be_visible()
+        expect(retry).to_be_enabled()
         assert page.evaluate("Object.keys(localStorage).some(k => k.includes('activity-fixture-0001'))")
         f.get_fail = False
-        entry.get_by_role("button", name="读取草稿", exact=True).click()
-        expect(entry.get_by_role("button", name="读回时已有其他修改", exact=True)).to_be_visible()
-        # Switch actual /me identity; previous account's local IDs must not be read/displayed.
+        retry.click()
+        expect(opened).to_be_visible()
+        assert not any(path.endswith("/simple-draft") for _, path in f.reads[reads:])
+        # A /me change does not give the new account access to earlier recovery IDs.
         f.user = "different-user"
         page.reload()
-        expect_recent_open()
-        expect(entry.get_by_text("还没有草稿。", exact=True)).to_be_visible()
-        expect(entry.get_by_role("button", name="读回时已有其他修改", exact=True)).to_have_count(0)
+        expect(work.get_by_text("登录信息已改变", exact=False)).to_be_visible()
+        expect(opened).to_have_count(0)
+        expect(work.get_by_text("最近打开", exact=True)).to_have_count(0)
         f.user = "organizer-fixture"
         page.reload()
         expect_recent_open()
-        expect(entry.get_by_role("button", name="读回时已有其他修改", exact=True)).to_be_visible()
-        entry.get_by_role("button", name="从最近打开中移除").click()
+        expect(opened).to_be_visible()
+        work.get_by_role("button", name="更多操作 读回时已有其他修改", exact=True).click()
+        page.get_by_role("menuitem", name="从最近打开中移除").click()
         page.get_by_role("button", name="确定", exact=True).click()
-        expect(entry.get_by_text("还没有草稿。", exact=True)).to_be_visible()
+        expect(work.get_by_text("最近打开", exact=True)).to_have_count(0)
+        expect(opened).to_be_visible()
         assert f.draft is not None
+        # A different member bound to the same account cannot submit the previous member's form.
+        f.draft.update(editable=True, review=None)
+        page.goto(BASE + "/#" + LIST + f"/{ID}/simple-draft")
+        page.get_by_role("button", name="编辑活动").click()
+        field(page, "活动标题").fill("换绑队员后不得保存")
+        reads = len(f.reads)
+        f.member = "different-member"
+        page.get_by_role("button", name="保存草稿", exact=True).click()
+        expect(page.get_by_role("button", name="重新加载草稿")).to_be_visible()
+        assert "换绑队员后不得保存" not in page.locator("body").inner_text()
+        assert not any(method == "PUT" for method, path in f.reads[reads:])
+        f.member = "member-fixture-0001"
+        page.reload()
+        print("PASS same account with a new member cannot reuse another member's saved draft")
         # A cross-tab identity change while PUT is in flight must hide its late response.
         f.draft.update(editable=True, review=None)
         f.save_mode = "ok"
@@ -416,36 +462,58 @@ def main():
         assert not f.unexpected, f.unexpected
         assert not page_errors, page_errors
         print("PASS entry: legacy list empty, refresh/account isolation, 404 keeps recovery link, removal only local, late response hidden after account switch")
-        # 本人从活动列表编辑旧版多场草稿，回到第一页时还能读审核状态，翻页不出现两行。
+        # 使用新的合成后台身份，自然进入我的草稿第二页，核对直达、关闭、返回和再次续编。
+        context.close()
         f.multi = True
         f.user = "organizer-fixture"
-        page.goto(BASE + "/#" + LIST)
-        page.reload()
-        table_row = page.locator("tr:visible").filter(has_text="第二页的多场草稿").first
-        table_row.get_by_role("button", name="第二页的多场草稿", exact=True).click()
-        tab = page.locator(".tags-view .scroll-item").filter(has_text="第二页的多场草稿")
-        page.wait_for_url("**/" + MULTI)
-        tab.hover()
-        tab.locator(".el-icon-close:visible,.chrome-close-btn:visible").first.click()
-        expect(tab).to_have_count(0)
-        page.wait_for_url("**" + LIST)
-        # 已关闭详情不能顺便把列表加入页面缓存。
-        table_row.get_by_role("button", name="编辑", exact=True).first.click()
-        page.wait_for_url("**/" + MULTI + "/simple-draft?edit=1")
+        context = browser.new_context(viewport={"width": 1280, "height": 1000}, service_workers="block")
+        context.route("**/*", f.route)
+        page = context.new_page()
+        page.on("pageerror", lambda e: page_errors.append(str(e)))
+        page.goto(BASE + "/#/login")
+        page.get_by_placeholder("账号").fill("fixture")
+        page.get_by_placeholder("密码").fill("Fixture123456")
+        page.get_by_role("button", name="登录", exact=True).click()
+        page.get_by_role("link", name="活动列表", exact=True).click()
+        page.get_by_role("button", name="我的草稿", exact=True).click()
+        work = page.get_by_test_id("activity-workspace")
+        expect(work.locator("[data-activity-row]")).to_have_count(10)
+        work.locator(".btn-next").click()
+        item = work.locator("tr:visible").filter(has_text="第二页的多场草稿")
+        expect(item).to_have_count(1)
+        title = item.get_by_role("link", name="第二页的多场草稿", exact=True)
+        expect(title).to_have_attribute("href", re.compile(MULTI + "/simple-draft"))
+        # 原页签可关闭，隐式详情不把私人标题写进持久页签。
+        async_url = title.get_attribute("href")
+        other = context.new_page()
+        other.goto(BASE + "/" + async_url)
+        expect(other.get_by_role("heading", name="第二页的多场草稿", exact=True)).to_be_visible()
+        expect(other.get_by_text("审核已退回", exact=True)).to_be_visible()
+        other.close()
+        expect(page.locator(".tags-view .scroll-item").filter(has_text="第二页的多场草稿")).to_have_count(0)
+        expect(work.locator(".el-pager .is-active")).to_have_text("2")
+        item.get_by_role("button", name="打开草稿", exact=True).click()
+        page.wait_for_url(lambda url: MULTI+"/simple-draft" in url and "edit=1" in url)
         expect(field(page, "活动标题")).to_have_value("第二页的多场草稿")
-        page.get_by_role("button", name="返回活动列表", exact=True).click()
-        expect_recent_open()
-        item = entry.locator("li").filter(has_text="第二页的多场草稿")
+        page.get_by_role("button", name="返回活动列表", exact=True).first.click()
+        expect(work.locator(".el-pager .is-active")).to_have_text("2")
+        expect(title).to_be_focused()
         expect(item).to_have_count(1)
-        expect(item).to_contain_text("审核已退回")
-        entry.locator(".el-pagination .btn-next").click()
-        expect(entry.locator(".el-pager .is-active")).to_have_text("2")
+        work.locator(".btn-prev").click()
+        expect(work.locator(".el-pager .is-active")).to_have_text("1")
+        expect(item).to_have_count(0)
+        work.locator(".btn-next").click()
+        expect(work.locator(".el-pager .is-active")).to_have_text("2")
         expect(item).to_have_count(1)
-        expect(item).to_contain_text("审核已退回")
-        expect(item.get_by_role("link")).to_be_visible()
+        expect(title).to_be_visible()
+        title.click()
+        expect(page.get_by_text("审核已退回", exact=True)).to_be_visible()
+        page.go_back()
+        expect(title).to_be_focused()
+        assert 1 in f.draft_pages and 2 in f.draft_pages
         assert not f.unexpected, f.unexpected
         assert not page_errors, page_errors
-        print("PASS multi-session draft: owner edit, recent status and page 2 share one row")
+        print("PASS multi-session draft: verified returned status on detail, owner edit, page 2 and focus restored without duplicates")
         print(f"PASS all fixture render scenarios; screenshots: {SHOTS}; real backend integration: NOT RUN")
         browser.close()
 

@@ -82,6 +82,10 @@ class DailyFixture(Fixture):
 
         if method != "GET":
             self.writes.append((method, path))
+        if path in ("/api/system/v1/dict-options/activity_status", "/api/system/v1/dict-options/registration_status",
+                    "/api/system/v1/dict-options/activity_type"):
+            assert method == "GET"
+            return ok([])
         if path == "/api/system/v1/rbac/me/permissions":
             return ok({"permissions": self.permissions})
         if path == ADMIN + "meta/dashboard-summary":
@@ -93,6 +97,12 @@ class DailyFixture(Fixture):
             assert query["statusCode"] == "published" and query["pageSize"] == "100"
             self.scans.append(query["page"])
             return paginate(self.activities)
+        if path in ("/api/system/v1/dict-options/gender_requirement", ADMIN + "activities/organization-options"):
+            assert method == "GET"
+            return ok([])
+        if path == ADMIN + "activities/training-101":
+            assert method == "GET"
+            return ok(self.activities[100])
         if path == ADMIN + "activities/training-101/complete":
             assert method == "POST"
             return ok(dict(self.activities.pop(100), statusCode="completed"))
@@ -130,12 +140,16 @@ def button(container, name):
     return container.get_by_role("button", name=name, exact=True)
 
 
-def check_workflows(page, fixture):
+def login(page):
     page.goto(BASE + "/#/login")
     page.get_by_placeholder("账号").fill("fixture")
     page.get_by_placeholder("密码").fill("Fixture123456")
     button(page, "登录").click()
     page.wait_for_url("**" + QUEUE)
+
+
+def check_workflows(page, fixture):
+    login(page)
     nav = page.locator(".queue-nav")
     badges = nav.locator(".queue-count")
     expect(badges).to_have_text(["11", "2", "1"])
@@ -162,7 +176,8 @@ def check_workflows(page, fixture):
     button(page, "核对申请").first.click()
     for index, (action, note) in enumerate([("通过并发布", "已核对"), ("退回修改", "地点待确认")], 1):
         page.wait_for_url(f"**/review-{index}")
-        expect(button(page, "查看活动")).to_be_visible()
+        # An initial submission only authorizes its frozen snapshot until approval.
+        expect(button(page, "查看活动")).to_have_count(0)
         expanded = page.locator(".el-collapse-item.is-active .el-collapse-item__header")
         expect(expanded.first).to_contain_text("活动安排")
         button(page, action).click()
@@ -171,6 +186,7 @@ def check_workflows(page, fixture):
         dialog.locator(".el-checkbox").click()
         button(dialog, "确认" + action).click()
         if index == 1:
+            expect(button(page, "查看活动")).to_be_visible()
             button(page, "下一条待审").click()
     page.wait_for_url("**/approvals?task=publish")
     expect(badges).to_have_text(["0", "0", "1"])
@@ -179,6 +195,9 @@ def check_workflows(page, fixture):
     button(page, "我的待办").click()
     panel.locator(".todo-panel__row").filter(has_text="待完结活动").click()
     expect(rows).to_have_count(2)
+    for row in [rows.first, rows.last]:
+        expect(button(row, "完结")).to_have_count(0)
+        button(row, "核对结算进度").click()
     expect(button(rows.first, "完结")).to_be_enabled()
     expect(button(rows.last, "完结")).to_be_disabled()
     assert fixture.scans == ["1", "2"]
@@ -196,6 +215,7 @@ def check_workflows(page, fixture):
     button(page, "确定完结").click()
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("山地训练 102")
+    button(rows.first, "核对结算进度").click()
     expect(button(rows.first, "完结")).to_be_disabled()
     assert fixture.scans == ["1", "2", "1", "2"]
     button(page, "我的待办").click()
@@ -206,6 +226,40 @@ def check_workflows(page, fixture):
         ("POST", REVIEWS + "/review-2/return"),
         ("POST", ADMIN + "activities/training-101/complete"),
     ]
+
+
+def check_session_change(browser, errors, edit):
+    fixture = DailyFixture()
+    if edit:
+        fixture.permissions.append("activity.update.record")
+    context = browser.new_context(service_workers="block", viewport={"width": 1280, "height": 800})
+    context.route("**/*", fixture.route)
+    page = context.new_page()
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_default_timeout(12000)
+    try:
+        login(page)
+        button(page, "我的待办").click()
+        page.locator(".todo-panel__row").filter(has_text="待完结活动").click()
+        row = page.locator(".el-table__row:visible").first
+        expect(row).to_contain_text("山地训练 101")
+        if edit:
+            button(row, "更多操作 山地训练 101").click()
+            page.get_by_role("menuitem", name="编辑活动", exact=True).click()
+            pending = page.get_by_role("dialog", name="编辑活动", exact=True)
+        else:
+            button(row, "核对结算进度").click()
+            button(row, "完结").click()
+            pending = button(page, "确定完结")
+        expect(pending).to_be_visible()
+        other = context.new_page()
+        other.goto(BASE + "/platform-config.json")
+        other.evaluate("localStorage.removeItem('user-info')")
+        expect(page.get_by_test_id("activity-workspace")).to_contain_text("登录信息已改变")
+        expect(pending).to_have_count(0)
+        assert not fixture.writes and not fixture.unexpected, (fixture.writes, fixture.unexpected)
+    finally:
+        context.close()
 
 
 def main():
@@ -221,6 +275,9 @@ def main():
         expect.set_options(timeout=12000)
         try:
             check_workflows(page, fixture)
+            context.close()
+            check_session_change(browser, errors, edit=False)
+            check_session_change(browser, errors, edit=True)
         finally:
             browser.close()
             assert not errors and not fixture.unexpected, (errors, fixture.unexpected)

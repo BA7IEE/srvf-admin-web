@@ -25,6 +25,31 @@ const detail = () => ({
   }
 });
 
+test("接手人不能从旧草稿单独推定退回、撤回或取消，必须核对当前管理记录", () => {
+  for (const status of ["returned", "withdrawn", "cancelled"]) {
+    const current = { ...draft, review: { ...draft.review, status } };
+    const managed = detail();
+    managed.initiator = { id: "recipient" };
+    managed.publishReview.status = status;
+    const check = value => reviewState.matchesManagedHistory(current, value, "recipient");
+    assert.ok(reviewState.needsHistoryCheck(current.review));
+    assert.ok(check(managed));
+    assert.ok(!check({ ...managed, initiator: { id: "previous" } }));
+    assert.ok(!check({ ...managed, initiator: null }));
+    assert.ok(!check({ ...managed, activity: { ...managed.activity, organizationId: "another" } }));
+    for (const invalid of [
+      { latestRequestId: null, status: null, requestType: null },
+      { latestRequestId: "earlier" },
+      { status: "pending" },
+      { requestType: "change" }
+    ]) {
+      assert.ok(!check({ ...managed, publishReview: { ...managed.publishReview, ...invalid } }));
+    }
+  }
+  assert.ok(!reviewState.needsHistoryCheck(null));
+  assert.ok(!reviewState.needsHistoryCheck({ status: "pending" }));
+});
+
 test("a returned reason is read from the same managed activity and exact latest review", () => {
   assert.equal(typeof reviewState.readReturnedReviewNote, "function");
   assert.equal(

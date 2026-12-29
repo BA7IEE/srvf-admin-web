@@ -45,6 +45,14 @@ export type SrvfJumpTarget = Pick<
   "type" | "id" | "title" | "subtitle" | "routeName" | "routeParams" | "path"
 >;
 
+// 旧访问记录只保存标题和路由，无法区分正式活动与私人稿。仅重用本次登录
+// 从已核实的活动结果写入的对象。刷新或换号后反序列化的历史没有这份证明。
+const verifiedActivities = new WeakSet<SrvfJumpTarget>();
+
+export function visibleRecent(item: SrvfJumpTarget) {
+  return item.type !== "activity" || verifiedActivities.has(item);
+}
+
 export interface SrvfSearchResultGroup {
   type: SrvfRecentEntityType;
   label: string;
@@ -278,7 +286,7 @@ export function useSrvfGlobalSearch() {
   /** 跳目标（作战室或列表页）+ 记一条最近访问；面板自身的关闭交给调用方 */
   function jump(target: SrvfJumpTarget) {
     if (
-      !recents.contains(target) &&
+      !(recents.contains(target) && visibleRecent(target)) &&
       !groups.value.some(group => group.items.includes(target))
     ) {
       return;
@@ -305,6 +313,15 @@ export function useSrvfGlobalSearch() {
       routeParams: target.routeParams,
       path: target.path
     });
+    const recent = recents.items[0];
+    if (
+      target.type === "activity" &&
+      recent?.type === target.type &&
+      recent.id === target.id &&
+      recent.title === target.title
+    ) {
+      verifiedActivities.add(recent);
+    }
   }
 
   return {

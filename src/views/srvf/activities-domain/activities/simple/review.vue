@@ -41,6 +41,9 @@ const narrow = useMediaQuery("(max-width: 1060px)");
 const props = defineProps<{
   draft: AdminSimpleDraftResponseDto;
   userId: string;
+  memberId: string;
+  canSubmit: boolean;
+  reviewCaption: string;
   organizationName: string;
   editing: boolean;
   disabled: boolean;
@@ -65,6 +68,16 @@ const confirmed = ref(false);
 const preview = ref<AdminSimpleDraftResponseDto | null>(null);
 const pending = ref<PendingReview | null>(null);
 const receipt = ref<ReviewReceipt | null>(null);
+// 只有本账号确认过的同一笔回执可以补充当前状态。单独的草稿响应不能证明申请归属。
+const currentReview = computed(() => {
+  const review = props.draft.review;
+  return review &&
+    receipt.value?.id === review.id &&
+    receipt.value.status === review.status &&
+    review.requestType === "initial"
+    ? reviewLabel(review)
+    : props.reviewCaption;
+});
 const issues = ref<string[]>([]);
 const error = ref("");
 const notice = ref("");
@@ -82,7 +95,8 @@ const canPrepare = computed(
   () =>
     !legacy.value &&
     (!!pending.value ||
-      (props.draft.statusCode === "draft" &&
+      (props.canSubmit &&
+        props.draft.statusCode === "draft" &&
         props.draft.review?.status !== "pending" &&
         props.draft.editable))
 );
@@ -130,9 +144,14 @@ function ensureActive() {
     throw new Error("登录信息已改变，请以原账号重新打开草稿。");
 }
 async function verifyIdentity() {
-  const { data: me } = await getAdminMe();
+  const { code, data: me } = await getAdminMe();
   ensureActive();
-  if (me.userId !== props.userId) {
+  if (
+    code !== 0 ||
+    me?.userId !== props.userId ||
+    !props.memberId ||
+    me.memberId !== props.memberId
+  ) {
     invalid.value = true;
     preview.value = null;
     emit("identityInvalid");
@@ -280,7 +299,9 @@ async function submitReview() {
       result.code !== 0 ||
       data.activityId !== props.draft.activityId ||
       data.requestType !== "initial" ||
-      data.directPublish
+      data.submittedByUserId !== props.userId ||
+      !data.id ||
+      data.directPublish !== false
     )
       throw new Error("收到的结果与本次申请不一致，请核对后再操作。");
     receipt.value = {
@@ -340,7 +361,10 @@ async function submitReview() {
           ? "草稿内容有变化"
           : kind === "professional"
             ? "还有活动设置需要负责人核对"
-            : bizErrorMessage(e, "此次核对未完成");
+            : (e as { response?: { status?: number } })?.response?.status ===
+                403
+              ? "当前身份不能提交此活动，请核对本人资格和组织权限"
+              : bizErrorMessage(e, "此次核对未完成");
       error.value = `${reason}。上次提交的结果仍待确认，之前的提交可能还在处理。已保留原来的申请，请继续核对或联系管理员。`;
       await syncCurrent();
     }
@@ -381,12 +405,14 @@ onBeforeUnmount(() => {
 
 <template>
   <el-card
-    v-if="pending || receipt || storageBlocked"
+    v-if="canPrepare || pending || receipt || storageBlocked"
     class="srvf-panel mt-3"
     shadow="never"
     data-testid="simple-review"
   >
-    <h2 class="srvf-section-title">核对历史送审结果</h2>
+    <h2 class="srvf-section-title">
+      {{ pending || receipt ? "核对送审结果" : "提交审核" }}
+    </h2>
     <p class="my-2">
       核对已保存的活动安排后提交。审核期间不能修改草稿，审核通过后才会发布。
     </p>
@@ -452,14 +478,10 @@ onBeforeUnmount(() => {
           })
         }}）。当前状态以刷新结果为准。
       </p>
-      <p class="my-2">当前审核：{{ reviewLabel(draft.review) }}</p>
+      <p class="my-2">当前审核：{{ currentReview }}</p>
       <el-button
         v-if="
-          pending &&
-          canPrepare &&
-          !opened &&
-          !pending?.receipt &&
-          !pending?.keyConflict
+          canPrepare && !opened && !pending?.receipt && !pending?.keyConflict
         "
         type="primary"
         :loading="busy"

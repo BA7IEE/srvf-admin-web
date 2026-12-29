@@ -1,6 +1,7 @@
 import type {
   ActivityPublishReviewResponseDto,
   AdminSimpleDraftResponseDto,
+  ManagedActivityReviewContext,
   AdminSubmitSimpleActivityReviewDto,
   ConfirmedSimpleReviewBody
 } from "@/api/srvf-simple-activity";
@@ -20,6 +21,35 @@ export function validDraftHash(value: unknown): value is string {
 }
 
 export class ReviewDataError extends Error {}
+
+// 旧简单草稿可能附带转交前的最近一次申请。单靠草稿可读，不能把该申请归给现任。
+export function needsHistoryCheck(
+  review: AdminSimpleDraftResponseDto["review"]
+) {
+  return (
+    !!review && ["returned", "withdrawn", "cancelled"].includes(review.status)
+  );
+}
+
+export function matchesManagedHistory(
+  draft: AdminSimpleDraftResponseDto,
+  detail: ManagedActivityReviewContext,
+  memberId: string
+) {
+  const review = draft.review;
+  const managed = detail?.publishReview;
+  return (
+    !!memberId &&
+    detail?.initiator?.id === memberId &&
+    detail.activity?.id === draft.activityId &&
+    detail.activity.organizationId === draft.organizationId &&
+    detail.activity.statusCode === draft.statusCode &&
+    !!review?.id &&
+    managed?.latestRequestId === review.id &&
+    managed.requestType === review.requestType &&
+    managed.status === review.status
+  );
+}
 
 /** Join two independently authorized reads; a newer or unrelated review is not this reason. */
 export function readReturnedReviewNote(

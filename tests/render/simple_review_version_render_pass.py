@@ -83,7 +83,8 @@ def main():
         page.get_by_role('button',name='编辑活动',exact=True).click()
         page.locator('.el-form-item').filter(has=page.locator('label').filter(has_text='活动说明')).locator('textarea').fill('保存后服务端返回的说明')
         page.get_by_role('button',name='保存草稿',exact=True).click()
-        expect(page.get_by_text('草稿已保存，请核对下方场次和下一步。',exact=True)).to_be_visible()
+        expect(page.get_by_text('草稿已保存，请核对活动安排。',exact=True)).to_be_visible()
+        expect(page.get_by_test_id("simple-draft").get_by_role("heading", level=1)).to_be_focused()
         saved=f.draft['draftHash']; assert saved!=before
         start(); expect(card.get_by_text('保存后服务端返回的说明',exact=True)).to_be_visible()
         confirm(); assert f.posts[0]['expectedDraftHash']==saved and saved!=f.draft['definitionHash']

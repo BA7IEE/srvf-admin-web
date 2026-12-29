@@ -6,6 +6,7 @@ import type { PublishReview } from "@/api/srvf-activity-publish-review";
 import {
   formatReviewTime,
   frozenActivityVisibility,
+  frozenOrganizationName,
   frozenValueLabels,
   objectValue,
   type FrozenFact
@@ -89,7 +90,7 @@ function previewChange(before: string, after: string) {
       review.submittedByDisplayName || "名称暂不可用"
     }}</el-descriptions-item>
     <el-descriptions-item label="承办组织">{{
-      review.organizationDisplayName || "名称暂不可用"
+      frozenOrganizationName(review) || "名称暂不可用"
     }}</el-descriptions-item>
     <el-descriptions-item label="提交时间">{{
       formatReviewTime(review.submittedAt) || "时间暂不可用"

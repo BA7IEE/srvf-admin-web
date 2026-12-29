@@ -79,23 +79,18 @@ export type ReferencedReviewPolicies = {
 };
 
 const root = "/api/admin/v1/activity-publish-reviews";
-export const getPendingPublishReviews = (page = 1, pageSize = 20) =>
-  http.request<ApiEnvelope<PublishReviewPage>>("get", root, {
-    params: { status: "pending", page, pageSize }
-  });
-export const getDraftReviewHistory = (
-  organizationId: string,
-  title: string,
-  page: number
+export type PendingReviewFilter = {
+  organizationId?: string;
+  includeDescendants?: boolean;
+  requestType?: "initial" | "change";
+};
+export const getPendingPublishReviews = (
+  page = 1,
+  pageSize = 20,
+  filter: PendingReviewFilter = {}
 ) =>
   http.request<ApiEnvelope<PublishReviewPage>>("get", root, {
-    params: {
-      page,
-      pageSize: 20,
-      requestType: "initial",
-      organizationId,
-      activityQ: title.slice(0, 200)
-    }
+    params: { ...filter, status: "pending", page, pageSize }
   });
 
 export const getPublishReview = (reviewId: string) =>
@@ -129,13 +124,22 @@ export type ManagedDraftListItem = {
   activityId: string;
   title: string;
   relationship: "initiator" | "owner" | "collaborator";
+  statusCode: string;
+  startAt: string;
+  endAt: string;
+  staleDraft: boolean;
 };
 export const getMyManagedDrafts = (page: number, pageSize: number) =>
-  http.request<ApiEnvelope<{ items: ManagedDraftListItem[]; total: number }>>(
-    "get",
-    managedActivities,
-    { params: { statusCode: "draft", page, pageSize } }
-  );
+  http.request<
+    ApiEnvelope<{
+      items: ManagedDraftListItem[];
+      page: number;
+      pageSize: number;
+      total: number;
+    }>
+  >("get", managedActivities, {
+    params: { statusCode: "draft", page, pageSize }
+  });
 export type ActivityChangeFields = {
   title: string;
   description: string | null;

@@ -43,6 +43,12 @@ onMounted(async () => {
   }
 });
 
+function readOnly() {
+  visible.value = editing.value = false;
+  baseline.value = body.value = "";
+  notice.value = "活动状态或负责人权限已变化，当前不能修改正文。请刷新核对。";
+}
+
 async function submit() {
   if (!visible.value || busy.value || body.value === baseline.value) return;
   busy.value = true;
@@ -50,8 +56,11 @@ async function submit() {
   try {
     const latest = await ownedState();
     if (!current) return;
-    if (!latest || markdownBody(latest.content) !== baseline.value)
-      throw new Error("活动正文或审核状态有变化，请刷新核对后再提交。");
+    if (!latest) return readOnly();
+    if (markdownBody(latest.content) !== baseline.value) {
+      notice.value = "活动正文已有变化，请刷新核对后再提交。";
+      return;
+    }
     const reply = await submitPublishedChange(
       props.activityId,
       { content: asMarkdownContent(body.value) },
@@ -70,8 +79,11 @@ async function submit() {
     visible.value = false;
     notice.value = "正文变更已提交审核。";
   } catch (error) {
-    if (current)
-      notice.value = bizErrorMessage(error, "请刷新核对当前审核状态");
+    if (!current) return;
+    const status = (error as { response?: { status?: number } })?.response
+      ?.status;
+    if (status === 401 || status === 403 || status === 404) return readOnly();
+    notice.value = bizErrorMessage(error, "请刷新核对当前审核状态");
   } finally {
     busy.value = false;
   }

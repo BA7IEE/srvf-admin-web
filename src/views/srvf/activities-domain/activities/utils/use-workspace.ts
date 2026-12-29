@@ -1,0 +1,479 @@
+import { computed, nextTick, onScopeDispose, ref, watch } from "vue";
+import { ElMessageBox } from "element-plus";
+import { useRoute, useRouter } from "vue-router";
+import { useUserStoreHook } from "@/store/modules/user";
+import {
+  getRecentAccountId,
+  hasPerms,
+  recentSessionEpoch,
+  isCurrentSessionEpoch
+} from "@/utils/auth";
+import { getAdminMe } from "@/api/user";
+import {
+  getActivities,
+  type ActivityListQuery,
+  type ActivityItem
+} from "@/api/srvf-activity";
+import { formalStatuses } from "@/api/srvf-activity-scope";
+import {
+  getMyManagedDrafts,
+  type PendingReviewFilter
+} from "@/api/srvf-activity-publish-review";
+import {
+  getOrgTreeOptions,
+  type OrgTreeOptionItem
+} from "@/api/srvf-organization";
+import { getSimpleOrganizations } from "@/api/srvf-simple-activity";
+import { useSrvfList } from "@/srvf-kit";
+import { readPermission } from "../../../workbench/publish-review/state";
+import {
+  activityListPath,
+  activityListQuery,
+  listContext,
+  listPageNumber
+} from "./list-context";
+import { beijingIso, simpleDraftPath, recoveryStore } from "../simple/state";
+import { pendingActivities } from "./closeout";
+import { reviewQueue } from "./review-queue";
+import {
+  departmentChoices,
+  ownDrafts,
+  scopedRows,
+  type WorkspaceRow
+} from "./workspace";
+
+type Query = ActivityListQuery & Pick<PendingReviewFilter, "requestType">;
+const word = (value: unknown, max = 200) =>
+  typeof value === "string" ? value.trim().slice(0, max) : "";
+const day = (value: unknown) => {
+  const date = word(value, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date))
+    ? date
+    : "";
+};
+
+export function useWorkspace() {
+  const route = useRoute();
+  const router = useRouter();
+  const stored = listContext(route.query);
+  const view =
+    stored.view === "reviews"
+      ? "reviews"
+      : stored.view === "drafts" || stored.statusCode === "draft"
+        ? "drafts"
+        : "formal";
+  const drafts = view === "drafts",
+    reviews = view === "reviews";
+  const pendingCompletion =
+    view === "formal" &&
+    stored.statusCode === "published" &&
+    stored.phase === "ended";
+  const restricted = computed(() => useUserStoreHook().roles.includes("USER"));
+  const canReadReviews = computed(() => hasPerms(readPermission));
+  const managed = computed(() => drafts && restricted.value);
+  const statusCode = ref(
+    view === "formal" &&
+      (!restricted.value || pendingCompletion) &&
+      [...formalStatuses, "archived", "cancelled"].includes(
+        word(stored.statusCode)
+      )
+      ? word(stored.statusCode)
+      : ""
+  );
+  const requestType = ref<"initial" | "change" | "">(
+    reviews &&
+      (stored.requestType === "initial" || stored.requestType === "change")
+      ? stored.requestType
+      : ""
+  );
+  const personal = computed(
+    () => drafts || ["archived", "cancelled"].includes(statusCode.value)
+  );
+  const initiatedByMe = ref(
+    !drafts && !reviews && stored.initiatedByMe === "true"
+  );
+  const organizationId = ref(
+    managed.value ? "" : word(stored.organizationId, 64)
+  );
+  const includeDescendants = ref(stored.includeDescendants === "true");
+  const activityTypeCode = ref(
+    !reviews && !managed.value ? word(stored.activityTypeCode, 64) : ""
+  );
+  const dates = ref<string[] | null>(
+    !reviews && !managed.value && day(stored.dateFrom) && day(stored.dateTo)
+      ? [day(stored.dateFrom), day(stored.dateTo)]
+      : null
+  );
+  const appliedName = ref(word(stored.q));
+  const nameDraft = ref(appliedName.value);
+  const epoch = recentSessionEpoch.value;
+  const invalid = ref(!isCurrentSessionEpoch(epoch));
+  const accessNote = ref("");
+  const userId = ref("");
+  const hasMember = ref(false);
+  const organizations = ref<OrgTreeOptionItem[]>([]);
+  const orgFailed = ref(false);
+  const recent = ref<string[]>([]);
+  const departments = computed(() => departmentChoices(organizations.value));
+  const orgNames = computed(
+    () => new Map(departments.value.map(option => [option.id, option.label]))
+  );
+  let generation = 0;
+  let active = true;
+  const current = () =>
+    active && !invalid.value && isCurrentSessionEpoch(epoch);
+  onScopeDispose(() => {
+    active = false;
+  });
+  async function loadOrganizations() {
+    if (managed.value) return;
+    orgFailed.value = false;
+    try {
+      if (hasPerms("org.read.node")) {
+        const { code, data } = await getOrgTreeOptions();
+        if (code !== 0 || !Array.isArray(data)) throw Error();
+        if (current()) organizations.value = data;
+      } else if (hasPerms("activity.create.record") && !reviews) {
+        const { code, data } = await getSimpleOrganizations();
+        if (code !== 0 || !Array.isArray(data)) throw Error();
+        if (current())
+          organizations.value = data.map(row => ({
+            id: row.organizationId,
+            label: row.pathLabel,
+            code: null,
+            children: []
+          }));
+      }
+    } catch {
+      if (current()) orgFailed.value = true;
+    }
+  }
+  function invalidate() {
+    generation++;
+    invalid.value = true;
+    userId.value = "";
+    organizations.value = [];
+    recent.value = [];
+    dataList.value = [];
+    pagination.total = 0;
+    appliedName.value = nameDraft.value = "";
+  }
+  function recovery() {
+    return recoveryStore(
+      localStorage,
+      sessionStorage,
+      location.origin,
+      userId.value
+    );
+  }
+  async function forget(id: string) {
+    if (!current() || !userId.value) return;
+    const confirmed = await ElMessageBox.confirm(
+      "仅移除本机访问记录，草稿仍保留在我的草稿中。",
+      "从最近打开中移除",
+      { confirmButtonText: "确定", cancelButtonText: "取消" }
+    ).catch(() => false);
+    if (!confirmed || !current() || !userId.value) return;
+    recovery().forget(id);
+    recent.value = recent.value.filter(key => key !== id);
+  }
+  const {
+    dataList,
+    loading,
+    pagination,
+    loadFailed,
+    onSearch: loadPage,
+    retryFailedLoad
+  } = useSrvfList<WorkspaceRow, Query>({
+    clearRowsOnLoad: true,
+    errorMessage: "未能读取活动，请重试",
+    buildParams: () => ({
+      q: appliedName.value || undefined,
+      statusCode: drafts ? "draft" : statusCode.value || undefined,
+      initiatedByMe: personal.value || initiatedByMe.value || undefined,
+      requestType: requestType.value || undefined,
+      organizationId: organizationId.value || undefined,
+      includeDescendants:
+        organizationId.value && includeDescendants.value ? true : undefined,
+      activityTypeCode: activityTypeCode.value || undefined,
+      dateFrom: dates.value?.[0]
+        ? beijingIso(dates.value[0] + "T00:00:00")
+        : undefined,
+      dateTo: dates.value?.[1]
+        ? beijingIso(dates.value[1] + "T23:59:59.999")
+        : undefined
+    }),
+    fetch: async params => {
+      const token = ++generation;
+      const valid = () => current() && token === generation;
+      const check = () => {
+        if (!valid()) throw Error("账号或条件已改变");
+      };
+      const { page = 1, pageSize = 10, requestType: kind, ...filters } = params;
+      const from = (page - 1) * pageSize;
+      const local = (items: WorkspaceRow[]) => ({
+        code: 0,
+        data: {
+          page,
+          pageSize,
+          items: items.slice(from, from + pageSize),
+          total: items.length
+        }
+      });
+      accessNote.value = "";
+      check();
+      const me = await getAdminMe();
+      check();
+      const account = getRecentAccountId();
+      if (me.code !== 0 || !me.data?.userId) throw Error("身份未核实");
+      if (
+        (account && me.data.userId !== account) ||
+        (userId.value && userId.value !== me.data.userId)
+      ) {
+        invalidate();
+        throw Error("登录账号已变化");
+      }
+      userId.value = me.data.userId;
+      hasMember.value = !!me.data.memberId?.trim();
+      if (personal.value && !hasMember.value) {
+        accessNote.value =
+          "当前账号未绑定队员，无法核对发起人。请联系管理员核对账号。";
+        return local([]);
+      }
+      if (drafts) {
+        try {
+          recent.value = recovery().recent();
+        } catch {
+          recent.value = [];
+        }
+      }
+      if (managed.value) {
+        return local(
+          await scopedRows(
+            getMyManagedDrafts,
+            row => row.activityId,
+            async rows => ownDrafts(rows, params.q),
+            valid
+          )
+        );
+      }
+      if (reviews) {
+        const list = canReadReviews.value
+          ? await reviewQueue(
+              userId.value,
+              {
+                requestType: kind,
+                organizationId: params.organizationId,
+                includeDescendants: params.includeDescendants
+              },
+              params.q,
+              valid
+            )
+          : null;
+        check();
+        if (!list)
+          accessNote.value = canReadReviews.value
+            ? "无法核实哪些申请可由你处理，可到审批工作台查看获权的申请。"
+            : "当前账号没有查看发布申请的权限。";
+        return local(list ?? []);
+      }
+      const item = (activity: ActivityItem): WorkspaceRow => ({
+        id: activity.id,
+        title: activity.title,
+        activity
+      });
+      if (pendingCompletion) {
+        const result = await pendingActivities(getActivities, filters, valid);
+        check();
+        return local(result.map(item));
+      }
+      const result = await getActivities({ ...filters, page, pageSize });
+      check();
+      return {
+        code: result.code,
+        data: { ...result.data, items: result.data.items.map(item) }
+      };
+    },
+    onLoaded: () => {
+      const last = Math.max(
+        1,
+        Math.ceil(pagination.total / pagination.pageSize)
+      );
+      if (pagination.currentPage > last) {
+        pagination.currentPage = last;
+        rememberList();
+        void loadPage();
+      } else if (restore) {
+        restore = false;
+        void nextTick(() => {
+          if (!current()) return;
+          const nodes = [
+            ...document.querySelectorAll<HTMLElement>("[data-activity-row]")
+          ];
+          const row =
+            nodes.find(node => node.dataset.activityRow === stored.focus) ??
+            nodes[
+              Math.min(nodes.length - 1, listPageNumber(stored.position, 1) - 1)
+            ];
+          (
+            row ?? document.querySelector<HTMLElement>("#activity-search")
+          )?.focus();
+        });
+      }
+    }
+  });
+  let restore = !!stored.focus;
+  pagination.currentPage = listPageNumber(stored.page, 1);
+  pagination.pageSize = listPageNumber(stored.pageSize, 10, 100);
+  watch(recentSessionEpoch, invalidate, { flush: "sync" });
+  watch(
+    canReadReviews,
+    allowed => {
+      if (reviews && !allowed) invalidate();
+    },
+    { flush: "sync" }
+  );
+  const activities = computed(() =>
+    dataList.value.flatMap(row => (row.activity ? [row.activity] : []))
+  );
+  function listQuery() {
+    return {
+      view,
+      q: appliedName.value || undefined,
+      statusCode: statusCode.value || undefined,
+      phase: pendingCompletion ? "ended" : undefined,
+      requestType: requestType.value || undefined,
+      organizationId: organizationId.value || undefined,
+      includeDescendants:
+        organizationId.value && includeDescendants.value ? "true" : undefined,
+      initiatedByMe: initiatedByMe.value ? "true" : undefined,
+      activityTypeCode: activityTypeCode.value || undefined,
+      dateFrom: dates.value?.[0],
+      dateTo: dates.value?.[1],
+      page: String(pagination.currentPage),
+      pageSize: String(pagination.pageSize)
+    };
+  }
+  function rememberList(focus?: string) {
+    const state = {
+      srvfActivityList: {
+        ...listQuery(),
+        account: getRecentAccountId(),
+        focus,
+        position: String(dataList.value.findIndex(row => row.id === focus) + 1)
+      }
+    };
+    window.history.replaceState({ ...window.history.state, ...state }, "");
+    return state;
+  }
+  function openRow(row: WorkspaceRow, edit = false) {
+    if (!current() || loading.value || !dataList.value.includes(row)) return;
+    const state = rememberList(row.id);
+    const query = activityListQuery(listQuery());
+    if (row.review)
+      return router.push({
+        name: "SrvfPublishReviewDetail",
+        params: { reviewId: row.id },
+        query: { ...query, from: "activities" },
+        state
+      });
+    if (drafts)
+      return router.push({
+        path: simpleDraftPath(row.id),
+        query: { ...query, edit: edit ? "1" : undefined },
+        state
+      });
+    return router.push({
+      name: "SrvfActivityCockpit",
+      params: { id: row.id },
+      query,
+      state
+    });
+  }
+  function switchView(next: string | number) {
+    if (next !== view || pendingCompletion) {
+      generation++;
+      dataList.value = [];
+      pagination.total = 0;
+      loading.value = true;
+      rememberList();
+      return router.push({
+        path: activityListPath,
+        query: { view: String(next) },
+        state: { focusActivityView: true }
+      });
+    }
+  }
+  function submitName() {
+    appliedName.value = nameDraft.value = word(nameDraft.value);
+    pagination.currentPage = 1;
+    rememberList();
+    void loadPage();
+  }
+  function clearFilters() {
+    nameDraft.value =
+      requestType.value =
+      organizationId.value =
+      activityTypeCode.value =
+        "";
+    dates.value = null;
+    includeDescendants.value = initiatedByMe.value = false;
+    statusCode.value = pendingCompletion ? "published" : "";
+    submitName();
+  }
+  function handleSizeChange(size: number) {
+    if (size === pagination.pageSize) return;
+    pagination.pageSize = size;
+    pagination.currentPage = 1;
+    rememberList();
+    void loadPage();
+  }
+  function handleCurrentChange(page: number) {
+    if (loading.value || loadFailed.value || page === pagination.currentPage)
+      return;
+    pagination.currentPage = page;
+    rememberList();
+    void loadPage();
+  }
+  return {
+    view,
+    drafts,
+    reviews,
+    restricted,
+    managed,
+    pendingCompletion,
+    canReadReviews,
+    personal,
+    invalid,
+    activities,
+    dataList,
+    loading,
+    loadFailed,
+    pagination,
+    onSearch: loadPage,
+    retryFailedLoad,
+    handleSizeChange,
+    handleCurrentChange,
+    switchView,
+    openRow,
+    clearFilters,
+    submitName,
+    statusCode,
+    nameDraft,
+    initiatedByMe,
+    requestType,
+    organizationId,
+    includeDescendants,
+    activityTypeCode,
+    dates,
+    userId,
+    hasMember,
+    recent,
+    forget,
+    departments,
+    orgNames,
+    loadOrganizations,
+    orgFailed,
+    accessNote
+  };
+}
