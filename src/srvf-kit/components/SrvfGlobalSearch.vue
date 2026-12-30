@@ -4,6 +4,7 @@ import { onKeyStroke } from "@vueuse/core";
 import SrvfStatusTag from "./SrvfStatusTag.vue";
 import {
   useSrvfGlobalSearch,
+  visibleRecent,
   type SrvfJumpTarget
 } from "../composables/useSrvfGlobalSearch";
 import { useSrvfRecentsStoreHook } from "@/store/modules/srvfRecents";
@@ -20,9 +21,12 @@ const rowRefs = new Map<string, HTMLElement>();
 const { keyword, loading, groups, searchFailed, onInput, retry, reset, jump } =
   useSrvfGlobalSearch();
 const recents = useSrvfRecentsStoreHook();
+const recentItems = computed(() => recents.items.filter(visibleRecent));
 
 const hasQuery = computed(() => keyword.value.trim().length > 0);
-const showRecents = computed(() => !hasQuery.value && recents.items.length > 0);
+const showRecents = computed(
+  () => !hasQuery.value && recentItems.value.length > 0
+);
 const showEmpty = computed(
   () =>
     hasQuery.value &&
@@ -37,7 +41,7 @@ function keyOf(item: SrvfJumpTarget) {
 
 /** 当前可见的一维结果（最近访问 或 分组结果拍平），供上下键/回车导航 */
 const flatItems = computed<SrvfJumpTarget[]>(() =>
-  showRecents.value ? recents.items : groups.value.flatMap(g => g.items)
+  showRecents.value ? recentItems.value : groups.value.flatMap(g => g.items)
 );
 
 const activeKey = ref("");
@@ -172,7 +176,7 @@ onKeyStroke(e => {
           <template v-if="showRecents">
             <div class="srvf-global-search-group-label">最近访问</div>
             <div
-              v-for="item in recents.items"
+              v-for="item in recentItems"
               :key="keyOf(item)"
               :ref="el => setRowRef(item, el)"
               class="srvf-global-search-row"

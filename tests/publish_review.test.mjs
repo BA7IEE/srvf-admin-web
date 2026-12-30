@@ -27,6 +27,23 @@ const pending = () => ({version:2, reviewId:record().id, activityId:record().act
 const store = (m = new Memory(), user='reviewer-a', id=record().id) => state.decisionJournal(m, 'https://synthetic.invalid', user, id);
 const receipt = () => ({...record(), status:'returned', reviewedByUserId:'actual-reviewer', reviewedAt:'2099-01-02T00:00:00Z', reviewNote:'请修正活动时间'});
 
+test('审核只显示快照中的承办组织，当前活动组织变化或快照缺字段时不回填', async () => {
+  const { frozenOrganizationId, frozenOrganizationName } = await import('../src/views/srvf/workbench/publish-review/snapshot.ts');
+  const row = { ...record(), organizationDisplayName: '送审时组织' };
+  const id = row.organizationId;
+  assert.equal(frozenOrganizationId(row.snapshot), id);
+  assert.equal(frozenOrganizationName(row), '送审时组织');
+  row.organizationId = 'changed-privately';
+  row.organizationDisplayName = '送审后修改的组织';
+  assert.equal(frozenOrganizationId(row.snapshot), id);
+  assert.equal(frozenOrganizationName(row), undefined);
+  for (const bad of [undefined, null, '', '  ', [], { id }]) {
+    row.snapshot.activity.organizationId = bad;
+    assert.equal(frozenOrganizationId(row.snapshot), '');
+    assert.equal(frozenOrganizationName(row), undefined);
+  }
+});
+
 test('initial V7 full frozen facts can be reviewed without claiming simple provenance', () => {
   const projection = state.projectReview(record());
   assert.deepEqual(projection.issues, []);

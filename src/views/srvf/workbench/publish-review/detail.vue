@@ -5,7 +5,22 @@ import { message } from "@/utils/message";
 import { nextPublishReview } from "./next";
 import { verifyMetricDocuments } from "./metrics";
 import { verifyRegistrationForms } from "./registration-form";
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+  watch
+} from "vue";
+import { recentSessionEpoch } from "@/utils/auth";
+import {
+  activityListPath,
+  activityListQuery,
+  activityListState,
+  listContext
+} from "../../activities-domain/activities/utils/list-context";
+import { reviewQueue } from "../../activities-domain/activities/utils/review-queue";
 import {
   onBeforeRouteLeave,
   onBeforeRouteUpdate,
@@ -33,7 +48,13 @@ import {
   type PolicyCoverage
 } from "./policy-binding";
 import ReviewSummary from "./review-summary.vue";
-import { approvalEffect, frozenTitle } from "./snapshot";
+import {
+  approvalEffect,
+  frozenTitle,
+  frozenOrganizationId,
+  objectValue
+} from "./snapshot";
+import { recruitmentNotice } from "../../activities-domain/activities/simple/state";
 import {
   actionPermission,
   canDecide,
@@ -54,6 +75,10 @@ const route = useRoute(),
   router = useRouter(),
   userStore = useUserStoreHook();
 const { refresh } = useApprovalTodos();
+const fromActivities =
+  route.query.from === "activities" && route.query.view === "reviews";
+const heading = ref<HTMLElement>();
+const nextButton = ref<{ $el: HTMLButtonElement }>();
 const nextId = ref("");
 const checkingNext = ref(false);
 const nextFailed = ref(false);
@@ -138,6 +163,10 @@ const decisionRestriction = computed(() => {
   if (locked.value) return "当前不能作出新的审核决定。";
   return "";
 });
+const publishNotice = computed(() => {
+  const activity = review.value?.snapshot.activity;
+  return recruitmentNotice(objectValue(activity) ? activity : undefined);
+});
 const outcome = computed(() => {
   const r = review.value;
   if (!r) return "";
@@ -190,10 +219,20 @@ async function identity(round: number, expected?: string) {
     hidePreviousIdentity();
     throw Error("账号已变化，请以原账号重新打开，保留原处理记录。");
   }
+  if (expected && !auth.data.permissions.includes(readPermission)) {
+    hidePreviousIdentity();
+    throw Error("查看申请的权限已改变，请返回列表。");
+  }
   return { userId: me.data.userId, permissions: auth.data.permissions };
 }
 async function read(round: number) {
-  const result = await getPublishReview(id.value);
+  const result = await getPublishReview(id.value).catch((error: unknown) => {
+    const status = (error as { response?: { status?: number } })?.response
+      ?.status;
+    if (round === generation && (status === 403 || status === 404))
+      hidePreviousIdentity();
+    throw error;
+  });
   ensure(round);
   if (result.code !== 0) throw Error("未取得有效审核内容。");
   const value = reviewRecord(result.data, id.value);
@@ -234,13 +273,6 @@ async function load() {
     const auth = await identity(round);
     userId.value = auth.userId;
     permissions.value = auth.permissions;
-    try {
-      pending.value = journal().read();
-      lastReceipt.value = journal().lastReceipt();
-    } catch {
-      storageBlocked.value = true;
-      error.value = "无法读取上次审核记录。请保留此页并联系管理员核对。";
-    }
     if (!canRead.value) return;
     const result = await read(round);
     let policies: PolicyCoverage | null = null;
@@ -250,8 +282,16 @@ async function load() {
       ensure(round);
       policyError.value = decisionFailure(e).message;
     }
-    await identity(round, userId.value);
+    const latest = await identity(round, userId.value);
     ensure(round);
+    permissions.value = latest.permissions;
+    try {
+      pending.value = journal().read();
+      lastReceipt.value = journal().lastReceipt();
+    } catch {
+      storageBlocked.value = true;
+      error.value = "无法读取上次审核记录。请保留此页并联系管理员核对。";
+    }
     review.value = result;
     policyCoverage.value = policies;
     openedSections.value = projection.value.sections
@@ -264,6 +304,7 @@ async function load() {
           : []
       );
     if (!openedSections.value.length) openedSections.value = [0];
+    if (fromActivities) void nextTick(() => heading.value?.focus());
   } catch (e: unknown) {
     if (round === generation) error.value = decisionFailure(e).message;
   } finally {
@@ -338,6 +379,30 @@ async function transmit(original: PendingDecision, round: number) {
   } catch (e: unknown) {
     if (round !== generation || disposed) return;
     const failure = decisionFailure(e);
+    const status = (e as { response?: { status?: number } })?.response?.status;
+    if (status === 403 || status === 404) {
+      // 操作被拒不等于已失去读权。先收起原内容，重新核实本人和同一申请，
+      // 只有仍有读权时才显示保留的原操作，绝不自动重发。
+      dialogOpen.value = false;
+      note.value = "";
+      confirmed.value = false;
+      review.value = null;
+      pending.value = null;
+      lastReceipt.value = null;
+      policyCoverage.value = null;
+      try {
+        await identity(round, userId.value);
+        const latest = await read(round);
+        const authorized = await identity(round, userId.value);
+        ensure(round);
+        permissions.value = authorized.permissions;
+        review.value = latest;
+        pending.value = original;
+      } catch {
+        if (round !== generation || disposed) return;
+        hidePreviousIdentity();
+      }
+    }
     error.value = failure.message;
     dialogOpen.value = false;
     if (failure.code === 20143 && pending.value) {
@@ -466,12 +531,41 @@ async function findNext() {
   checkingNext.value = true;
   nextFailed.value = false;
   try {
-    nextId.value = await nextPublishReview(
-      getPendingPublishReviews,
-      id.value,
-      userId.value,
-      () => ensure(round)
-    );
+    if (fromActivities) {
+      const saved = listContext(route.query);
+      const list = await reviewQueue(
+        userId.value,
+        {
+          organizationId:
+            typeof saved.organizationId === "string"
+              ? saved.organizationId
+              : undefined,
+          includeDescendants: saved.includeDescendants === "true" || undefined,
+          requestType:
+            saved.requestType === "initial" || saved.requestType === "change"
+              ? saved.requestType
+              : undefined
+        },
+        typeof saved.q === "string" ? saved.q : undefined,
+        () => round === generation && !disposed && !invalid.value
+      );
+      ensure(round);
+      if (!list) return back();
+      const position = Number(saved.position) || 1;
+      const offset =
+        ((Number(saved.page) || 1) - 1) * (Number(saved.pageSize) || 10);
+      const remaining = list.filter(row => row.id !== id.value);
+      nextId.value =
+        (remaining[offset + position - 1] ?? remaining[0])?.id ?? "";
+    } else {
+      nextId.value = await nextPublishReview(
+        getPendingPublishReviews,
+        id.value,
+        userId.value,
+        () => ensure(round)
+      );
+    }
+    if (nextId.value) void nextTick(() => nextButton.value?.$el.focus());
     if (!nextId.value && !error.value) {
       message("处理成功，暂无其他可审的发布申请", { type: "success" });
       back();
@@ -484,11 +578,20 @@ async function findNext() {
 }
 
 function back() {
-  if (!busy.value)
-    router.push({
-      path: "/srvf/workbench/approvals",
-      query: { task: "publish" }
+  if (busy.value) return;
+  if (fromActivities) {
+    const state = activityListState(route.query);
+    if (state.srvfActivityList) state.srvfActivityList.focus = id.value;
+    return router.push({
+      path: activityListPath,
+      query: activityListQuery(route.query),
+      state
     });
+  }
+  return router.push({
+    path: "/srvf/workbench/approvals",
+    query: { task: "publish" }
+  });
 }
 function beforeUnload(event: BeforeUnloadEvent) {
   if (busy.value) {
@@ -509,13 +612,16 @@ onBeforeRouteUpdate(() => {
 });
 watch(id, () => load(), { immediate: true });
 watch(
-  () => userStore.username,
+  [recentSessionEpoch, () => userStore.username],
   () => {
     generation++;
     hidePreviousIdentity();
     busy.value = false;
+    loading.value = false;
+    nextId.value = "";
     error.value = "账号已变化，请重新打开申请。";
-  }
+  },
+  { flush: "sync" }
 );
 onBeforeUnmount(() => {
   disposed = true;
@@ -530,13 +636,13 @@ onBeforeUnmount(() => {
       :loading="loading"
       :found="!!review"
       :not-found-text="error || '未找到该申请或当前不可读取'"
-      back-text="返回发布审核工作台"
+      :back-text="fromActivities ? '返回待我处理' : '返回发布审核工作台'"
       compact
       wrap
       @back="back"
     >
       <template #title>
-        <h1 class="srvf-page-title">{{ title }}</h1>
+        <h1 ref="heading" class="srvf-page-title" tabindex="-1">{{ title }}</h1>
         <SrvfStatusTag
           v-if="review"
           :value="review.status"
@@ -550,7 +656,10 @@ onBeforeUnmount(() => {
       </template>
       <template #actions>
         <el-button
-          v-if="review"
+          v-if="
+            review &&
+            (review.requestType === 'change' || review.status === 'approved')
+          "
           plain
           :disabled="busy"
           @click="
@@ -586,12 +695,17 @@ onBeforeUnmount(() => {
           <div v-if="lastReceipt?.receipt && !pending" class="decision-buttons">
             <el-button
               v-if="nextId"
+              ref="nextButton"
               type="primary"
               :disabled="busy"
               @click="
                 router.replace({
                   name: 'SrvfPublishReviewDetail',
-                  params: { reviewId: nextId }
+                  params: { reviewId: nextId },
+                  query: route.query,
+                  state: fromActivities
+                    ? activityListState(route.query)
+                    : undefined
                 })
               "
               >下一条待审</el-button
@@ -672,7 +786,12 @@ onBeforeUnmount(() => {
               : "通过并发布"
         }}；当时的说明：{{ pending.body.reviewNote || "未填写" }}。
       </p>
-      <p>
+      <p
+        v-if="pending.action === 'approve' && pending.requestType === 'initial'"
+      >
+        {{ recruitmentNotice() }}
+      </p>
+      <p v-if="!pending.receipt">
         上次提交可能仍在处理中。请先核对上次的审核结果，确认前不能重新审核。
       </p>
       <p>
@@ -694,9 +813,8 @@ onBeforeUnmount(() => {
           ><h2 class="srvf-section-title">申请明细</h2></template
         >
         <p v-if="review.affectedMemberCount !== undefined">
-          目前受影响的人数：{{
-            review.affectedMemberCount
-          }}（以本次查看时为准）。
+          当前受影响的参与人员
+          {{ review.affectedMemberCount }} 人（以本次查看时为准）。
         </p>
         <p v-if="review.reviewNote">处理说明：{{ review.reviewNote }}</p>
         <el-alert
@@ -746,10 +864,12 @@ onBeforeUnmount(() => {
             <dd>{{ review.id }}</dd>
             <dt>活动 ID</dt>
             <dd>{{ review.activityId }}</dd>
-            <dt>当前关联活动标题</dt>
-            <dd>{{ review.activityTitle }}</dd>
-            <dt>当前承办组织 ID</dt>
-            <dd>{{ review.organizationId }}</dd>
+            <dt>送审时的活动标题</dt>
+            <dd>{{ title }}</dd>
+            <dt>送审时的承办组织 ID</dt>
+            <dd>
+              {{ frozenOrganizationId(review.snapshot) || "快照中未提供" }}
+            </dd>
             <dt>提交人 ID</dt>
             <dd>{{ review.submittedByUserId }}</dd>
             <dt>提交时间原值</dt>
@@ -786,7 +906,7 @@ onBeforeUnmount(() => {
           dialog === "approve"
             ? review?.requestType === "change"
               ? "通过后将按这份申请更新活动，请核对变更前后的安排。"
-              : "通过后活动会立即发布，请先核对活动安排。"
+              : `通过后活动会立即发布。${publishNotice}`
             : "请写清组织者需要修改的内容；组织者修改后需重新提审。"
         }}
       </p>

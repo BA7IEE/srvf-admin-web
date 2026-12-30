@@ -1,6 +1,7 @@
 import type {
   ActivityPublishReviewResponseDto,
   AdminSimpleDraftResponseDto,
+  ManagedActivityReviewContext,
   AdminSubmitSimpleActivityReviewDto,
   ConfirmedSimpleReviewBody
 } from "@/api/srvf-simple-activity";
@@ -13,6 +14,9 @@ export type PendingReview = {
   body: AdminSubmitSimpleActivityReviewDto;
   receipt?: ReviewReceipt;
   keyConflict?: boolean;
+  pendingConflict?: boolean;
+  validationRejected?: true;
+  readOnly?: boolean;
 };
 
 export function validDraftHash(value: unknown): value is string {
@@ -20,6 +24,35 @@ export function validDraftHash(value: unknown): value is string {
 }
 
 export class ReviewDataError extends Error {}
+
+// 旧简单草稿可能附带转交前的最近一次申请。单靠草稿可读，不能把该申请归给现任。
+export function needsHistoryCheck(
+  review: AdminSimpleDraftResponseDto["review"]
+) {
+  return (
+    !!review && ["returned", "withdrawn", "cancelled"].includes(review.status)
+  );
+}
+
+export function matchesManagedHistory(
+  draft: AdminSimpleDraftResponseDto,
+  detail: ManagedActivityReviewContext,
+  memberId: string
+) {
+  const review = draft.review;
+  const managed = detail?.publishReview;
+  return (
+    !!memberId &&
+    detail?.initiator?.id === memberId &&
+    detail.activity?.id === draft.activityId &&
+    detail.activity.organizationId === draft.organizationId &&
+    detail.activity.statusCode === draft.statusCode &&
+    !!review?.id &&
+    managed?.latestRequestId === review.id &&
+    managed.requestType === review.requestType &&
+    managed.status === review.status
+  );
+}
 
 /** Join two independently authorized reads; a newer or unrelated review is not this reason. */
 export function readReturnedReviewNote(
@@ -126,6 +159,29 @@ export function reviewIssues(
   return issues;
 }
 
+/** 只能证明本标签首次提交内容未被接受。重放遭拒无法排除更早的写入。 */
+export function firstSubmissionRejected(error: unknown, recovering: boolean) {
+  const response = (
+    error as {
+      response?: {
+        status?: number;
+        data?: { code?: number; message?: unknown };
+      };
+    }
+  )?.response;
+  if (recovering || response?.status !== 400) return false;
+  const { code, message } = response.data ?? {};
+  // 旧版服务不识别版本约束时仍保留原请求，不能据此改用无版本提审。
+  if (code === 40000)
+    return !(
+      typeof message === "string" && message.includes("expectedDraftHash")
+    );
+  // 起止时间、报名截止、岗位时间与名额、场次时间窗口校验。
+  return (
+    code !== undefined && [20015, 20016, 20017, 20018, 20135].includes(code)
+  );
+}
+
 export function reviewFailure(error: unknown) {
   const response = (
     error as { response?: { status?: number; data?: { code?: number } } }
@@ -145,12 +201,19 @@ export function reviewRecoveryStore(
   session: Storage,
   origin: string,
   userId: string,
-  activityId: string
+  activityId: string,
+  memberId?: string
 ) {
-  const key = `srvf:simple-review:v1:${encodeURIComponent(origin)}:admin-v1:${encodeURIComponent(userId)}:${encodeURIComponent(activityId)}`;
+  const previous = `srvf:simple-review:v1:${encodeURIComponent(origin)}:admin-v1:${encodeURIComponent(userId)}:${encodeURIComponent(activityId)}`;
+  const key = memberId
+    ? `${previous}:member:${encodeURIComponent(memberId)}`
+    : previous;
   return {
     read(): PendingReview | null {
-      const raw = session.getItem(key);
+      const current = session.getItem(key);
+      // 老记录没有提交时的队员身份，只允许核对当前活动状态，不重放也不回显旧回执。
+      const unbound = current === null && key !== previous;
+      const raw = unbound ? session.getItem(previous) : current;
       if (!raw) return null;
       const value: PendingReview = JSON.parse(raw);
       const b = value?.body;
@@ -180,15 +243,39 @@ export function reviewRecoveryStore(
               "cancelled"
             ].includes(value.receipt.status))) ||
         (value.keyConflict !== undefined &&
-          typeof value.keyConflict !== "boolean")
+          typeof value.keyConflict !== "boolean") ||
+        (value.pendingConflict !== undefined &&
+          typeof value.pendingConflict !== "boolean") ||
+        (value.validationRejected !== undefined &&
+          (value.validationRejected !== true ||
+            !isVersionedReviewBody(b) ||
+            value.receipt ||
+            value.pendingConflict ||
+            value.keyConflict))
       )
         throw new Error(
           "无法读取上次提交的记录，请保留此页面并联系管理员核对。"
         );
-      return value;
+      return unbound ? { body: b, readOnly: true } : value;
     },
     write(value: PendingReview) {
+      if (value.readOnly) throw new ReviewDataError("旧申请只能查询当前进度。");
       session.setItem(key, JSON.stringify(value));
+    },
+    markRejected(value: PendingReview) {
+      const active = this.read();
+      if (
+        !active ||
+        active.readOnly ||
+        active.receipt ||
+        active.pendingConflict ||
+        active.keyConflict ||
+        !isVersionedReviewBody(active.body) ||
+        active.body.operationKey !== value.body.operationKey ||
+        active.body.expectedDraftHash !== value.body.expectedDraftHash
+      )
+        throw new ReviewDataError("待核对的申请已变化，请重新读取。");
+      this.write({ body: active.body, validationRejected: true });
     },
     archiveReceipt(value: PendingReview) {
       if (!value.receipt)
@@ -202,8 +289,17 @@ export function reviewRecoveryStore(
         JSON.stringify(value)
       );
     },
-    clear() {
-      session.removeItem(key);
+    clear(value?: PendingReview) {
+      const slot = value?.readOnly ? previous : key;
+      if (value) {
+        const stored = session.getItem(slot);
+        if (
+          stored &&
+          JSON.parse(stored)?.body?.operationKey !== value.body.operationKey
+        )
+          throw new ReviewDataError("待核对的申请已变化，请重新读取。");
+      }
+      session.removeItem(slot);
     }
   };
 }

@@ -373,6 +373,25 @@ export function frozenActivityVisibility(value: unknown) {
   return typeof value === "string" ? activityVisibilityLabel(value) : undefined;
 }
 
+// 部分旧接口会把关联活动的当前组织放在申请外层，送审后该组织可能已改变。
+export function frozenOrganizationId(snapshot: Record<string, unknown>) {
+  const activity = snapshot.activity;
+  return objectValue(activity) && typeof activity.organizationId === "string"
+    ? activity.organizationId.trim()
+    : "";
+}
+
+export function frozenOrganizationName(review: {
+  snapshot: Record<string, unknown>;
+  organizationId: string;
+  organizationDisplayName?: string | null;
+}) {
+  const id = frozenOrganizationId(review.snapshot);
+  return id && id === review.organizationId
+    ? review.organizationDisplayName?.trim()
+    : undefined;
+}
+
 export function frozenTitle(snapshot: Record<string, unknown>) {
   const activity = snapshot.activity;
   return objectValue(activity) &&

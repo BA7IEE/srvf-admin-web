@@ -11,6 +11,33 @@ from simple_activity_render_pass import Fixture, snapshot, iso_shift, BASE, LIST
 
 SHOTS = Path(os.environ.get("RP_SHOT_DIR", "/tmp/srvf-simple-review-render"))
 
+def check_waiting(page, *, own=None, focused=False):
+    draft = page.get_by_test_id("simple-draft")
+    tag = draft.locator(".cockpit-header__title .el-tag")
+    result = draft.get_by_test_id("review-progress")
+    expect(tag).to_have_count(1)
+    expect(tag).to_have_text("审核中")
+    expect(result).to_have_accessible_name("审核进度")
+    expect(result).to_contain_text("活动尚未发布，暂不可编辑，请等待审核结果。")
+    expect(result.get_by_role("button", name="刷新审核状态", exact=True)).to_be_enabled()
+    for name in ("刷新状态", "编辑活动", "撤回申请", "确认提交发布审核"):
+        expect(draft.get_by_role("button", name=name, exact=True)).to_have_count(0)
+    expect(draft.get_by_test_id("simple-next-step")).to_have_count(0)
+    assert draft.inner_text().count("审核中") == 1
+    expect(draft).not_to_contain_text("当前审核")
+    if own:
+        expect(result).to_contain_text(f"本次已提交 · 第 {own} 次申请")
+        expect(result).not_to_contain_text("已有申请")
+    else:
+        expect(result).to_contain_text("已有申请，无需再次提交")
+        expect(result).not_to_contain_text("本次已提交")
+        expect(result).not_to_contain_text("次申请")
+    if focused:
+        expect(result).to_be_focused()
+        expect(result).to_be_in_viewport(ratio=1)
+        expect(tag).to_be_in_viewport(ratio=1)
+
+
 class ReviewFixture(Fixture):
     def reset(self):
         self.user = 'organizer-fixture'
@@ -27,6 +54,7 @@ class ReviewFixture(Fixture):
         self.posts, self.reviews, self.submitted_bodies = [], {}, {}
         self.post_mode = 'ok'
         self.get_fail = False
+        self.defer_pending_projection = False
         self.before_reply = None
         self.revision = 0
         self.bump()
@@ -37,6 +65,18 @@ class ReviewFixture(Fixture):
 
     def route(self, route):
         req = route.request
+        # Some responses have no visible review (an older read, or a private
+        # projection). Preserve exact-key recovery tests for that case as well
+        # as the current pending projection exercised in simple_review_current.
+        if self.defer_pending_projection and req.method == "GET" and \
+                urlsplit(req.url).path == f"/api/admin/v1/activities/{ID}/simple-draft" and \
+                (self.draft.get("review") or {}).get("status") == "pending":
+            original = self.draft
+            self.draft = dict(original, review=None)
+            try:
+                return super().route(route)
+            finally:
+                self.draft = original
         if urlsplit(req.url).path != f'/api/admin/v1/activities/{ID}/publish-reviews':
             return super().route(route)
         assert req.method == 'POST'
@@ -92,6 +132,7 @@ class ReviewFixture(Fixture):
         if self.post_mode == 'lost-after':
             self.post_mode = 'ok'
             return route.abort('failed')
+        self.defer_pending_projection = False
         if self.post_mode == 'read-fails':
             self.get_fail = True
         if self.before_reply:
@@ -101,10 +142,10 @@ class ReviewFixture(Fixture):
 def main():
     SHOTS.mkdir(exist_ok=True, parents=True)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=os.environ.get("RP_CHROMIUM", "/usr/bin/chromium"), headless=True, args=['--no-sandbox'])
+        browser = pw.chromium.launch(executable_path=os.environ.get("RP_CHROMIUM", "/usr/bin/chromium"), headless=True)
         context = browser.new_context(timezone_id='America/Los_Angeles', service_workers='block')
         f = ReviewFixture(); f.reset()
-        context.route('**/api/**', f.route)
+        context.route('**/*', lambda r: f.route(r) if urlsplit(r.request.url).netloc == urlsplit(BASE).netloc else r.abort('blockedbyclient'))
         page = context.new_page()
         page.set_default_timeout(10000)
         errors=[]; page.on('pageerror',lambda e: errors.append(str(e)))
@@ -134,8 +175,9 @@ def main():
         assert f.permissions == ['activity.create.record','activity.update.record']
         page.get_by_role('button',name='编辑活动',exact=True).click()
         field(page,'活动标题').fill('未保存的标题')
-        expect(card.get_by_role('button',name='核对并提交审核',exact=True)).to_be_disabled()
-        expect(card.get_by_text('请先保存或取消本次编辑，再核对提审。',exact=True)).to_be_visible()
+        expect(card.get_by_role('button',name='核对并提交审核',exact=True,include_hidden=True)).to_be_disabled()
+        expect(card.get_by_role('button',name='核对并提交审核',exact=True)).to_have_count(0)
+        expect(page.get_by_text('保存后可以核对并提交审核。',exact=False)).to_be_visible()
         page.get_by_role('button',name='取消编辑并重新读取',exact=True).click()
         page.get_by_role('button',name='放弃本次编辑',exact=True).click()
         ready(); assert not f.posts
@@ -150,6 +192,9 @@ def main():
         card.locator('.el-checkbox').click()
         card.get_by_role('button',name='取消，返回草稿',exact=True).click()
         start(); expect(card.get_by_role('checkbox')).not_to_be_checked(); assert not f.posts
+        preview=page.get_by_test_id("review-confirmation")
+        expect(preview).to_contain_text("保存草稿和送审时不会招募队员")
+        expect(preview).to_contain_text("活动可见范围内的队员")
         f.draft['title']='另一窗口已保存的标题'; f.bump()
         confirm()
         expect(card.get_by_text('已保存内容或审核状态发生变化，下面已更新。请重新核对并确认。',exact=True)).to_be_visible()
@@ -157,9 +202,8 @@ def main():
         page.screenshot(path=str(SHOTS/'01-reconfirm.png'),full_page=True)
         card.locator('.el-checkbox').click()
         card.get_by_role('button',name='确认提交发布审核',exact=True).evaluate('b=>{b.click();b.click()}')
-        expect(card.get_by_text('已提交发布审核，请等待审核结果；本次提交不代表活动已发布。',exact=True)).to_be_visible()
         expect(card.locator('.el-button.is-loading')).to_have_count(0)
-        expect(card.get_by_text('当前审核：审核中',exact=True)).to_be_visible()
+        check_waiting(page, own=1, focused=True)
         expect(page.get_by_role('button',name='编辑活动',exact=True)).to_have_count(0)
         assert len(f.posts)==1 and len(f.reviews)==1 and f.draft['statusCode']=='draft'
         assert not pending_records()
@@ -175,7 +219,7 @@ def main():
         assert pending_records()[0]['body']==f.posts[0] and not f.reviews
         print('PASS expired deadline blocks POST; first definite denial retains sent intent and retry requires same-body confirmation')
 
-        reset(); f.post_mode='lost-after'; start(); confirm()
+        reset(); f.defer_pending_projection=True; f.post_mode='lost-after'; start(); confirm()
         expect(card.get_by_text('本标签页还有一笔提审需要核对',exact=True)).to_be_visible()
         assert len(f.posts)==1 and len(f.reviews)==1
         original=copy.deepcopy(f.posts[0])
@@ -186,7 +230,7 @@ def main():
         expect(card.get_by_text('上次提交的结果仍待确认',exact=False)).to_be_visible()
         assert pending_records()[0]['body']==original
         f.post_mode='ok'; confirm()
-        expect(card.get_by_text('当前审核：审核中',exact=True)).to_be_visible()
+        check_waiting(page, own=1, focused=True)
         assert len(f.reviews)==1 and all(body==original for body in f.posts)
         assert not pending_records()
         print('PASS lost POST response survives refresh; denied recovery preserves original key; same-key replay creates no second review')
@@ -209,22 +253,38 @@ def main():
         f.get_fail=False; page.reload()
         card.get_by_role('button',name='刷新审核状态',exact=True).click()
         expect(card.locator('.el-button.is-loading')).to_have_count(0)
-        expect(card.get_by_text('当前审核：审核中',exact=True)).to_be_visible()
+        check_waiting(page, own=1, focused=True)
         assert len(f.posts)==1 and not pending_records()
         print('PASS acknowledged POST plus failed GET recovers after refresh with GET only')
 
-        reset(); f.post_mode='lost-after'; start(); confirm()
+        reset(); f.defer_pending_projection=True; f.post_mode='lost-after'; start(); confirm()
         expect(card.get_by_text('本标签页还有一笔提审需要核对',exact=True)).to_be_visible()
         for row in f.reviews.values(): row['status']='returned'
         f.draft['review']['status']='returned'; f.draft['editable']=True; f.bump()
         page.reload(); card.get_by_role('button',name='继续核对上次提审',exact=True).click(); confirm()
-        expect(card.get_by_text('当前审核：审核已退回',exact=True)).to_be_visible()
+        expect(card.get_by_text('已确认第 1 次提交结果（审核已退回）',exact=False)).to_be_visible()
+        expect(page.locator(".cockpit-header__title .el-tag")).to_have_text("草稿")
+        expect(card).not_to_contain_text("本次已提交")
         ready(); assert len(f.reviews)==1 and len(f.posts)==2 and not pending_records()
         print('PASS replay of an already-returned request does not pretend a new pending review or publish')
 
         reset(); f.post_mode='already-pending'; start(); confirm()
-        expect(card.get_by_text('当前审核：审核中',exact=False)).to_be_visible()
+        check_waiting(page, focused=True)
+        assert len(f.posts)==1 and not pending_records()
+        assert not page.evaluate("Object.keys(sessionStorage).some(k=>k.startsWith('srvf:simple-review-receipt:'))")
+        expect(card.get_by_role('button',name='继续核对上次提审',exact=True)).to_have_count(0)
+        # An unreadable status after 20032 retains the original command for
+        # progress checks, never for a second POST.
+        reset(); f.defer_pending_projection=True; f.post_mode='already-pending'; start(); confirm()
         assert len(f.posts)==1 and pending_records()[0]['body']==f.posts[0]
+        page.reload()
+        card.get_by_role('button',name='刷新审核状态',exact=True).click()
+        expect(card.locator('.el-button.is-loading')).to_have_count(0)
+        assert pending_records()[0]['body']==f.posts[0] and len(f.posts)==1
+        f.defer_pending_projection=False
+        card.get_by_role('button',name='刷新审核状态',exact=True).click()
+        check_waiting(page, focused=True)
+        assert len(f.posts)==1 and not pending_records()
         reset(); f.post_mode='key-conflict'; start(); confirm()
         expect(card.get_by_text('这次申请与上次提交的内容不一致，已停止重试。请刷新状态并联系管理员核对。',exact=True)).to_be_visible()
         page.reload()

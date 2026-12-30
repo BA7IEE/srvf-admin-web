@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Page detail fixes render pass (local fixtures only).
 
-  * activities list: 状态与进度 column sits directly after 标题 (not hidden under the 操作 column at 1070px)
+  * activities list: 状态 sits next to 活动与地点 and stays clear of 操作 at 1070px
   * system settings: 凭证状态 tag shows 已配置 for credentialStatus "configured"
   * settings center: first card is reachable with Tab and Enter navigates to it
 
@@ -16,7 +16,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -45,6 +45,17 @@ class DetailsFixture(Fixture):
     def route(self, route):
         request = route.request
         path = urlsplit(request.url).path
+        if path == "/api/system/v1/rbac/me/permissions":
+            return route.fulfill(status=200, json={"code": 0, "data": {"permissions": [*PERMISSIONS, "user.read.account"]}})
+        if path == "/api/admin/v1/activities":
+            query = parse_qs(urlsplit(request.url).query)
+            assert query["statusCode"][0] in ("published", "completed", "terminated")
+            rows = [{"id": "activity-test-1070", "title": "山地搜救培训", "location": "北门集合",
+                     "organizationId": "test-org", "activityTypeCode": "training", "statusCode": "published",
+                     "phase": "ongoing", "startAt": "2026-12-20T02:00:00Z", "endAt": "2026-12-20T08:00:00Z",
+                     "isPublicRegistration": False}] if query["statusCode"] == ["published"] else []
+            return route.fulfill(status=200, json={"code": 0, "data": {"items": rows, "total": len(rows),
+                                  "pageSize": int(query["pageSize"][0]), "page": int(query["page"][0])}})
         if path == "/api/admin/v1/me":
             body = {"code": 0, "message": "ok", "data": {
                 "userId": self.user, "username": "fixture", "email": None, "nickname": "测试组织者",
@@ -77,13 +88,23 @@ def main():
 
         page.goto(BASE + "/" + LIST)
         expect(page.get_by_text("新建活动").first).to_be_visible(timeout=20000)
+        expect(page.get_by_role("link", name="山地搜救培训", exact=True)).to_be_visible()
         page.wait_for_timeout(800)
         page.screenshot(path=str(SHOTS / f"{LABEL}-activities-1070.png"), full_page=True)
         headers = page.locator(".el-table th").all_inner_texts()
         headers = [h.strip() for h in headers if h.strip()]
         try:
-            assert headers[:2] == ["标题", "状态与进度"], f"first headers {headers[:3]}"
-            print("PASS activities: 标题 then 状态与进度 are the first two columns")
+            assert headers[:2] == ["活动与地点", "状态"], f"first headers {headers[:3]}"
+            cells = page.locator(".activity-table tbody tr").first.locator("td")
+            expect(cells.nth(0)).to_contain_text("北门集合")
+            expect(cells.nth(1)).to_contain_text("已发布")
+            expect(cells.nth(1)).to_contain_text("进行中")
+            assert cells.nth(1).evaluate("""e => {
+                const r = e.getBoundingClientRect();
+                return r.left > 0 && r.right <= window.innerWidth &&
+                    document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("td")===e
+            }""")
+            print("PASS activities: title, place, status and phase visible in the first two columns at 1070px")
         except AssertionError as err:
             failures.append(f"activities header order: {err}")
             print(f"FAIL activities header order: {err}")
@@ -106,7 +127,12 @@ def main():
         login(page)
         page.goto(BASE + "/" + CENTER)
         expect(page.locator(".settings-link").first).to_be_visible(timeout=20000)
-        page.locator("body").click(position={"x": 2, "y": 2})
+        # The previous (2, 2) click followed the logo back to the welcome page.
+        # Keep the same keyboard starting point without activating that link.
+        logo = page.locator(".sidebar-logo-link:visible").first
+        logo.focus()
+        expect(logo).to_be_focused()
+        expect(page).to_have_url(BASE + "/" + CENTER)
         focused = False
         for _ in range(60):
             page.keyboard.press("Tab")
@@ -115,8 +141,15 @@ def main():
                 break
         try:
             assert focused, "no .settings-link reached by Tab"
+            expect(page).to_have_url(BASE + "/" + CENTER)
+            target = "#/srvf/system/users"
+            active = page.locator(".settings-link:focus")
+            expect(active).to_have_attribute("href", target)
+            print("Tab at", urlsplit(page.url).fragment, "focused", active.get_attribute("href"))
             page.keyboard.press("Enter")
             page.wait_for_url(lambda u: "/srvf/system/users" in u, timeout=8000)
+            expect(page).to_have_url(BASE + "/" + target)
+            print("Enter reached", urlsplit(page.url).fragment)
             print("PASS settings-center: first card reached by Tab, Enter navigates to 系统账号")
         except Exception as err:
             failures.append(f"settings-center keyboard: {str(err).splitlines()[0]}")

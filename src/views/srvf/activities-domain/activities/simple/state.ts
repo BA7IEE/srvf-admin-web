@@ -1,4 +1,8 @@
 import type {
+  EffectiveComparisonDto,
+  EffectiveTargetDto
+} from "@/api/activity-effective";
+import type {
   ManagedChangeState,
   PublishReviewStatus,
   updateManagedDraft
@@ -24,7 +28,7 @@ export const simpleDraftPath = (id: string) =>
   `${activityListPath}/${encodeURIComponent(id)}/simple-draft`;
 
 export const visibilityOptions = [
-  { value: "public", label: "公开可见" },
+  { value: "public", label: "对可查看活动的人可见" },
   { value: "accepted", label: "录取后可见" },
   { value: "staff", label: "工作人员可见" },
   { value: "command", label: "指挥人员可见" }
@@ -37,6 +41,20 @@ export function placeLabel(
   const address = place?.addressText?.trim();
   if (name && address && name !== address) return `${name} · ${address}`;
   return address || name || "未填写";
+}
+
+export function placeDetail(
+  place: AdminSimpleActivityPlaceDto,
+  location: string
+) {
+  if (place.roleCode !== "primary") return placeLabel(place.inline);
+  const values = [
+    place.inline?.name?.trim(),
+    place.inline?.addressText?.trim()
+  ];
+  return [...new Set(values)]
+    .filter(value => value && value !== location.trim())
+    .join(" · ");
 }
 
 export const roleLabels: Record<
@@ -163,6 +181,133 @@ export function markdownBody(content: unknown) {
     : "";
 }
 
+export function draftPoint(draft: AdminSimpleDraftResponseDto) {
+  if (draft.isOnline) return "";
+  return (
+    draft.locationSupplement?.trim() ||
+    draft.places
+      .find(place => place.roleCode === "primary")
+      ?.inline?.instruction?.trim() ||
+    ""
+  );
+}
+
+// 预览只给报名方式和公开招募标记，不包含资格、录取顺序或送达结果。
+function registrationName(mode: string | null) {
+  switch (mode) {
+    case "admin_only":
+      return "由管理员安排";
+    case "invitation_only":
+      return "仅限邀请";
+    case "paused":
+      return "暂停报名";
+    case "open_apply":
+      return "开放申请";
+  }
+}
+
+export function previewRegistration(mode: string) {
+  return registrationName(mode) ?? "预览未列明报名方式";
+}
+
+// 变更预览的人数只统计受影响的报名者。送审稿可能缺少公开报名标记，
+// 恢复时也不能用当前草稿推断上次提交的版本。
+export function recruitmentNotice(settings?: {
+  registrationModeCode?: unknown;
+  isPublicRegistration?: unknown;
+}) {
+  const mode = settings?.registrationModeCode;
+  const open = settings?.isPublicRegistration;
+  if (
+    open === false &&
+    (mode === "admin_only" || mode === "invitation_only" || mode === "paused")
+  )
+    return "发布时不发送公开招募通知。";
+  return open === true || mode === "open_apply"
+    ? "发布时可能向活动可见范围内的队员发送招募通知。"
+    : "若发布时开放招募，可能通知活动可见范围内的队员。";
+}
+
+export function submissionNotice(
+  settings?: Parameters<typeof recruitmentNotice>[0]
+) {
+  return "保存草稿和送审时不会招募队员。" + recruitmentNotice(settings);
+}
+
+export function draftRegistration(draft: AdminSimpleDraftResponseDto) {
+  const mode = draft.instance.registrationModeCode;
+  if (mode === "open_apply")
+    return draft.allocationModeCode === "first_come"
+      ? "活动范围内公开报名 · 先到先得"
+      : "活动范围内公开报名";
+  return registrationName(mode ?? null) ?? "按活动报名设置，当前草稿未列明方式";
+}
+
+export type PublishDraftSource =
+  | AdminSimpleDraftResponseDto
+  | ManagedChangeState["activity"];
+
+// 录取影响只取本次核实的草稿设置，不从报名入口、预览人数或历史命令推断。
+export function draftUsesFirstCome(draft: PublishDraftSource) {
+  const settings = "instance" in draft ? draft.instance : draft;
+  return (
+    settings.registrationModeCode === "open_apply" &&
+    draft.allocationModeCode === "first_come"
+  );
+}
+
+export class PublishAudienceMismatch extends Error {
+  constructor(reason: string) {
+    super(`${reason}，已停止发布。返回后将核对身份，重新读取草稿和发布范围。`);
+  }
+}
+
+// 部门路径和简称可以不同，同名也可能分属不同组织。仅对照各来源实际返回的字段。
+// 旧草稿未设置可见范围时，后端按队内处理。候选和预览均须明确给出范围。
+export function checkPublishAudience(
+  target: EffectiveTargetDto,
+  source: PublishDraftSource | EffectiveTargetDto
+) {
+  const activityId = "activityId" in source ? source.activityId : source.id;
+  const settings = "instance" in source ? source.instance : source;
+  if (!target.activityId || target.activityId !== activityId)
+    throw new PublishAudienceMismatch("活动编号与草稿不一致");
+  if (!target.organizationId || target.organizationId !== source.organizationId)
+    throw new PublishAudienceMismatch("承办组织与草稿不一致");
+  if (!["internal", "department", "invitation"].includes(target.visibilityCode))
+    throw new PublishAudienceMismatch("无法核实活动的可见范围");
+  if (target.visibilityCode !== (settings.visibilityCode ?? "internal"))
+    throw new PublishAudienceMismatch("活动可见范围与草稿不一致");
+  if (
+    typeof target.isPublicRegistration !== "boolean" ||
+    ("isPublicRegistration" in settings &&
+      settings.isPublicRegistration !== undefined &&
+      target.isPublicRegistration !== settings.isPublicRegistration) ||
+    (settings.registrationModeCode != null &&
+      target.registrationModeCode !== settings.registrationModeCode)
+  )
+    throw new PublishAudienceMismatch("报名或招募设置与草稿不一致");
+}
+
+// 草稿读取仅用于比较。展示和确认必须使用同一次发布预览返回的安排。
+export function checkPublishPreview(
+  data: EffectiveComparisonDto,
+  saved: { sessionId?: string; point?: string }
+) {
+  if (!data.sessions?.length)
+    throw Error("未读到可发布的场次，请返回草稿核对安排。");
+  if (!saved.sessionId) return;
+  const session = data.sessions[0];
+  if (data.sessions.length !== 1 || session.sessionId !== saved.sessionId)
+    throw Error("场次与已保存的草稿不一致，请返回草稿核对。");
+  if (
+    saved.point &&
+    (data.overview.locationSupplement?.trim() !== saved.point ||
+      session.locationSupplement?.trim() !== saved.point)
+  )
+    throw Error("发布预览未能核实草稿中的具体集合点，请返回草稿核对。");
+}
+
 export function fieldsFromDraft(
   draft: AdminSimpleDraftResponseDto
 ): DraftFields {
@@ -172,10 +317,7 @@ export function fieldsFromDraft(
     endAt: beijingInput(draft.endAt),
     location: draft.location,
     isOnline: draft.isOnline ?? false,
-    locationSupplement:
-      draft.locationSupplement ??
-      draft.places.find(p => p.roleCode === "primary")?.inline?.instruction ??
-      "",
+    locationSupplement: draftPoint(draft),
     capacity: draft.instance.capacity,
     registrationDeadline: beijingInput(draft.instance.registrationDeadline),
     description: draft.instance.description ?? "",
@@ -297,7 +439,7 @@ export function useLegacyDraftEditor(detail: ManagedChangeState) {
   );
 }
 
-/** 部门编辑必须有明确的非本人归属，不能把本人详情读取失败当作跨账号。 */
+/** 旧版草稿和组织调整也只接受已核对的发起人，部门权限不能证明归属。 */
 export function departmentEditAllowed(
   actorMemberId: string | null | undefined,
   initiatorMemberId: string | null | undefined,
@@ -305,7 +447,7 @@ export function departmentEditAllowed(
 ) {
   if (initiatorMemberId === undefined) return false;
   const own = !!actorMemberId && initiatorMemberId === actorMemberId;
-  return selection === "department" ? !own : own;
+  return selection !== "department" && own;
 }
 
 export function templateHasOverrides(

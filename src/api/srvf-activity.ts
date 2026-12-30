@@ -1,4 +1,14 @@
 import { http } from "@/utils/http";
+import { isCurrentSessionEpoch, recentSessionEpoch } from "@/utils/auth";
+import { useUserStoreHook } from "@/store/modules/user";
+import { getAdminMe } from "./user";
+import {
+  activityScopes,
+  canOpenActivity,
+  readActivityPage,
+  verifiedStatus,
+  wasPublished
+} from "./srvf-activity-scope";
 import { bizErrorMessage } from "@/api/srvf-error";
 
 export type ActivityMarkdownContent = { format: "markdown"; body: string };
@@ -77,10 +87,18 @@ export type ActivityListResult = Envelope<PageResult<ActivityItem>>;
  * 该端点仅需登录，后端按组织授权范围过滤，无授权时只列本人发起的活动。
  * USER 仍只见 published/completed。前端不另设 hasPerms 读码门。
  */
-export const getActivities = (params?: ActivityListQuery) =>
-  http.request<ActivityListResult>("get", "/api/admin/v1/activities", {
-    params
-  });
+export function getActivities(query: ActivityListQuery = {}) {
+  const epoch = recentSessionEpoch.value;
+  return readActivityPage(
+    query,
+    useUserStoreHook().roles.includes("USER"),
+    params =>
+      http.request<ActivityListResult>("get", "/api/admin/v1/activities", {
+        params
+      }),
+    () => isCurrentSessionEpoch(epoch)
+  );
+}
 
 /** 选择器项（后端 `ActivityOptionItemDto`）。 */
 export type ActivityOptionItem = {
@@ -94,19 +112,44 @@ export type ActivityOptionItem = {
  * 活动选择器投影 `GET /api/admin/v1/activities/options`，数据范围和状态限制与列表一致。
  * q 模糊命中 title，limit 上限为 100。
  */
-export const getActivityOptions = (params?: {
-  q?: string;
-  statusCode?: string;
-  organizationId?: string;
-  includeDescendants?: boolean;
-  initiatedByMe?: boolean;
-  limit?: number;
-}) =>
-  http.request<Envelope<{ items: ActivityOptionItem[] }>>(
-    "get",
-    "/api/admin/v1/activities/options",
-    { params }
+export async function getActivityOptions(
+  params: {
+    q?: string;
+    statusCode?: string;
+    organizationId?: string;
+    includeDescendants?: boolean;
+    initiatedByMe?: boolean;
+    limit?: number;
+  } = {}
+) {
+  const epoch = recentSessionEpoch.value;
+  const restricted = useUserStoreHook().roles.includes("USER");
+  const scopes = activityScopes(params.statusCode, restricted);
+  const groups = await Promise.all(
+    scopes.map(async scope => {
+      const { code, data } = await http.request<
+        Envelope<{ items: ActivityOptionItem[] }>
+      >("get", "/api/admin/v1/activities/options", {
+        params: { ...params, ...scope }
+      });
+      if (
+        code !== 0 ||
+        !Array.isArray(data?.items) ||
+        data.items.some(
+          row => !row?.id || !verifiedStatus(row, scope.statusCode, restricted)
+        )
+      )
+        throw new Error("活动范围已改变，请重新查询");
+      return data.items;
+    })
   );
+  if (!isCurrentSessionEpoch(epoch)) throw new Error("登录信息已改变");
+  const items = groups
+    .flat()
+    .sort((a, b) => b.startAt.localeCompare(a.startAt))
+    .slice(0, params.limit ?? 20);
+  return { code: 0, message: "ok", data: { items } };
+}
 
 /**
  * 活动详情（后端 `ActivityResponseDto`，列表项的超集）。字段以 `/api/docs-json` 为准，勿前端臆造。
@@ -148,8 +191,36 @@ export type ActivityDetailResult = Envelope<ActivityDetail>;
  * 与列表同为 **`[auth]`-only（仅需登录，无 RBAC 读码）**;可见性由后端按角色强制
  * （Q-A7：USER 仅可见 published/completed，其余 → 404）。前端不另设 hasPerms 码门。
  */
-export const getActivity = (id: string) =>
-  http.request<ActivityDetailResult>("get", `/api/admin/v1/activities/${id}`);
+export async function getActivity(id: string) {
+  const epoch = recentSessionEpoch.value;
+  const result = await http.request<ActivityDetailResult>(
+    "get",
+    `/api/admin/v1/activities/${encodeURIComponent(id)}`
+  );
+  if (
+    !isCurrentSessionEpoch(epoch) ||
+    result.code !== 0 ||
+    result.data?.id !== id
+  )
+    throw new Error("无法核实当前活动");
+  if (!wasPublished(result.data)) {
+    const me = await getAdminMe();
+    if (
+      !isCurrentSessionEpoch(epoch) ||
+      me.code !== 0 ||
+      !me.data?.userId ||
+      !canOpenActivity(result.data, id, me.data.memberId)
+    )
+      throw new ActivityScopeError();
+  }
+  return result;
+}
+
+export class ActivityScopeError extends Error {
+  constructor() {
+    super("无法核实归属，请返回列表或联系管理员核对账号。");
+  }
+}
 
 /* ----------------------------- 活动 写操作 ----------------------------- */
 

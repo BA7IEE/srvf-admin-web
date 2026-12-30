@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import EffectiveAction from "./components/EffectiveAction.vue";
-import { useMediaQuery } from "@vueuse/core";
+import { useElementBounding, useMediaQuery } from "@vueuse/core";
 import {
   activityVisibilityLabel,
-  gradeLabel,
-  registrationModeOptions
+  gradeLabel
 } from "./components/participation-settings";
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import {
@@ -15,7 +14,12 @@ import {
 } from "vue-router";
 import { ElMessageBox, type FormInstance, type FormRules } from "element-plus";
 import { SrvfDetailShell } from "@/srvf-kit";
-import { hasPerms } from "@/utils/auth";
+import {
+  getRecentAccountId,
+  hasPerms,
+  isCurrentSessionEpoch,
+  recentSessionEpoch
+} from "@/utils/auth";
 import { getAdminMe } from "@/api/user";
 import { bizErrorMessage, friendlyText } from "@/api/srvf-error";
 import SessionLocationEditor from "./components/SessionLocationEditor.vue";
@@ -42,7 +46,8 @@ import type { ManagedChangeState } from "@/api/srvf-activity-publish-review";
 import PublishedBodyChange from "./components/PublishedBodyChange.vue";
 import ReviewSubmission from "./simple/review.vue";
 import ReturnedReview from "./simple/returned-review.vue";
-import { reviewDraft } from "./simple/review-state";
+import { needsHistoryCheck, reviewDraft } from "./simple/review-state";
+import { activityListQuery, activityListState } from "./utils/list-context";
 import {
   getSimpleDraft,
   getSimpleOrganizations,
@@ -63,12 +68,16 @@ import {
   canKeepPreviousPlace,
   canEditPrimaryPlace,
   displayTime,
+  draftPoint,
+  draftRegistration,
   fieldsFromDraft,
   matchesTarget,
   recoveryStore,
   policyLine,
   reviewLabel,
+  reviewStatusLabel,
   placeLabel,
+  placeDetail,
   roleLabels,
   saveBody,
   statusLabel,
@@ -78,11 +87,32 @@ import {
 } from "./simple/state";
 
 defineOptions({ name: "SrvfSimpleActivityDraft" });
+const draftPage = ref<HTMLElement>();
+const draftHeading = ref<HTMLElement>();
+// 由现有内容滚动区提供顶栏高度，切换标签布局后也无需写死偏移。
+const scrollArea = computed(() =>
+  draftPage.value?.closest<HTMLElement>(".el-scrollbar__wrap")
+);
+const { top: visibleTop } = useElementBounding(scrollArea);
 const narrow = useMediaQuery("(max-width: 1060px)");
 const route = useRoute();
 const router = useRouter();
 const id = computed(() => String(route.params.id));
 const draft = ref<AdminSimpleDraftResponseDto | null>(null);
+const historyChecked = ref(false);
+watch(
+  draft,
+  () => {
+    historyChecked.value = false;
+  },
+  { flush: "sync" }
+);
+function reviewCaption(current: AdminSimpleDraftResponseDto) {
+  return needsHistoryCheck(current.review) &&
+    (current !== draft.value || !historyChecked.value)
+    ? "暂无可核实的审核记录"
+    : reviewLabel(current.review);
+}
 const ownDraft = ref<ManagedChangeState>();
 const planner = ref<InstanceType<typeof ManagedPlanning>>();
 const planningSource = ref<ManagedChangeState>();
@@ -90,6 +120,8 @@ const addSessionOnOpen = ref(false);
 const startEditing = ref(false);
 const departmentDraft = ref<ActivityDetail>();
 const canSetDepartmentMetric = ref(false);
+const canSubmit = ref(false);
+const canPublish = ref(false);
 const departmentMetrics = ref<InstanceType<typeof DepartmentMetrics>>();
 const registrationQuestions =
   ref<InstanceType<typeof ActivityRegistrationQuestions>>();
@@ -98,7 +130,11 @@ const questionsPending = computed(
     !!registrationQuestions.value?.busy || !!registrationQuestions.value?.dirty
 );
 const adjustOwnership = ref(false);
-const legacySessions = ref<{ title: string; single: boolean }>();
+const legacySessions = ref<{
+  title: string;
+  single: boolean;
+  review: ManagedChangeState["publishReview"];
+}>();
 const canReadDepartment = ref(false);
 const mayAdjustOwnership = computed(
   () =>
@@ -115,12 +151,15 @@ const activityTypes = ref<{ value: string; label: string }[]>([]);
 const organizations = ref<{ value: string; label: string }[]>([]);
 const dict = useSrvfDictStoreHook();
 const userId = ref("");
+const memberId = ref("");
+const epoch = recentSessionEpoch.value;
 const organizationName = ref("");
 const creationOrganizationId = ref<string>();
 const loading = ref(false);
 const saving = ref(false);
 const editing = ref(false);
 const error = ref("");
+const unavailable = ref("");
 const notice = ref("");
 const storageWarning = ref("");
 const accountInvalid = ref(false);
@@ -143,7 +182,12 @@ const latest = ref<AdminSimpleDraftResponseDto | null>(null);
 const uncertainTarget = ref<AdminSaveSimpleActivityDto | null>(null);
 const conflict = ref(false);
 const checking = ref(false);
-const reviewState = ref({ busy: false, locked: false, pending: false });
+const reviewState = ref({
+  busy: false,
+  locked: false,
+  pending: false,
+  correcting: false
+});
 const saveAccess = computed(() =>
   simpleDraftSaveAccess(draft.value, {
     accountInvalid: accountInvalid.value,
@@ -173,20 +217,42 @@ const dirty = computed(
       !!draft.value &&
       !sameFields(fields, fieldsFromDraft(draft.value)))
 );
+const awaitingReview = computed(() =>
+  draft.value
+    ? draft.value.statusCode === "draft" &&
+      draft.value.review?.status === "pending"
+    : legacySessions.value?.review.status === "pending"
+);
 const nextStep = computed(() => {
   const d = draft.value;
   if (!d) return "";
-  if (d.review?.status === "pending")
-    return "已提交审核，请等待审核结果。审核中不代表活动已发布。";
   if (d.statusCode === "published")
     return "活动已发布。请按现有参与和执行流程组织活动。";
   if (d.statusCode !== "draft")
     return "此活动已不在草稿阶段，请按当前活动状态处理。";
-  if (d.review?.status === "returned")
-    return "审核已退回。请先阅读上方退回意见，修改并保存草稿，再由本组织有发布权限的人发布。";
+  if (historyChecked.value && d.review?.status === "returned")
+    return "请按退回意见修改并保存，再核对发布方式。";
   if (!d.editable)
     return "当前草稿暂不可编辑。请核实审核状态和本人的修改权限。";
-  return "保存后由本组织有发布权限的人核对并发布。";
+  if (canSubmit.value) return "请核对并提交审核。审核通过后活动才会发布。";
+  if (canPublish.value) return "请核对发布范围，确认发布后才会对参与人员可见。";
+  return "请先核对活动安排和发布权限。";
+});
+const editHint = computed(() => {
+  if (uncertainTarget.value) return "保存结果待核对，请先读取最新版本。";
+  if (conflict.value) return "草稿版本已改变，请先核对最新版本。";
+  if (reviewState.value.locked) return "请先核对上次的审核申请。";
+  if (!canSave.value) return "当前账号无法保存，请核对组织权限和草稿状态。";
+  if (saving.value) return "正在保存草稿…";
+  if (checking.value) return "正在核对已保存版本…";
+  const next = canSubmit.value
+    ? "核对并提交审核"
+    : canPublish.value
+      ? "核对发布范围"
+      : "核对发布方式";
+  return dirty.value
+    ? `有未保存的修改。保存草稿不会招募队员。保存后可以${next}。`
+    : `内容未修改，完成编辑后可以${next}。`;
 });
 const rules: FormRules = {
   title: [
@@ -256,32 +322,32 @@ function showRegistrationFormSaved() {
   void load();
 }
 
+function updateReviewDraft(current: AdminSimpleDraftResponseDto) {
+  notice.value = "";
+  draft.value = current;
+}
+
 function returnToList() {
-  const { q, statusCode, initiatedByMe, page, pageSize, phase } = route.query;
   return router.push({
     path: activityListPath,
-    query: { q, statusCode, initiatedByMe, page, pageSize, phase }
+    query: { ...activityListQuery(route.query), view: "drafts" },
+    state: activityListState(route.query)
   });
 }
 
 async function load(edit = false, ownershipOnly = false) {
-  // 调整承办组织使用另一条读取路径。读取失败时仍可回到刚才核对过的本人草稿。
-  const prior =
-    ownershipOnly && !departmentDraft.value
-      ? {
-          draft: draft.value,
-          own: ownDraft.value,
-          planning: planningSource.value,
-          org: organizationName.value,
-          cover: coverImageUrl.value,
-          content: visibleContent.value
-        }
-      : null;
+  canSubmit.value = canPublish.value = false;
   canSetDepartmentMetric.value = false;
   const round = ++generation;
   loading.value = true;
   error.value = "";
-  reviewState.value = { busy: false, locked: false, pending: false };
+  unavailable.value = "";
+  reviewState.value = {
+    busy: false,
+    locked: false,
+    pending: false,
+    correcting: false
+  };
   legacySessions.value = undefined;
   adjustOwnership.value = false;
   draft.value = null;
@@ -301,8 +367,26 @@ async function load(edit = false, ownershipOnly = false) {
     visibleContent.value = null;
     const me = await getAdminMe();
     if (round !== generation) return;
-    if (me.code !== 0 || !me.data.userId)
-      throw new Error("暂时无法核对登录账号。");
+    if (me.code !== 0 || !me.data?.userId) {
+      unavailable.value = "暂时无法核对登录账号，请重新登录后再试。";
+      return;
+    }
+    const account = getRecentAccountId();
+    if (
+      !isCurrentSessionEpoch(epoch) ||
+      (account && me.data.userId !== account) ||
+      (userId.value && me.data.userId !== userId.value) ||
+      (memberId.value && me.data.memberId !== memberId.value)
+    ) {
+      invalidateAccount();
+      return;
+    }
+    if (!me.data.memberId?.trim()) {
+      unavailable.value =
+        "当前账号未绑定队员，无法核实草稿归属。请返回列表或联系管理员核对账号。";
+      return;
+    }
+    memberId.value = me.data.memberId;
     canReadDepartment.value = canReadAdminDraft(me.data.role);
     if (
       ownershipOnly &&
@@ -311,16 +395,24 @@ async function load(edit = false, ownershipOnly = false) {
       if (userId.value !== me.data.userId) invalidateAccount();
       throw new Error("当前账号不能调整组织和类型。");
     }
-    const managed = me.data.memberId
-      ? await getManagedChangeState(id.value).catch(() => null)
-      : null;
+    // 管理详情和简单草稿在服务端分别验权。无权读退回意见时，仍可按发起人身份读本人简单草稿。
+    const managed = await getManagedChangeState(id.value).catch(
+      (cause: unknown) => {
+        const status = (cause as { response?: { status?: number } })?.response
+          ?.status;
+        if (status === 403 || status === 404) return null;
+        throw cause;
+      }
+    );
     if (round !== generation) return;
+    // 错位的管理响应不能提供任何展示、修改条件或意见。另行读取的简单草稿仍须匹配本次活动。
     const detail =
-      managed?.code === 0 && managed.data.activity.id === id.value
-        ? managed.data
-        : null;
-    const mine =
-      !!me.data.memberId && detail?.initiator?.id === me.data.memberId;
+      managed?.data?.activity?.id === id.value ? managed.data : undefined;
+    const mine = detail?.initiator?.id === me.data.memberId;
+    if ((managed && managed.code !== 0) || (detail && !mine)) {
+      unavailable.value = "当前账号无法打开此草稿，请返回列表核对账号。";
+      return;
+    }
     if (ownershipOnly && (!mine || detail?.publishReview.status === "pending"))
       throw new Error("草稿状态已改变，请重新读取。");
     const legacy =
@@ -328,16 +420,11 @@ async function load(edit = false, ownershipOnly = false) {
       !!detail &&
       canReadDepartment.value &&
       useLegacyDraftEditor(detail);
-    // 本人草稿接口独立鉴权。管理详情暂不可读时，仍优先走带草稿版本核对的编辑方式。
-    const simple =
-      !detail && edit && me.data.memberId
-        ? await getSimpleDraft(id.value).catch(() => null)
-        : null;
-    if (round !== generation) return;
     if (
-      simple?.code !== 0 &&
+      mine &&
       canReadDepartment.value &&
-      (!mine || ownershipOnly || legacy) &&
+      (ownershipOnly || legacy) &&
+      detail?.publishReview.status !== "pending" &&
       (edit || (legacy && detail?.counts?.sessions === 0)) &&
       hasPerms("activity.update.record")
     ) {
@@ -350,11 +437,10 @@ async function load(edit = false, ownershipOnly = false) {
         a.id !== id.value ||
         a.statusCode !== "draft" ||
         !a.updatedAt ||
-        detail?.publishReview.status === "pending" ||
         !departmentEditAllowed(
           me.data.memberId,
           a.initiatorMemberId,
-          ownershipOnly ? "ownership" : legacy ? "legacy" : "department"
+          ownershipOnly ? "ownership" : "legacy"
         )
       )
         throw new Error("活动状态已变化，请返回列表查看。");
@@ -386,7 +472,7 @@ async function load(edit = false, ownershipOnly = false) {
       departmentDraft.value = a;
       if (mine && legacy) rememberOpenedDraft();
       canSetDepartmentMetric.value =
-        !mine && canReadDepartment.value && hasPerms("activity.update.record");
+        legacy && hasPerms("activity.update.record");
       departmentForm.type = a.activityTypeCode;
       departmentForm.org = a.organizationId;
       Object.assign(fields, activityFields(a, a.gradeCodes));
@@ -418,26 +504,28 @@ async function load(edit = false, ownershipOnly = false) {
           );
         if (!detail.draftCreationMode && (count > 1 || single)) {
           rememberOpenedDraft();
-          legacySessions.value = { title: detail.activity.title, single };
+          legacySessions.value = {
+            title: detail.activity.title,
+            single,
+            review: detail.publishReview
+          };
           return;
         }
       }
     }
-    const result =
-      simple ??
-      (await getSimpleDraft(id.value).catch((cause: unknown) => {
-        if (
-          round === generation &&
-          me.code === 0 &&
-          detail &&
-          canResumeSeparateDraft(id.value, me.data.memberId, detail, cause)
-        ) {
-          rememberOpenedDraft();
-          ownDraft.value = detail;
-          return null;
-        }
-        throw cause;
-      }));
+    const result = await getSimpleDraft(id.value).catch((cause: unknown) => {
+      if (
+        round === generation &&
+        me.code === 0 &&
+        detail &&
+        canResumeSeparateDraft(id.value, me.data.memberId, detail, cause)
+      ) {
+        rememberOpenedDraft();
+        ownDraft.value = detail;
+        return null;
+      }
+      throw cause;
+    });
     if (round !== generation || !result) return;
     userId.value = me.data.userId;
     accountInvalid.value = false;
@@ -481,14 +569,6 @@ async function load(edit = false, ownershipOnly = false) {
     }
     rememberOpenedDraft();
   } catch (e) {
-    if (round === generation && prior && !accountInvalid.value) {
-      draft.value = prior.draft;
-      ownDraft.value = prior.own;
-      planningSource.value = prior.planning;
-      organizationName.value = prior.org;
-      coverImageUrl.value = prior.cover;
-      visibleContent.value = prior.content;
-    }
     if (round === generation)
       error.value = bizErrorMessage(
         e,
@@ -543,7 +623,7 @@ async function editOwnership() {
   await load(true, true);
 }
 async function metricSaved() {
-  notice.value = "成果要求已保存，发起人可以回到草稿核对并提交审核。";
+  notice.value = "成果要求已保存，可返回草稿核对并提交审核。";
   await load(true);
 }
 async function readAgain() {
@@ -637,57 +717,78 @@ async function beginEdit() {
   await load(true);
 }
 
+let confirmingLeave = false;
 async function confirmLeave() {
   if (registrationQuestions.value?.busy || departmentMetrics.value?.busy)
     return false;
   if (planner.value && !(await planner.value.confirmLeave())) return false;
   if (saving.value || checking.value || reviewState.value.busy) return false;
-  if (reviewState.value.pending) {
-    try {
-      await ElMessageBox.confirm(
-        "还有一笔提审需要核对。可回到本标签页继续确认；关闭标签页可能丢失恢复记录。确定离开？",
-        "离开活动详情",
-        {
-          confirmButtonText: "离开，稍后核对",
-          cancelButtonText: "留在此页",
-          type: "warning"
-        }
-      );
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  if (!dirty.value && !uncertainTarget.value && !questionsPending.value)
+  if (confirmingLeave) return false;
+  const pending = reviewState.value.pending;
+  if (
+    !pending &&
+    !dirty.value &&
+    !uncertainTarget.value &&
+    !questionsPending.value
+  )
     return true;
+  confirmingLeave = true;
   try {
     await ElMessageBox.confirm(
-      uncertainTarget.value
-        ? "保存结果尚未确认，离开后可用此详情链接重新读取。确定离开？"
-        : "尚有未保存的修改，确定放弃并离开编辑？",
-      "离开编辑",
+      pending
+        ? "还有一笔提审需要核对。可回到本标签页继续确认。关闭标签页可能丢失恢复记录，确定离开？"
+        : uncertainTarget.value
+          ? "保存结果尚未确认，离开后可用此详情链接重新读取。确定离开？"
+          : "尚有未保存的修改，确定放弃并离开编辑？",
+      pending ? "离开活动详情" : "离开编辑",
       {
-        confirmButtonText: "放弃本次编辑",
-        cancelButtonText: "继续编辑",
+        // Element Plus 默认聚焦确认键。只有明确选择离开才能丢弃本次输入。
+        confirmButtonText: pending ? "留在此页" : "继续编辑",
+        cancelButtonText: pending ? "离开，稍后核对" : "放弃本次编辑",
+        distinguishCancelAndClose: true,
+        closeOnClickModal: false,
         type: "warning"
       }
     );
-    return true;
-  } catch {
     return false;
+  } catch (action) {
+    return action === "cancel";
+  } finally {
+    confirmingLeave = false;
   }
 }
+function focusSummary(target?: HTMLElement) {
+  void nextTick(() => {
+    if (!draft.value || accountInvalid.value || editing.value) return;
+    draftPage.value?.scrollIntoView({ block: "start" });
+    const result = target?.isConnected ? target : draftHeading.value;
+    result?.focus({ preventScroll: true });
+    result?.scrollIntoView({ block: "nearest" });
+  });
+}
+async function reloadSummary() {
+  await load();
+  focusSummary();
+}
 async function cancelEdit() {
-  if (await confirmLeave()) await load();
+  if (await confirmLeave()) await reloadSummary();
 }
 
 async function verifyAccount() {
-  const { data } = await getAdminMe();
-  if (data.userId !== userId.value) {
-    accountInvalid.value = true;
-    draft.value = null;
-    editing.value = false;
-    throw new Error("账号已改变");
+  const round = generation;
+  const { code, data } = await getAdminMe();
+  if (round !== generation) return;
+  const account = getRecentAccountId();
+  if (
+    code !== 0 ||
+    !isCurrentSessionEpoch(epoch) ||
+    (account && account !== userId.value) ||
+    data?.userId !== userId.value ||
+    !memberId.value ||
+    data.memberId !== memberId.value
+  ) {
+    invalidateAccount();
+    throw new Error("账号或绑定队员已改变");
   }
 }
 
@@ -710,6 +811,7 @@ async function reconcile() {
       conflict.value = false;
       error.value = "";
       notice.value = "已读回当前草稿，完整内容与本次保存目标一致。";
+      focusSummary();
     } else {
       conflict.value = true;
       error.value =
@@ -727,6 +829,7 @@ async function reconcile() {
 
 async function submit() {
   if (
+    !dirty.value ||
     saving.value ||
     checking.value ||
     reviewState.value.locked ||
@@ -779,15 +882,22 @@ async function submit() {
     const data = reviewDraft(result.data, id.value);
     draft.value = data;
     editing.value = false;
-    notice.value = "草稿已保存，请核对下方场次和下一步。";
+    notice.value = "草稿已保存，请核对活动安排。";
+    focusSummary();
     void getManagedChangeState(id.value)
-      .then(({ data: state }) => {
+      .then(({ code, data: state }) => {
         if (
           round !== generation ||
           accountInvalid.value ||
-          state.activity?.id !== id.value
+          code !== 0 ||
+          state?.activity?.id !== id.value
         )
           return;
+        if (state.initiator?.id !== memberId.value) {
+          ownerChanged();
+          return;
+        }
+        if (state.activity.statusCode !== "draft") return;
         coverImageUrl.value = state.activity.coverImageUrl ?? null;
         visibleContent.value = state.activity.content;
       })
@@ -809,7 +919,7 @@ async function submit() {
     ) {
       creationOrganizationId.value = undefined;
       error.value =
-        "当前账号不能凭创建权限保存这份草稿。接手他人的草稿需要修改权限，本次输入已保留。";
+        "当前账号无权保存这份草稿。请核对发起人和组织权限，本次输入已保留。";
     } else if (sent && response?.data?.code === 20255) {
       conflict.value = true;
       error.value =
@@ -825,7 +935,14 @@ async function submit() {
 }
 
 async function useLatest() {
-  if (!latest.value || !(await confirmLeave())) return;
+  const round = generation;
+  if (
+    !latest.value ||
+    !(await confirmLeave()) ||
+    round !== generation ||
+    accountInvalid.value
+  )
+    return;
   draft.value = latest.value;
   editing.value = false;
   latest.value = null;
@@ -833,6 +950,13 @@ async function useLatest() {
   conflict.value = false;
   error.value = "";
   notice.value = "已采用刚读取的当前版本，可重新编辑。";
+  focusSummary();
+}
+
+function ownerChanged() {
+  invalidateAccount();
+  unavailable.value = "无法确认你仍是草稿发起人，请返回活动列表重新核对。";
+  error.value = "";
 }
 
 function invalidateAccount() {
@@ -847,8 +971,14 @@ function invalidateAccount() {
   ownDraft.value = undefined;
   latest.value = null;
   editing.value = false;
+  coverImageUrl.value = null;
+  visibleContent.value = null;
+  organizationName.value = "";
+  loading.value = false;
+  notice.value = "";
   error.value = "登录信息已改变，请重新加载草稿";
 }
+watch(recentSessionEpoch, invalidateAccount, { flush: "sync" });
 function accountChanged(e: StorageEvent) {
   if (e.key === "user-info" || e.key === null) invalidateAccount();
 }
@@ -887,35 +1017,46 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="m-3 md:m-6" data-testid="simple-draft">
+  <div ref="draftPage" class="m-3 md:m-6" data-testid="simple-draft">
     <SrvfDetailShell
       :loading="loading"
       :found="!!draft || !!departmentDraft || !!ownDraft || !!legacySessions"
-      not-found-text="暂时无法打开此草稿，请重试或联系管理员核实本人资格"
+      :not-found-text="
+        unavailable || '暂时无法打开此草稿，请重试或联系管理员核实本人资格'
+      "
       back-text="返回活动列表"
       compact
       wrap
       @back="returnToList()"
     >
       <template #title
-        ><h1 class="srvf-page-title">
+        ><h1 ref="draftHeading" tabindex="-1" class="srvf-page-title">
           {{
-            departmentDraft || editing
-              ? "编辑活动"
-              : draft?.title ||
-                ownDraft?.activity.title ||
-                legacySessions?.title
+            departmentDraft?.title ||
+            draft?.title ||
+            ownDraft?.activity.title ||
+            legacySessions?.title
           }}
         </h1>
         <el-tag
-          :type="draft?.statusCode === 'published' ? 'success' : 'info'"
-          >{{ statusLabel(draft?.statusCode ?? "draft") }}</el-tag
+          :type="
+            awaitingReview
+              ? 'warning'
+              : draft?.statusCode === 'published'
+                ? 'success'
+                : 'info'
+          "
+          >{{
+            awaitingReview
+              ? "审核中"
+              : statusLabel(draft?.statusCode ?? "draft")
+          }}</el-tag
         ></template
       >
       <template #actions
         ><el-button
-          v-if="!editing && canSave"
-          type="primary"
+          v-if="!editing && canSave && !reviewState.correcting"
+          :type="canPublish || canSubmit ? 'default' : 'primary'"
           :disabled="loading || reviewState.locked || questionsPending"
           @click="beginEdit"
           >编辑活动</el-button
@@ -930,15 +1071,52 @@ onBeforeUnmount(() => {
           @click="editOwnership"
           >调整组织和类型</el-button
         ><el-button
-          v-if="!editing && !ownDraft && !departmentDraft"
+          v-if="
+            !editing &&
+            !ownDraft &&
+            !departmentDraft &&
+            !(draft && (awaitingReview || reviewState.pending))
+          "
           :disabled="loading || reviewState.locked || questionsPending"
           @click="load()"
           >刷新状态</el-button
-        ></template
-      >
+        >
+        <EffectiveAction
+          v-if="
+            draft &&
+            !accountInvalid &&
+            !reviewState.pending &&
+            draft.review?.status !== 'pending'
+          "
+          :id="id"
+          :draft-source="draft"
+          simple
+          :editing="editing"
+          :status-code="draft.statusCode"
+          :user-id="userId"
+          :member-id="memberId"
+          :version="draft.draftHash"
+          :disabled="
+            loading ||
+            saving ||
+            checking ||
+            editing ||
+            !!uncertainTarget ||
+            conflict ||
+            questionsPending ||
+            reviewState.locked
+          "
+          @direct-available="canPublish = $event"
+          @review-available="canSubmit = $event"
+          @invalid="invalidateAccount"
+          @reload-draft="reloadSummary"
+          @done="reloadSummary"
+        />
+      </template>
       <template #overview>
         <template v-if="draft">
           <el-descriptions
+            v-if="!awaitingReview && !reviewState.pending"
             border
             class="srvf-facts mt-3"
             :label-width="116"
@@ -948,25 +1126,61 @@ onBeforeUnmount(() => {
               organizationName || "承办组织名称暂不可用"
             }}</el-descriptions-item>
             <el-descriptions-item label="发布审核">{{
-              reviewLabel(draft.review)
+              reviewCaption(draft)
             }}</el-descriptions-item>
           </el-descriptions>
+          <div v-show="!editing">
+            <ReviewSubmission
+              :key="`${id}:${userId}`"
+              :draft="draft"
+              :can-submit="canSubmit"
+              :can-edit="canSave"
+              :member-id="memberId"
+              :user-id="userId"
+              :organization-name="organizationName"
+              :editing="editing"
+              :disabled="
+                loading ||
+                saving ||
+                checking ||
+                !!uncertainTarget ||
+                conflict ||
+                questionsPending
+              "
+              :account-invalid="accountInvalid"
+              @updated="updateReviewDraft"
+              @result="focusSummary"
+              @edit="beginEdit"
+              @identity-invalid="invalidateAccount"
+              @owner-changed="ownerChanged"
+              @state="reviewState = $event"
+            />
+          </div>
         </template>
         <template v-else-if="legacySessions && !accountInvalid">
-          <el-button
-            v-if="canReadDepartment && hasPerms('activity.update.record')"
-            :disabled="loading"
-            @click="beginEdit"
-            >编辑活动</el-button
-          >
-          <p class="my-3 text-sm">这份草稿可按场次修改地点。</p>
-          <SessionLocationEditor
-            :key="id"
-            :activity-id="id"
-            :allow-single-session="legacySessions.single"
-            status="draft"
-          />
-          <ActivitySetupLink :activity-id="id" />
+          <p class="my-3 text-sm">
+            {{
+              awaitingReview
+                ? "等待审核结果，暂不可编辑"
+                : reviewStatusLabel(legacySessions.review.status)
+            }}
+          </p>
+          <template v-if="legacySessions.review.status !== 'pending'">
+            <el-button
+              v-if="canReadDepartment && hasPerms('activity.update.record')"
+              :disabled="loading"
+              @click="beginEdit"
+              >编辑活动</el-button
+            >
+            <p class="my-3 text-sm">这份草稿可按场次修改地点。</p>
+            <SessionLocationEditor
+              :key="id"
+              :activity-id="id"
+              :allow-single-session="legacySessions.single"
+              status="draft"
+            />
+            <ActivitySetupLink :activity-id="id" />
+          </template>
         </template>
       </template>
     </SrvfDetailShell>
@@ -1113,33 +1327,14 @@ onBeforeUnmount(() => {
       :title="storageWarning"
     />
     <template v-if="draft">
-      <EffectiveAction
-        v-if="
-          !accountInvalid &&
-          !reviewState.pending &&
-          draft.review?.status !== 'pending'
-        "
-        :id="id"
-        :version="draft.statusCode + draft.review?.status"
-        :disabled="
-          loading ||
-          saving ||
-          checking ||
-          editing ||
-          !!uncertainTarget ||
-          conflict ||
-          questionsPending ||
-          reviewState.locked
-        "
-        @done="load()"
-      />
       <PublishedBodyChange
         v-if="draft.statusCode === 'published' && !accountInvalid"
         :activity-id="id"
       />
       <ReturnedReview
-        v-if="draft.review?.status === 'returned'"
+        v-if="needsHistoryCheck(draft.review)"
         :draft="draft"
+        :member-id="memberId"
         :user-id="userId"
         :account-invalid="accountInvalid"
         :editing="editing"
@@ -1154,13 +1349,55 @@ onBeforeUnmount(() => {
           !conflict &&
           !reviewState.locked
         "
+        @checked="historyChecked = $event"
         @edit="beginEdit"
         @identity-invalid="invalidateAccount"
+        @owner-changed="ownerChanged"
       />
-      <el-card v-if="editing" shadow="never" class="srvf-panel mb-3">
-        <h2 class="srvf-section-title mb-4!">编辑活动</h2>
+      <el-card
+        v-if="editing"
+        shadow="never"
+        class="srvf-panel mb-3 draft-editor"
+      >
+        <el-affix
+          target=".draft-editor"
+          :offset="Math.max(0, visibleTop)"
+          :z-index="6"
+        >
+          <div class="draft-save-bar">
+            <div>
+              <h2 class="srvf-section-title">编辑活动</h2>
+              <p role="status">{{ editHint }}</p>
+            </div>
+            <div class="draft-edit-buttons">
+              <el-button
+                :disabled="saving || checking"
+                :type="dirty ? 'default' : 'primary'"
+                @click="cancelEdit"
+              >
+                {{ dirty ? "取消编辑并重新读取" : "完成编辑" }}
+              </el-button>
+              <el-button
+                :type="dirty ? 'primary' : 'default'"
+                :loading="saving"
+                :disabled="
+                  !dirty ||
+                  checking ||
+                  conflict ||
+                  !!uncertainTarget ||
+                  !canSave ||
+                  reviewState.locked
+                "
+                @click="submit"
+                >保存草稿</el-button
+              >
+            </div>
+          </div>
+        </el-affix>
         <el-form
           ref="formRef"
+          scroll-to-error
+          :scroll-into-view-options="{ block: 'center' }"
           :model="fields"
           :rules="rules"
           label-position="top"
@@ -1228,31 +1465,13 @@ onBeforeUnmount(() => {
               }}</el-descriptions-item>
               <el-descriptions-item label="状态"
                 >{{ statusLabel(latest.statusCode) }} ·
-                {{ reviewLabel(latest.review) }}</el-descriptions-item
+                {{ reviewCaption(latest) }}</el-descriptions-item
               >
             </el-descriptions>
             <el-button class="mt-3" @click="useLatest"
               >放弃本次编辑，采用当前版本</el-button
             >
           </el-card>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <el-button
-            type="primary"
-            :loading="saving"
-            :disabled="
-              checking ||
-              conflict ||
-              !!uncertainTarget ||
-              !canSave ||
-              reviewState.locked
-            "
-            @click="submit"
-            >保存草稿</el-button
-          >
-          <el-button :disabled="saving || checking" @click="cancelEdit"
-            >取消编辑并重新读取</el-button
-          >
         </div>
       </el-card>
       <template v-else
@@ -1284,33 +1503,43 @@ onBeforeUnmount(() => {
               :label="draft.isOnline ? '线上参与方式' : '地图标准地址'"
               >{{ draft.location }}</el-descriptions-item
             >
-            <el-descriptions-item
-              v-if="draft.locationSupplement && !draft.isOnline"
-              label="具体集合点"
-              >{{ draft.locationSupplement }}</el-descriptions-item
-            >
+            <el-descriptions-item v-if="draftPoint(draft)" label="具体集合点">{{
+              draftPoint(draft)
+            }}</el-descriptions-item>
             <el-descriptions-item label="活动可见范围">{{
               activityVisibilityLabel(draft.instance.visibilityCode) ??
               "无法识别"
             }}</el-descriptions-item>
-            <el-descriptions-item
-              :span="narrow ? 1 : 2"
-              label="地点安排（地址及可见范围）"
-              ><p v-for="place in draft.places" :key="place.roleCode">
-                {{ roleLabels[place.roleCode] }}：{{ placeLabel(place.inline) }}
-                ·
-                {{
-                  visibilityOptions.find(v => v.value === place.visibilityCode)
-                    ?.label
-                }}<span v-if="place.inline?.coordinate"
-                  >（{{ place.inline.coordinate.longitude }},
-                  {{ place.inline.coordinate.latitude }}）</span
-                ><span
-                  v-else-if="!draft.isOnline && place.roleCode === 'primary'"
-                  >（未选点）</span
+            <el-descriptions-item :span="narrow ? 1 : 2" label="地点可见范围">
+              <div
+                v-for="place in draft.places"
+                :key="place.roleCode"
+                class="place-access"
+              >
+                <span
+                  >{{ roleLabels[place.roleCode] }} ·
+                  {{
+                    visibilityOptions.find(
+                      v => v.value === place.visibilityCode
+                    )?.label ?? "无法核实"
+                  }}</span
                 >
-              </p></el-descriptions-item
-            >
+                <span v-if="placeDetail(place, draft.location)">{{
+                  placeDetail(place, draft.location)
+                }}</span>
+                <details v-if="place.inline?.coordinate">
+                  <summary>查看坐标</summary>
+                  <span
+                    >经度 {{ place.inline.coordinate.longitude }}，纬度
+                    {{ place.inline.coordinate.latitude }}</span
+                  >
+                </details>
+                <span
+                  v-else-if="!draft.isOnline && place.roleCode === 'primary'"
+                  >未选点</span
+                >
+              </div>
+            </el-descriptions-item>
             <el-descriptions-item :span="narrow ? 1 : 2" label="活动说明"
               ><p class="whitespace-pre-wrap">
                 {{ draft.instance.description || "未填写" }}
@@ -1347,9 +1576,9 @@ onBeforeUnmount(() => {
             :label-width="narrow ? 116 : 168"
             border
           >
-            <el-descriptions-item label="录取方式"
-              >先到先得，满额后可以候补</el-descriptions-item
-            >
+            <el-descriptions-item label="报名方式">{{
+              draftRegistration(draft)
+            }}</el-descriptions-item>
             <el-descriptions-item label="名额">{{
               draft.session.capacity ?? "不限人数"
             }}</el-descriptions-item>
@@ -1357,11 +1586,6 @@ onBeforeUnmount(() => {
               >{{ draft.position.name }} ·
               {{ draft.position.capacity ?? "不限" }} 人</el-descriptions-item
             >
-            <el-descriptions-item label="报名方式">{{
-              registrationModeOptions.find(
-                option => option.value === draft.instance.registrationModeCode
-              )?.label ?? "暂未设置"
-            }}</el-descriptions-item>
             <el-descriptions-item label="队员等级限制">{{
               gradeLabel(draft.instance.gradeCodes)
             }}</el-descriptions-item>
@@ -1461,8 +1685,8 @@ onBeforeUnmount(() => {
             :activity-id="id"
             class="mt-3"
           />
-          <p v-if="!canSave" class="mt-3">
-            发起人可凭原组织的创建权限保存自己创建的草稿。接手他人的草稿需要修改权限。审核中不能修改。{{
+          <p v-if="!canSave && !awaitingReview" class="mt-3">
+            仅发起人可在获权的组织内修改自己的草稿。审核中不能修改。{{
               draft.selectedTemplateVersionId
                 ? "已选模板还需要处于启用状态。"
                 : ""
@@ -1471,6 +1695,7 @@ onBeforeUnmount(() => {
         </el-card>
       </template>
       <el-alert
+        v-if="!editing && !awaitingReview && !reviewState.pending"
         type="info"
         :closable="false"
         show-icon
@@ -1478,25 +1703,62 @@ onBeforeUnmount(() => {
         :description="nextStep"
         data-testid="simple-next-step"
       />
-      <ReviewSubmission
-        :key="`${id}:${userId}`"
-        :draft="draft"
-        :user-id="userId"
-        :organization-name="organizationName"
-        :editing="editing"
-        :disabled="
-          loading ||
-          saving ||
-          checking ||
-          !!uncertainTarget ||
-          conflict ||
-          questionsPending
-        "
-        :account-invalid="accountInvalid"
-        @updated="draft = $event"
-        @identity-invalid="invalidateAccount"
-        @state="reviewState = $event"
-      />
     </template>
   </div>
 </template>
+
+<style scoped>
+.place-access {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  align-items: baseline;
+}
+
+.place-access summary {
+  color: var(--el-text-color-regular);
+  cursor: pointer;
+}
+
+.place-access summary:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 2px;
+}
+
+.draft-editor,
+.draft-editor :deep(> .el-card__body) {
+  overflow: visible;
+}
+
+.draft-save-bar,
+.draft-edit-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.draft-save-bar {
+  justify-content: space-between;
+  padding-block: 12px;
+  margin-bottom: 16px;
+  background: var(--el-bg-color);
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.draft-save-bar p {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
+
+.draft-edit-buttons .el-button {
+  margin: 0;
+}
+
+@media (width <= 640px) {
+  .draft-edit-buttons .el-button {
+    min-height: 44px;
+  }
+}
+</style>

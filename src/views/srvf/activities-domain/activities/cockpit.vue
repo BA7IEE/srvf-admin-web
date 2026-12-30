@@ -2,7 +2,7 @@
 import EffectiveAction from "./components/EffectiveAction.vue";
 import RegistrationAttachmentsButton from "@/views/srvf/activities-domain/registrations/attachments-button.vue";
 import { bizErrorMessage } from "@/api/srvf-error";
-import { ref, computed, onMounted, onBeforeUnmount } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import {
   useRoute,
   useRouter,
@@ -11,10 +11,14 @@ import {
 } from "vue-router";
 import { useMediaQuery } from "@vueuse/core";
 import { ElMessageBox } from "element-plus";
-import { activityListPath, activityListQuery } from "./utils/list-context";
+import {
+  activityListPath,
+  activityListQuery,
+  activityListState
+} from "./utils/list-context";
 import dayjs from "dayjs";
 import { message } from "@/utils/message";
-import { hasPerms } from "@/utils/auth";
+import { hasPerms, recentSessionEpoch } from "@/utils/auth";
 import { PureTableBar } from "@/components/RePureTableBar";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import { useSrvfDictStoreHook } from "@/store/modules/srvfDict";
@@ -28,7 +32,11 @@ import { ensureGlobalAccess } from "@/views/srvf/menu-access";
 import { readCloseout, canReadSettlement } from "./utils/progress";
 import { settlementRoute, type Closeout } from "./utils/closeout";
 import { useApprovalTodos } from "../../workbench/utils/todos";
-import { getActivity, type ActivityDetail } from "@/api/srvf-activity";
+import {
+  ActivityScopeError,
+  getActivity,
+  type ActivityDetail
+} from "@/api/srvf-activity";
 import { REGISTRATION_BULK_MAX } from "@/api/srvf-registration";
 import { openCompleteDialog, openCancelDialog } from "./utils/lifecycle";
 import { useRegistrations } from "../registrations/utils/hook";
@@ -267,29 +275,46 @@ function statusType(code: string) {
 }
 
 /** 拉活动详情（GET /activities/{id}，[auth]-only；404 / 无权 → 头部退化为空态提示） */
+let detailRound = 0;
+watch(
+  recentSessionEpoch,
+  () => {
+    detailRound++;
+    detail.value = null;
+    detailLoading.value = false;
+    detailFailure.value = "登录信息已改变，请重新打开活动。";
+  },
+  { flush: "sync" }
+);
+onBeforeUnmount(() => detailRound++);
 async function fetchDetail() {
+  const request = ++detailRound;
+  detail.value = null;
+  draftState.value = "unknown";
   detailLoading.value = true;
   detailFailure.value = "";
   try {
     const { code, data } = await getActivity(activityId);
+    if (request !== detailRound) return;
     if (code === 0) {
       detail.value = data;
       void refreshProgress();
     } else detailFailure.value = "未能读取活动，请返回列表核对权限";
   } catch (error: unknown) {
-    detailFailure.value = bizErrorMessage(
-      error,
-      "详情读取失败，请返回列表重试"
-    );
+    if (request !== detailRound) return;
+    detailFailure.value =
+      error instanceof ActivityScopeError
+        ? error.message
+        : bizErrorMessage(error, "详情读取失败，请返回列表重试");
   } finally {
-    detailLoading.value = false;
+    if (request === detailRound) detailLoading.value = false;
   }
 }
 
 /** 完结（published → completed；唯一完结通路，与活动列表共用 openCompleteDialog；成功后重拉详情） */
 function handleComplete() {
   if (!detail.value) return;
-  openCompleteDialog({ id: activityId, title: detail.value.title }, () => {
+  openCompleteDialog(detail.value, () => {
     void refresh(true);
     void fetchDetail();
   });
@@ -297,7 +322,7 @@ function handleComplete() {
 
 function handleCancel() {
   if (!detail.value || questionsPending.value) return;
-  openCancelDialog({ id: activityId, title: detail.value.title }, fetchDetail);
+  openCancelDialog(detail.value, fetchDetail);
 }
 
 /* --------------- Tab：报名 / 概览（复用既有 hook，activityId 由路由参数注入；无活动下拉） --------------- */
@@ -502,7 +527,8 @@ onMounted(async () => {
       @back="
         router.push({
           path: activityListPath,
-          query: activityListQuery(route.query)
+          query: activityListQuery(route.query),
+          state: activityListState(route.query)
         })
       "
     >
@@ -526,29 +552,27 @@ onMounted(async () => {
           >报名表有修改，请先保存或放弃，再发布或取消活动。</span
         >
         <el-button
-          v-if="
-            detail.statusCode === 'draft' &&
-            draftState !== 'pending' &&
-            hasPerms('activity.update.record')
-          "
+          v-if="detail.statusCode === 'draft'"
           :disabled="questions?.busy"
           @click="
             router.push({
               path: simpleDraftPath(activityId),
-              query: { ...activityListQuery(route.query), edit: '1' }
+              query: {
+                ...activityListQuery(route.query),
+                edit: draftState === 'editable' ? '1' : undefined
+              },
+              state: activityListState(route.query)
             })
           "
-          >编辑活动</el-button
+          >打开本人草稿</el-button
         >
         <EffectiveAction
-          v-if="
-            canPublish &&
-            (detail.statusCode === 'published' ||
-              (detail.statusCode === 'draft' && draftState !== 'pending'))
-          "
+          v-if="canPublish && detail.statusCode === 'published'"
           :id="activityId"
+          status-code="published"
           :disabled="questionsPending"
           :version="detail.statusCode"
+          @invalid="fetchDetail"
           @done="fetchDetail"
         />
         <el-button

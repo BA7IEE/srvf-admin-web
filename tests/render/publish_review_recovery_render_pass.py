@@ -33,6 +33,7 @@ def main():
         expect(page.locator('.el-button.is-loading')).to_have_count(0)
         expect(page.get_by_role('heading',name='冻结的合成培训',exact=True)).to_have_count(0)
         expect(page.get_by_test_id('decision-pending')).to_have_count(0)
+        expect(page.get_by_text('旧账号私人审核说明', exact=False)).to_have_count(0)
         expect(page.get_by_text('已确认审核成功',exact=True)).to_have_count(0)
         assert records(page)[0]['body']==body, 'original account journal remains untouched'
         print('PASS account changed before response: hide old content and retain original account journal')
@@ -53,6 +54,10 @@ def main():
         expect(page.locator('.el-button.is-loading')).to_have_count(0)
         body=copy.deepcopy(f.posts[0][1]);assert records(page)[0]['body']==body
         page.reload();expect(page.get_by_test_id('decision-pending')).to_be_visible()
+        pending = page.get_by_test_id('decision-pending')
+        expect(pending).to_contain_text('若发布时开放招募，可能通知活动可见范围内的队员。')
+        expect(pending).to_contain_text('上次提交可能仍在处理中')
+        assert len(f.posts) == 1 and records(page)[0]['body'] == body
         f.mode='ok';page.get_by_role('button',name='核对上次审核结果',exact=True).click()
         expect(page.locator('.el-button.is-loading')).to_have_count(0)
         assert not records(page) and len(f.commands)==1
@@ -62,6 +67,8 @@ def main():
         start(page);expect(page.locator('.el-button.is-loading')).to_have_count(0)
         assert records(page)[0].get('receipt') and len(f.posts)==1
         page.reload();expect(page.get_by_role('button',name='保存处理结果',exact=True)).to_be_visible()
+        expect(pending).to_contain_text('审核已成功')
+        expect(pending).not_to_contain_text('上次提交可能仍在处理中')
         page.get_by_role('button',name='保存处理结果',exact=True).click()
         expect(page.locator('.el-button.is-loading')).to_have_count(0)
         assert not records(page) and len(f.posts)==1

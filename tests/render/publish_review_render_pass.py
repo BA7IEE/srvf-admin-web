@@ -105,10 +105,10 @@ class ReviewerFixture(Fixture):
 
 def main():
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path='/usr/bin/chromium', headless=True, args=['--no-sandbox'])
+        browser = pw.chromium.launch(executable_path=os.environ.get('RP_CHROMIUM', '/usr/bin/chromium'), headless=True)
         context = browser.new_context(service_workers='block')
         f = ReviewerFixture()
-        context.route('**/api/**', f.route)
+        context.route('**/*', lambda r: f.route(r) if urlsplit(r.request.url).netloc == urlsplit(BASE).netloc else r.abort('blockedbyclient'))
         page = context.new_page(); page.set_default_timeout(12000)
         page.goto(BASE + '/#/login')
         page.get_by_placeholder('账号').fill('fixture')
@@ -142,7 +142,15 @@ def main():
             if wait: expect(page.get_by_role('heading',name='冻结的合成培训',exact=True)).to_be_visible()
         def start(action='approve'):
             page.get_by_role('button',name='通过并发布' if action=='approve' else '退回修改',exact=True).click()
-            expect(page.get_by_role('dialog')).to_be_visible()
+            dialog=page.get_by_role('dialog')
+            expect(dialog).to_be_visible()
+            if action=='approve':
+                expect(dialog).to_contain_text('通过后活动会立即发布')
+                expect(dialog).to_contain_text('可见范围内的队员')
+                expect(dialog).to_contain_text('可能')
+                expect(dialog).to_contain_text('招募')
+            else:
+                expect(dialog).not_to_contain_text('发布时开放招募')
         def confirm(action='approve', note=None, double=False):
             modal=page.get_by_role('dialog')
             if note is not None: modal.get_by_role('textbox').fill(note)
@@ -157,7 +165,12 @@ def main():
             expect(page.get_by_role('button',name='通过并发布',exact=True)).to_be_disabled()
             expect(page.get_by_role('button',name='退回修改',exact=True)).to_be_disabled()
 
-        # Actual frozen content is expanded, and the current title remains explicitly separate.
+        # Only the submitted version is visible, including expanded technical details.
+        details = page.locator(".review-record")
+        details.locator("summary").click()
+        assert f.review["activityTitle"] not in page.locator("body").text_content()
+        expect(page.get_by_role("button", name="查看活动", exact=True)).to_have_count(0)
+        details.locator("summary").click()
         expect(page.get_by_text('带水',exact=True).first).to_be_visible()
         expect(page.get_by_text('先到先得',exact=True).first).to_be_visible()
         assert 'first_come' not in page.locator('body').inner_text()
@@ -267,6 +280,25 @@ def main():
                 expect(page.get_by_role('button',name='核对上次审核结果',exact=True)).to_be_disabled()
             assert len(f.posts)==1
         print('PASS 20144/20033/self-review/403/404/20143 retain original intent across refresh')
+
+        # An action denial may also coincide with loss of read access. Hide the previous
+        # version and the note immediately. Keep the original request for authorized recovery.
+        reset(lambda f:setattr(f,'mode','hold'));start('return');confirm('return',note='授权撤销前的退回意见')
+        while not f.held: page.wait_for_timeout(20)
+        body=copy.deepcopy(f.posts[0][1])
+        f.get_mode='30100'
+        held,_,_=f.held.pop()
+        held.fulfill(status=403,json={'code':30100,'message':'操作被拒绝','data':None})
+        expect(page.get_by_role('button',name='重新读取申请',exact=True)).to_be_visible()
+        assert records()[0]['body']==body and len(f.posts)==1
+        expect(page.get_by_test_id('decision-pending')).to_have_count(0)
+        expect(page.get_by_role('heading',name='冻结的合成培训',exact=True)).to_have_count(0)
+        assert '授权撤销前的退回意见' not in page.locator("body").text_content()
+        f.get_mode='ok'
+        page.get_by_role('button',name='重新读取申请',exact=True).click()
+        retained(body)
+        assert len(f.posts)==1
+        print('PASS action denial with simultaneous read revocation hides old facts until fresh authorization')
 
         reset(lambda f:setattr(f,'mode','lost'));start('return');confirm('return',note='  原样恢复说明  ');settled()
         body=copy.deepcopy(f.posts[0][1]);assert records()[0]['body']==body

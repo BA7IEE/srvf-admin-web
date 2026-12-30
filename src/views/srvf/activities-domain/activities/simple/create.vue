@@ -1192,7 +1192,7 @@ defineExpose({ busy, confirmClose });
       <p v-if="galleryError" role="alert">{{ galleryError }}</p>
     </section>
     <p v-if="!pending" class="mb-2 text-sm text-(--el-text-color-secondary)">
-      保存后仅为草稿。补齐信息后，由本组织有发布权限的人核对并发布。
+      保存后只有你能打开草稿。补齐信息后可提交审核，有发布权限时由你确认发布。
     </p>
     <div class="srvf-dialog-actions flex flex-wrap justify-end gap-2">
       <el-button :disabled="busy" @click="emit('cancel')">{{

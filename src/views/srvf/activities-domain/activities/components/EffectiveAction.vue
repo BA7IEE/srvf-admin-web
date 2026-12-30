@@ -1,11 +1,18 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from "vue";
-import { ElMessageBox } from "element-plus";
+import { ref, computed, watch, nextTick, onBeforeUnmount } from "vue";
+import { useEventListener } from "@vueuse/core";
+import { ElMessageBox, type ButtonInstance } from "element-plus";
 import { message } from "@/utils/message";
-import { hasPerms } from "@/utils/auth";
+import {
+  hasPerms,
+  recentSessionEpoch,
+  isCurrentSessionEpoch
+} from "@/utils/auth";
+import { getAdminMe } from "@/api/user";
+import { getManagedChangeState } from "@/api/srvf-activity-publish-review";
+import { getSimpleDraft } from "@/api/srvf-simple-activity";
 import { bizErrorMessage } from "@/api/srvf-error";
 import {
-  audience,
   comparison,
   linked,
   editSchedule,
@@ -17,17 +24,39 @@ import {
   type ScheduleForm
 } from "@/api/activity-effective";
 import ActivityLocationField from "./ActivityLocationField.vue";
+import PublicationSummary from "./PublicationSummary.vue";
+import {
+  checkPublishAudience,
+  checkPublishPreview,
+  draftPoint,
+  draftUsesFirstCome,
+  PublishAudienceMismatch,
+  type PublishDraftSource
+} from "../simple/state";
 import type { LocationSelection } from "./participation-settings";
 const props = defineProps<{
-  id?: string;
+  id: string;
+  statusCode: string;
+  userId?: string;
+  memberId?: string | null;
+  simple?: boolean;
+  draftSource?: PublishDraftSource;
+  editing?: boolean;
   disabled?: boolean;
   version?: string;
 }>();
-const emit = defineEmits<{ done: [] }>();
-const items = ref<EffectiveTargetDto[]>([]);
+const emit = defineEmits<{
+  done: [];
+  invalid: [];
+  reloadDraft: [];
+  reviewAvailable: [available: boolean];
+  directAvailable: [available: boolean];
+}>();
+const available = ref<EffectiveTargetDto>();
 const target = ref<EffectiveTargetDto>();
 const review = ref<{
   data: EffectiveComparisonDto;
+  draftFirstCome?: boolean;
   command: ConfirmEffectiveDto;
 }>();
 const form = ref<ScheduleForm>();
@@ -35,47 +64,217 @@ const scope = ref(""),
   busy = ref(false),
   error = ref(""),
   unknown = ref(false);
+const writing = ref(false);
+const mismatched = ref(false);
 const initial = computed(() => target.value?.statusCode === "draft");
 let generation = 0;
+const epoch = recentSessionEpoch.value;
+function clear() {
+  generation++;
+  busy.value = false;
+  writing.value = false;
+  mismatched.value = false;
+  target.value = available.value = undefined;
+  review.value = form.value = undefined;
+  unknown.value = false;
+  error.value = "";
+  emit("reviewAvailable", false);
+  emit("directAvailable", false);
+}
+const current = (round: number) =>
+  round === generation && isCurrentSessionEpoch(epoch);
 async function refresh() {
-  const round = ++generation;
-  items.value = [];
-  if (!hasPerms("activity.publish.record")) return;
+  clear();
+  const round = generation;
+  const draft = props.statusCode === "draft";
+  if (
+    !current(round) ||
+    !props.id ||
+    (draft
+      ? !props.userId || !props.memberId
+      : props.statusCode !== "published")
+  )
+    return;
+  if (!hasPerms("activity.publish.record")) {
+    emit("reviewAvailable", draft);
+    return;
+  }
   try {
-    const list = props.id
-      ? await api.AdminActivityPublishReviewsControllerGetEffectiveTarget(
-          props.id
-        )
-      : await api.AdminActivityPublishReviewsControllerListEffectiveDrafts();
-    if (round === generation) items.value = list.data.items;
+    const { data } =
+      await api.AdminActivityPublishReviewsControllerGetEffectiveTarget(
+        props.id
+      );
+    if (!current(round)) return;
+    if (data.items.length === 0) {
+      emit("reviewAvailable", draft);
+      return;
+    }
+    const row = data.items[0];
+    if (
+      data.items.length !== 1 ||
+      row.activityId !== props.id ||
+      row.statusCode !== props.statusCode
+    )
+      throw new Error();
+    available.value = row;
+    emit("directAvailable", draft);
   } catch {
-    if (round === generation) error.value = "未能读取发布权限，请刷新重试。";
+    if (current(round)) error.value = "未能核对发布范围。";
   }
 }
 watch(
-  () => [props.id, props.version],
-  () => {
-    target.value = undefined;
-    void refresh();
-  },
-  { immediate: true }
+  () => [
+    props.id,
+    props.statusCode,
+    props.userId,
+    props.memberId,
+    props.version,
+    hasPerms("activity.publish.record")
+  ],
+  refresh,
+  { immediate: true, flush: "sync" }
 );
+watch(recentSessionEpoch, clear, { flush: "sync" });
+onBeforeUnmount(() => {
+  generation++;
+});
+
+async function sameAuthor(round: number) {
+  const me = await getAdminMe();
+  return (
+    current(round) &&
+    me.code === 0 &&
+    !!me.data?.memberId &&
+    me.data.memberId === props.memberId &&
+    me.data.userId === props.userId
+  );
+}
+function invalidateDraft(round: number) {
+  if (!current(round)) return;
+  clear();
+  emit("invalid");
+}
+
+// 只有在发起人已核实的详情页才读取单条候选。预览和生效前重读本人及版本，
+// 既有确认请求结果未知时只允许同账号以原操作号取回结果。
+async function verifyDraft(
+  round: number,
+  proposal: EffectiveTargetDto
+): Promise<
+  false | { point?: string; sessionId?: string; firstCome?: boolean }
+> {
+  if (!(await sameAuthor(round))) return false;
+  if (unknown.value) return {};
+  if (!props.draftSource) return false;
+  checkPublishAudience(proposal, props.draftSource);
+  if (props.simple) {
+    const { code, data } = await getSimpleDraft(props.id);
+    if (
+      code !== 0 ||
+      data.activityId !== props.id ||
+      data.statusCode !== "draft" ||
+      data.review?.status === "pending" ||
+      data.draftHash !== props.version
+    )
+      return false;
+    checkPublishAudience(proposal, data);
+    return {
+      point: draftPoint(data),
+      sessionId: data.session.id,
+      firstCome: draftUsesFirstCome(data)
+    };
+  }
+  const { code, data } = await getManagedChangeState(props.id);
+  if (
+    code !== 0 ||
+    data.activity.id !== props.id ||
+    data.activity.statusCode !== "draft" ||
+    data.initiator?.id !== props.memberId ||
+    data.publishReview.status === "pending" ||
+    data.activity.updatedAt !== props.version
+  )
+    return false;
+  checkPublishAudience(proposal, data.activity);
+  return { firstCome: draftUsesFirstCome(data.activity) };
+}
 let opener: HTMLElement | undefined;
 let confirming = false;
-const closing = ref(false);
+const closing = ref<"cancel" | "published">();
+const safeAction = ref<ButtonInstance>();
+function focusReturn() {
+  void nextTick(() => {
+    if (target.value && !closing.value)
+      safeAction.value?.$el.focus({ preventScroll: true });
+  });
+}
+// 只绑定当前发布弹窗的遮罩。按下时阻止浏览器把焦点移到 body，
+// 紧随其后的 Escape 仍由本层处理，不需要在页面上监听按键。
+useEventListener(
+  () => safeAction.value?.$el.closest('[role="dialog"]'),
+  "mousedown",
+  (event: MouseEvent) => {
+    if (event.target !== event.currentTarget || closing.value) return;
+    event.preventDefault();
+    focusReturn();
+  }
+);
+let lastPointer:
+  | Pick<MouseEvent, "clientX" | "clientY" | "timeStamp">
+  | undefined;
+function rememberPointer({ detail, clientX, clientY, timeStamp }: MouseEvent) {
+  lastPointer = detail ? { clientX, clientY, timeStamp } : undefined;
+}
+function guardPublishClick(event: MouseEvent) {
+  if (
+    !initial.value ||
+    !(event.target instanceof Element) ||
+    !event.target.closest("button")
+  )
+    return;
+  const previous = lastPointer;
+  rememberPointer(event);
+  // 快速连点可能落到刚换位的确认或重试按钮上。触屏会把点击吸附到附近按钮。
+  if (
+    event.detail > 1 ||
+    (event.detail &&
+      previous &&
+      event.timeStamp - previous.timeStamp < 400 &&
+      Math.hypot(
+        event.clientX - previous.clientX,
+        event.clientY - previous.clientY
+      ) <= 12)
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    focusReturn();
+  }
+}
 function open(row: EffectiveTargetDto, event: MouseEvent) {
-  if (busy.value || props.disabled) return;
-  closing.value = false;
+  if (
+    busy.value ||
+    props.disabled ||
+    target.value ||
+    row !== available.value ||
+    !isCurrentSessionEpoch(epoch)
+  )
+    return;
+  closing.value = undefined;
+  mismatched.value = false;
   opener =
     event.currentTarget instanceof HTMLElement
       ? event.currentTarget
       : undefined;
   target.value = row;
+  if (initial.value) rememberPointer(event);
   scope.value = "";
   form.value = editSchedule(row, "");
-  review.value = undefined;
-  error.value = "";
-  unknown.value = false;
+  // 关闭后再次打开，结果未知的确认仍使用原操作号，只能由本人主动重试。
+  if (!initial.value || !unknown.value) {
+    unknown.value = false;
+    review.value = undefined;
+    error.value = "";
+    if (initial.value) void proceed();
+  }
 }
 async function allowDiscard() {
   if (!target.value || busy.value || confirming) return false;
@@ -100,11 +299,26 @@ async function allowDiscard() {
   }
 }
 async function close() {
-  if (closing.value || !(await allowDiscard())) return;
-  closing.value = true;
+  if (closing.value || writing.value) return;
+  if (!initial.value && !(await allowDiscard())) return;
+  // 预览可以中途取消。下一次打开时不能接收上次的迟到结果。
+  generation++;
+  busy.value = false;
+  closing.value = "cancel";
+}
+function backToDraft() {
+  if (!mismatched.value) return close();
+  if (busy.value || closing.value || !target.value) return;
+  clear();
+  emit("reloadDraft");
 }
 async function restoreFocus() {
-  if (!closing.value) return;
+  if (!closing.value || !target.value) return;
+  if (closing.value === "published") {
+    clear();
+    emit("done");
+    return;
+  }
   const button = opener;
   target.value = undefined;
   await nextTick();
@@ -120,7 +334,8 @@ function handleEscape(event: KeyboardEvent) {
     event.isComposing ||
     event.keyCode === 229 ||
     confirming ||
-    busy.value
+    writing.value ||
+    (busy.value && !initial.value)
   )
     return;
   const source = event.target;
@@ -151,15 +366,26 @@ async function proceed() {
   if (
     !t ||
     !form.value ||
+    mismatched.value ||
     busy.value ||
     closing.value ||
     confirming ||
     props.disabled
   )
     return;
+  // 保持焦点在同一弹窗，避免加载时禁用或卸载已聚焦的按钮。
+  if (initial.value) focusReturn();
   busy.value = true;
+  writing.value = !!review.value;
   error.value = "";
+  const round = generation;
+  let sent = false;
   try {
+    const verified = initial.value
+      ? await verifyDraft(round, review.value?.data ?? t)
+      : {};
+    if (!verified) return invalidateDraft(round);
+    if (!current(round) || props.disabled || target.value !== t) return;
     if (!review.value) {
       const dto = requestFor(t, scope.value, form.value);
       const { data } =
@@ -167,9 +393,27 @@ async function proceed() {
           t.activityId,
           dto
         );
-      if (target.value !== t) return;
+      if (!current(round) || target.value !== t) return;
+      if (initial.value) {
+        // 请求在途时也可能换绑。先清理已失效的身份，不能把上一人的内容当作范围错误显示。
+        if (!(await sameAuthor(round))) return invalidateDraft(round);
+        if (!current(round) || target.value !== t) return;
+        checkPublishAudience(data, t);
+      }
+      if (
+        data.activityId !== t.activityId ||
+        data.statusCode !== t.statusCode ||
+        data.organizationId !== t.organizationId ||
+        !data.snapshotHash
+      )
+        throw new Error("活动已改变，请重新读取。");
+      if (initial.value) checkPublishPreview(data, verified);
       review.value = {
         data,
+        draftFirstCome:
+          verified.firstCome &&
+          !!props.draftSource &&
+          draftUsesFirstCome(props.draftSource),
         command: {
           ...dto,
           confirmation: true,
@@ -178,22 +422,51 @@ async function proceed() {
         }
       };
     } else {
-      await api.AdminActivityPublishReviewsControllerConfirmEffective(
-        t.activityId,
-        review.value.command
-      );
+      if (initial.value && !unknown.value && !(await sameAuthor(round)))
+        return invalidateDraft(round);
+      if (!current(round) || props.disabled || target.value !== t) return;
+      sent = true;
+      const { data } =
+        await api.AdminActivityPublishReviewsControllerConfirmEffective(
+          t.activityId,
+          review.value.command
+        );
+      if (!current(round) || target.value !== t) return;
+      if (initial.value && !(await sameAuthor(round)))
+        return invalidateDraft(round);
+      if (!current(round) || target.value !== t) return;
+      if (data.activityId !== t.activityId || !data.receiptId)
+        throw new Error();
       message(initial.value ? "活动已发布" : "安排已生效", { type: "success" });
-      target.value = undefined;
+      if (initial.value) {
+        // 等弹窗和遮罩一起关闭，再让详情接管焦点，避免连点落在后面的详情上。
+        closing.value = "published";
+        return;
+      }
+      clear();
       emit("done");
-      void refresh();
     }
   } catch (e) {
-    const response = (e as { response?: { data?: { code?: number } } })
-      .response;
-    unknown.value = !!review.value && !response;
+    if (!current(round) || target.value !== t) return;
+    const response = (
+      e as { response?: { status?: number; data?: { code?: number } } }
+    ).response;
+    if (response?.status === 403 || response?.status === 404) {
+      clear();
+      emit("invalid");
+      return;
+    }
+    mismatched.value = e instanceof PublishAudienceMismatch;
+    // 最终检查失败时，撤掉过期的确认按钮。已发出但未拿到回执的原操作仍需保留。
+    if (initial.value && !sent && !unknown.value) review.value = undefined;
+    unknown.value =
+      unknown.value || (sent && (!response || (response.status ?? 0) >= 500));
     if (response?.data?.code === 20144) {
+      unknown.value = false;
       review.value = undefined;
-      error.value = "活动或名单有变化，输入已保留，请重新核对最新差异。";
+      error.value = initial.value
+        ? "活动已有变化，请重新读取预览。"
+        : "活动或名单有变化，输入已保留，请重新核对最新差异。";
     } else
       error.value = unknown.value
         ? "结果未确认，请用原操作重试，系统会先查回执。"
@@ -201,34 +474,26 @@ async function proceed() {
           ? e.message
           : bizErrorMessage(e, "无法完成操作，请检查内容和权限。");
   } finally {
-    busy.value = false;
+    if (current(round)) {
+      busy.value = false;
+      writing.value = false;
+    }
   }
 }
 </script>
 <template>
-  <template v-if="items.length">
-    <el-button
-      v-if="id"
-      :disabled="disabled"
-      :type="items[0].statusCode === 'draft' ? 'primary' : 'default'"
-      @click="open(items[0], $event)"
-      >{{
-        items[0].statusCode === "draft" ? "核对并发布" : "调整时间、地点或名额"
-      }}</el-button
-    >
-    <details v-else class="my-3">
-      <summary class="cursor-pointer">
-        可发布的草稿 · {{ items.length }}
-      </summary>
-      <el-button
-        v-for="row in items"
-        :key="row.activityId"
-        class="mt-2"
-        @click="open(row, $event)"
-        >{{ row.title }} · {{ row.organizationName }}</el-button
-      >
-    </details>
-  </template>
+  <el-button
+    v-if="available && !editing"
+    :disabled="disabled"
+    :type="available.statusCode === 'draft' ? 'primary' : 'default'"
+    @click="open(available, $event)"
+    >{{
+      available.statusCode === "draft" ? "核对并发布" : "调整时间、地点或名额"
+    }}</el-button
+  >
+  <span v-else-if="error && !editing" role="alert">
+    {{ error }}<el-button link @click="refresh">重新核对</el-button>
+  </span>
   <el-dialog
     v-if="target && form"
     :model-value="!closing"
@@ -237,45 +502,35 @@ async function proceed() {
     :close-on-click-modal="false"
     :before-close="close"
     :close-on-press-escape="false"
-    :show-close="!busy"
+    :show-close="!initial && !busy"
     width="min(560px,94vw)"
-    :title="
-      review
-        ? initial
-          ? '确认发布'
-          : '核对变更'
-        : initial
-          ? '发布前核对'
-          : '调整安排'
-    "
+    :align-center="initial"
+    :title="initial ? '核对发布' : review ? '核对变更' : '调整安排'"
+    @focus.self="initial && focusReturn()"
+    @click.capture="guardPublishClick"
     @closed="restoreFocus"
     @keydown.capture="handleEscape"
   >
-    <div class="space-y-3">
+    <div v-if="initial" class="publish-preview" aria-live="polite">
+      <PublicationSummary
+        v-if="review"
+        :preview="review.data"
+        :draft-first-come="!unknown && review.draftFirstCome"
+      />
+      <p v-else-if="busy" role="status">正在读取发布预览…</p>
+    </div>
+    <div v-else class="space-y-3">
       <strong>{{ review?.data.title ?? target.title }}</strong>
-      <div v-if="initial">
-        <p v-for="line in audience(review?.data ?? target)" :key="line">
-          {{ line }}
-        </p>
-      </div>
       <template v-if="review">
         <div v-for="(row, i) in comparison(review.data)" :key="i">
           <strong>{{ row.name }}</strong>
           <p v-for="line in row.lines" :key="line">{{ line }}</p>
         </div>
         <p>
-          {{
-            initial
-              ? "确认后立即发布，保留原发起人。"
-              : "确认后立即生效。按时间或地点变化通知 " +
-                review.data.recipientCount +
-                " 名受影响的报名者（含待审和候补），保留已有报名。"
-          }}
+          确认后立即生效，保留已有报名。时间或地点变更提醒预计涉及
+          {{ review.data.recipientCount }} 名报名者（含待审和候补）。
         </p>
       </template>
-      <p v-else-if="initial">
-        共 {{ target.sessions.length }} 场，下一步核对各场安排。
-      </p>
       <el-form v-else :disabled="busy" label-position="top" @submit.prevent>
         <el-form-item label="调整范围"
           ><el-select :model-value="scope" @change="selectScope"
@@ -332,39 +587,75 @@ async function proceed() {
       </el-form>
     </div>
     <template #footer>
-      <el-alert
-        v-if="error"
-        :title="error"
-        type="error"
-        :closable="false"
-        class="mb-2"
-      />
-      <el-button
-        v-if="review && !unknown"
-        :disabled="busy"
-        @click="
-          review = undefined;
-          error = '';
-        "
-        >{{ initial ? "返回" : "返回修改" }}</el-button
-      >
-      <el-button
-        type="primary"
-        :disabled="disabled"
-        :loading="busy"
-        @click="proceed"
-        >{{
-          unknown
-            ? "用原操作重试"
-            : review
-              ? initial
-                ? "确认直接发布"
-                : "确认立即生效"
-              : initial
-                ? "核对发布范围"
-                : "核对变更"
-        }}</el-button
-      >
+      <div v-if="error" class="publish-error">
+        <el-alert :title="error" type="error" :closable="false" />
+      </div>
+      <template v-if="initial">
+        <p v-if="review && !unknown" class="publish-notice">
+          确认后将立即发布本次活动。
+        </p>
+        <el-button
+          ref="safeAction"
+          :aria-disabled="writing"
+          @click="backToDraft"
+          >{{ mismatched ? "返回并刷新草稿" : "返回草稿" }}</el-button
+        >
+        <el-button
+          v-if="review"
+          key="confirm"
+          type="primary"
+          :disabled="disabled"
+          :loading="busy"
+          @click="proceed"
+          >{{ unknown ? "用原操作重试" : "确认直接发布" }}</el-button
+        >
+        <el-button
+          v-else-if="!busy && !mismatched"
+          key="retry"
+          :disabled="disabled"
+          @click="proceed"
+          >重新读取预览</el-button
+        >
+      </template>
+      <template v-else>
+        <el-button
+          v-if="review && !unknown"
+          :disabled="busy"
+          @click="
+            review = undefined;
+            error = '';
+          "
+          >返回修改</el-button
+        >
+        <el-button
+          type="primary"
+          :disabled="disabled"
+          :loading="busy"
+          @click="proceed"
+          >{{
+            unknown ? "用原操作重试" : review ? "确认立即生效" : "核对变更"
+          }}</el-button
+        >
+      </template>
     </template>
   </el-dialog>
 </template>
+
+<style scoped lang="scss">
+.publish-preview {
+  max-height: max(140px, calc(100dvh - 260px));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.publish-error {
+  margin-bottom: 16px;
+  text-align: start;
+}
+
+.publish-notice {
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
+</style>

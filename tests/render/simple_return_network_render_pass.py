@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 from simple_return_render_pass import ID, LIST, NOTE, ReturnFixture
+from simple_review_render_pass import check_waiting as check_progress
 
 UPSTREAM = urlsplit(os.environ.get("RP_BASE", "http://127.0.0.1:8848"))
 OUT = Path(os.environ.get("RP_NETWORK_EVIDENCE", "/tmp/srvf-return-network"))
@@ -165,6 +166,7 @@ class Gateway:
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.origin = f"http://127.0.0.1:{self.server.server_port}"
+        self.fixture.origin = self.origin
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
 
     def start(self):
@@ -209,10 +211,10 @@ def wait_barrier(page, event, message):
     assert event.is_set(), message
 
 
-def run_case(browser, mode):
+def run_case(browser, mode, visible):
     gateway = Gateway()
     gateway.start()
-    case_dir = OUT / mode
+    case_dir = OUT / (mode + "-current" if visible else mode)
     case_dir.mkdir(parents=True, exist_ok=True)
     context = browser.new_context(service_workers="block", viewport={"width": 1280, "height": 900})
     page = context.new_page()
@@ -235,6 +237,14 @@ def run_case(browser, mode):
     result = {"mode": mode, "scope": "real Chromium + TCP; synthetic in-memory API; no Nest or DB",
               "status": "RUNNING", "gateway": gateway.origin, "pageErrors": page_errors,
               "requestFailures": request_failures, "blockedExternalRequests": blocked}
+
+    def check_waiting():
+        draft = page.get_by_test_id("simple-draft")
+        status = draft.locator(".cockpit-header__title .el-tag")
+        expect(status).to_be_visible()
+        expect(status).to_have_text("审核中")
+        check_progress(page)
+        expect(draft.get_by_test_id("review-progress")).to_contain_text("暂不可编辑，请等待审核结果")
 
     def screenshot(name):
         # Exclude the repository's static personal footer and profile image.
@@ -270,7 +280,7 @@ def run_case(browser, mode):
 
         start()
         click_confirm()
-        expect(card).to_contain_text("当前审核：审核中")
+        check_progress(page, own=1, focused=True)
         settled()
         first = gateway.state()["posts"][0]
         assert not records(page) and len(gateway.state()["reviews"]) == 1
@@ -285,6 +295,7 @@ def run_case(browser, mode):
         expect(page.get_by_role("button", name="保存草稿", exact=True)).to_have_count(0)
         assert gateway.state()["draft"]["instance"]["registrationNotes"] == SAVED_NOTES
 
+        gateway.fixture.defer_pending_projection = not visible
         gateway.loss_armed = True
         start()
         button = click_confirm()
@@ -305,7 +316,12 @@ def run_case(browser, mode):
             with page.expect_event("requestfailed", predicate=lambda req: req.method == "POST" and urlsplit(req.url).path == REVIEW_PATH):
                 gateway.release_loss.set()
             settled()
-            expect(card).to_contain_text("本标签页还有一笔提审需要核对")
+            if visible:
+                expect(card).to_contain_text("已有申请，无需再次提交")
+                check_progress(page, focused=True)
+                assert not records(page)
+            else:
+                expect(card).to_contain_text("本标签页还有一笔提审需要核对")
             screenshot("03-response-lost.png")
             page.reload()
         else:
@@ -313,6 +329,26 @@ def run_case(browser, mode):
             page.reload()
             gateway.release_loss.set()
 
+        if visible:
+            check_waiting()
+            settled()
+            expect(page.get_by_role("button", name="继续核对上次提审", exact=True)).to_have_count(0)
+            expect(page.get_by_role("button", name="编辑活动", exact=True)).to_have_count(0)
+            expect(page.get_by_role("button", name="保存草稿", exact=True)).to_have_count(0)
+            assert not records(page)
+            assert len(records(page, "srvf:simple-review-receipt:")) == 1
+            final = gateway.state()
+            assert final["posts"] == [first, second]
+            assert [r["status"] for r in final["reviews"]] == ["returned", "pending"]
+            assert final["reviews"][0]["reviewNote"] == NOTE
+            assert final["draft"]["statusCode"] == "draft"
+            assert not final["failures"] and not final["unexpected"] and not page_errors and not blocked
+            screenshot("04-pending-no-replay.png")
+            result.update(status="PASS", httpPostAttempts=2, distinctOperationKeys=2, reviewRecordCount=2,
+                          sameBodyReplay=False, noAutomaticPostOnReload=True, receiptArchived=False,
+                          currentActivityStatus="draft", reviewStatuses=["returned", "pending"], state=final)
+            print(f"PASS {mode}: visible pending, no replay or false receipt, 2 HTTP attempts / 2 reviews", flush=True)
+            return
         expect(card).to_contain_text("本标签页还有一笔提审需要核对")
         assert records(page) == [{"body": second}], "GET/reload must not clear or rebind the sent intent"
         assert len(gateway.state()["posts"]) == 2, "reload must not POST automatically"
@@ -336,13 +372,16 @@ def run_case(browser, mode):
         assert before_receipt["posts"] == [first, second, second]
         assert len(before_receipt["reviews"]) == 2
         gateway.release_replay.set()
-        expect(card).to_contain_text("当前审核：审核中")
+        check_progress(page, own=2, focused=True)
         settled()
         assert not records(page)
         archived = records(page, "srvf:simple-review-receipt:")
         assert len(archived) == 2 and any(x["body"] == second and x["receipt"]["id"] == before_receipt["reviews"][1]["id"] for x in archived)
         page.reload()
-        expect(card).to_contain_text("当前审核：审核中")
+        # A fully received decision no longer needs a recovery form after reload.
+        check_waiting()
+        expect(page.get_by_test_id("review-progress")).to_contain_text("活动尚未发布")
+        expect(page.get_by_role("button", name="核对并提交审核", exact=True)).to_have_count(0)
         assert not records(page)
         final = gateway.state()
         assert final["posts"] == [first, second, second]
@@ -379,7 +418,8 @@ def main():
             modes = os.environ.get("RP_NETWORK_CASES", "drop-after-accept,reload-after-accept").split(",")
             assert modes and all(mode in ("drop-after-accept", "reload-after-accept") for mode in modes)
             for mode in modes:
-                run_case(browser, mode)
+                run_case(browser, mode, visible=True)
+                run_case(browser, mode, visible=False)
         finally:
             browser.close()
     print("PASS selected controlled-network cases; ALL business API data synthetic; new real backend/DB integration NOT RUN", flush=True)

@@ -300,11 +300,14 @@ test("旧的未选点草稿可以单独修改标题或等级，修改地点或�
   assert.throws(()=>activityChanges({...next,location:"新地点"},original),/地图/);
 });
 
-test("只有明确不是本人发起的草稿才走部门编辑，本人旧草稿保留原有编辑", () => {
+test("管理员不能接手私人草稿，本人仍可编辑旧稿和调整承办组织", () => {
   assert.equal(departmentEditAllowed("self","self","department"),false);
   assert.equal(departmentEditAllowed("self",undefined,"department"),false);
-  assert.equal(departmentEditAllowed("self","other","department"),true);
-  assert.equal(departmentEditAllowed(null,"other","department"),true);
+  assert.equal(departmentEditAllowed("self","other","department"),false);
+  assert.equal(departmentEditAllowed(null,"other","department"),false);
+  assert.equal(departmentEditAllowed(null,null,"department"),false);
+  assert.equal(departmentEditAllowed("self","self","ownership"),true);
+  assert.equal(departmentEditAllowed("","", "legacy"),false);
   assert.equal(departmentEditAllowed("self","self","legacy"),true);
   assert.equal(departmentEditAllowed("self","other","legacy"),false);
   assert.equal(departmentEditAllowed("self","other","ownership"),false);
