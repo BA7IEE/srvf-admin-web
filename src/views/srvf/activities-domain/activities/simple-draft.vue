@@ -127,7 +127,11 @@ const canSetDepartmentMetric = ref(false);
 const canSubmit = ref(false);
 const canPublish = ref(false);
 const registrationSource = ref<ManagedChangeState["activity"]>();
+// 详情错位与从未获权读取不同。刷新失败或随后拒读都不能解除本页的核对要求。
+const detailMismatch = ref(false);
 const registrationIssue = computed(() => {
+  if (detailMismatch.value)
+    return "活动详情与当前草稿不一致，请刷新状态重新核对后再提交。";
   const current = draft.value;
   if (
     !current ||
@@ -442,6 +446,7 @@ async function load(edit = false, ownershipOnly = false) {
     // 错位的管理响应不能提供任何展示、修改条件或意见。另行读取的简单草稿仍须匹配本次活动。
     const detail =
       managed?.data?.activity?.id === id.value ? managed.data : undefined;
+    if (managed && !detail) detailMismatch.value = true;
     const mine = detail?.initiator?.id === me.data.memberId;
     if ((managed && managed.code !== 0) || (detail && !mine)) {
       unavailable.value = "当前账号无法打开此草稿，请返回列表核对账号。";
@@ -564,8 +569,20 @@ async function load(edit = false, ownershipOnly = false) {
     userId.value = me.data.userId;
     accountInvalid.value = false;
     if (result.code !== 0) throw new Error("未能读取有效草稿，请重试。");
-    registrationSource.value = detail?.activity;
-    draft.value = reviewDraft(result.data, id.value);
+    const current = reviewDraft(result.data, id.value);
+    if (detail && detail.activity.organizationId !== current.organizationId) {
+      detailMismatch.value = true;
+    } else if (typeof detail?.activity.isPublicRegistration === "boolean") {
+      detailMismatch.value = false;
+    }
+    if (detailMismatch.value) {
+      coverImageUrl.value = null;
+      visibleContent.value = null;
+      planningSource.value = undefined;
+    } else {
+      registrationSource.value = detail?.activity;
+    }
+    draft.value = current;
     // 组织选项已经由后端按当前成员的发起资格和创建权限过滤。
     // 仅用创建权保存时必须等核对完成，原有修改权不依赖组织名称加载。
     const checkCreationScope =
@@ -924,18 +941,21 @@ async function submit() {
           round !== generation ||
           accountInvalid.value ||
           code !== 0 ||
-          state?.activity?.id !== id.value
+          draft.value?.draftHash !== data.draftHash
         )
           return;
+        if (
+          state?.activity?.id !== id.value ||
+          state.activity.organizationId !== data.organizationId
+        ) {
+          detailMismatch.value = true;
+          return;
+        }
         if (state.initiator?.id !== memberId.value) {
           ownerChanged();
           return;
         }
-        if (
-          state.activity.statusCode !== "draft" ||
-          draft.value?.draftHash !== data.draftHash
-        )
-          return;
+        if (state.activity.statusCode !== "draft") return;
         registrationSource.value = state.activity;
         coverImageUrl.value = state.activity.coverImageUrl ?? null;
         visibleContent.value = state.activity.content;
@@ -1043,6 +1063,7 @@ watch(
   id,
   () => {
     notice.value = "";
+    detailMismatch.value = false;
     void load(route.query.edit === "1");
   },
   { immediate: true }
@@ -1119,15 +1140,21 @@ onBeforeUnmount(() => {
             !editing &&
             !ownDraft &&
             !departmentDraft &&
-            !(draft && (awaitingReview || reviewState.pending))
+            (detailMismatch ||
+              !(draft && (awaitingReview || reviewState.pending)))
           "
-          :disabled="loading || reviewState.locked || questionsPending"
-          @click="load()"
+          :disabled="
+            loading ||
+            (detailMismatch ? reviewState.busy : reviewState.locked) ||
+            questionsPending
+          "
+          @click="detailMismatch ? reloadSummary() : load()"
           >刷新状态</el-button
         >
         <EffectiveAction
           v-if="
             draft &&
+            !detailMismatch &&
             !accountInvalid &&
             !reviewState.pending &&
             draft.review?.status !== 'pending'
@@ -1175,7 +1202,7 @@ onBeforeUnmount(() => {
           </el-descriptions>
           <div v-show="!editing">
             <el-alert
-              v-if="registrationIssue && canSubmit"
+              v-if="registrationIssue && (detailMismatch || canSubmit)"
               type="warning"
               class="mt-3"
               :closable="false"
@@ -1195,6 +1222,7 @@ onBeforeUnmount(() => {
               :organization-name="organizationName"
               :editing="editing"
               :disabled="
+                detailMismatch ||
                 loading ||
                 saving ||
                 checking ||

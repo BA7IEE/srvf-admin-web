@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ButtonInstance } from "element-plus";
 import { useMediaQuery } from "@vueuse/core";
 import SubmittedLink from "../submitted/link.vue";
 import {
@@ -394,8 +395,11 @@ async function prepare() {
     if (waiting.value || !opened.value) showResult();
   }
 }
+const prepareButton = ref<ButtonInstance>();
 function closePreview() {
-  if (!busy.value) closePendingCheck();
+  if (busy.value) return;
+  closePendingCheck();
+  void nextTick(() => prepareButton.value?.$el.focus());
 }
 function closePendingCheck() {
   opened.value = false;
@@ -764,6 +768,7 @@ onBeforeUnmount(() => {
         v-if="
           canPrepare && !opened && !pending?.receipt && !pending?.keyConflict
         "
+        ref="prepareButton"
         :type="correction || pending ? 'default' : 'primary'"
         :loading="busy"
         :disabled="unavailable"
