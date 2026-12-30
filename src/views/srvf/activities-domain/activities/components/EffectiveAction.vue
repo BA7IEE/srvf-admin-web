@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onBeforeUnmount } from "vue";
+import { useEventListener } from "@vueuse/core";
 import { ElMessageBox, type ButtonInstance } from "element-plus";
 import { message } from "@/utils/message";
 import {
@@ -206,21 +207,17 @@ function focusReturn() {
       safeAction.value?.$el.focus({ preventScroll: true });
   });
 }
-function focusOnOpen() {
-  // 等弹窗完成初始定位。再次点到遮罩时浏览器可能把焦点交还给页面。
-  if (!initial.value || closing.value) return;
-  const dialog = target.value;
-  requestAnimationFrame(() => {
-    const back = safeAction.value?.$el;
-    if (
-      back &&
-      target.value === dialog &&
-      (document.activeElement === document.body ||
-        document.activeElement === back.closest(".el-dialog"))
-    )
-      focusReturn();
-  });
-}
+// 只绑定当前发布弹窗的遮罩。按下时阻止浏览器把焦点移到 body，
+// 紧随其后的 Escape 仍由本层处理，不需要在页面上监听按键。
+useEventListener(
+  () => safeAction.value?.$el.closest('[role="dialog"]'),
+  "mousedown",
+  (event: MouseEvent) => {
+    if (event.target !== event.currentTarget || closing.value) return;
+    event.preventDefault();
+    focusReturn();
+  }
+);
 let lastPointer:
   | Pick<MouseEvent, "clientX" | "clientY" | "timeStamp">
   | undefined;
@@ -509,8 +506,7 @@ async function proceed() {
     width="min(560px,94vw)"
     :align-center="initial"
     :title="initial ? '核对发布' : review ? '核对变更' : '调整安排'"
-    @open-auto-focus="focusOnOpen"
-    @focusout.capture="focusOnOpen"
+    @focus.self="initial && focusReturn()"
     @click.capture="guardPublishClick"
     @closed="restoreFocus"
     @keydown.capture="handleEscape"

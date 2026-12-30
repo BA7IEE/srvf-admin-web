@@ -108,6 +108,90 @@ def repeat_at_point(page, action, *, touch=False):
         page.wait_for_timeout(120 if count == 1 else 350)
 
 
+def check_immediate_escape(browser):
+    f = Publisher()
+    f.draft["instance"]["registrationModeCode"] = "open_apply"
+    context = browser.new_context(viewport={"width": 1280, "height": 800}, has_touch=True,
+                                  service_workers="block", timezone_id="Asia/Shanghai")
+    context.route("**/*", f.route)
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def button(name):
+        return page.get_by_role("button", name=name, exact=True)
+
+    page.goto(BASE + "/#/login")
+    page.get_by_placeholder("账号").fill("fixture")
+    page.get_by_placeholder("密码").fill("Fixture123456")
+    button("登录").click()
+    page.get_by_role("link", name="活动列表", exact=True).click()
+    button("我的草稿").click()
+    page.get_by_role("link", name=TITLE, exact=True).click()
+    opener = button("核对并发布")
+    dialog = page.get_by_role("dialog")
+    expect(opener).to_be_enabled()
+    page.evaluate("""() => {
+        document.addEventListener("click", e => {
+            if (e.isTrusted) window.hits.push(e.target.matches(".el-overlay-dialog"))
+        }, true)
+        document.addEventListener("keydown", e => {
+            if (e.key === "Escape")
+                window.escapedInside = e.isTrusted && !!e.target.closest(".el-dialog")
+        }, true)
+    }""")
+    for width, height in [(1280, 800), (1024, 640), (390, 844)]:
+        page.set_viewport_size({"width": width, "height": height})
+        touch = width == 390
+        press = page.touchscreen.tap if touch else page.mouse.click
+        for delay in range(160, 231, 10):
+            opener.scroll_into_view_if_needed()
+            box = opener.bounding_box()
+            point = [round(box["x"] + box["width"] / 2), round(box["y"] + box["height"] / 2)]
+            assert opener.evaluate("(b, p) => b.contains(document.elementFromPoint(...p))", point)
+            previews = len(f.previews)
+            page.evaluate("window.hits = []; window.escapedInside = false")
+            press(*point)
+            page.wait_for_timeout(delay)
+            press(*point)
+            # No locator, focus repair or frame between the second click and the key.
+            page.keyboard.press("Escape")
+            hits, inside = page.evaluate("[window.hits, window.escapedInside]")
+            assert len(hits) == 2 and (touch or hits[1]) and inside, (width, delay, hits, inside)
+            expect(dialog).to_be_hidden()
+            expect(opener).to_be_focused()
+            assert len(f.previews) <= previews + 1 and not f.confirms
+
+    # Escape can cancel a slow preview, but cannot cancel an in-flight confirmation.
+    page.set_viewport_size({"width": 1280, "height": 800})
+    pending = []
+    preview = BASE + EFFECTIVE + "/preview"
+    page.route(preview, pending.append, times=1)
+    with page.expect_request(preview):
+        opener.press("Enter")
+    expect(button("返回草稿")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(opener).to_be_focused()
+    with page.expect_response(preview):
+        f.route(pending.pop())
+    assert not f.confirms
+    opener.press("Enter")
+    confirm = BASE + EFFECTIVE + "/confirm"
+    page.route(confirm, pending.append, times=1)
+    with page.expect_request(confirm):
+        button("确认直接发布").press("Enter")
+    page.keyboard.press("Escape")
+    expect(button("返回草稿")).to_be_focused()
+    assert len(pending) == 1
+    f.route(pending.pop())
+    expect(dialog).to_be_hidden()
+    expect(page.get_by_role("heading", name=TITLE, exact=True)).to_be_focused()
+    assert len(f.confirms) == 1 and not f.unexpected and not errors
+    context.close()
+    print("PASS immediate Escape after repeated click, cancelled late preview and protected confirmation")
+
+
 def check_touch_recovery(browser):
     f = Publisher()
     f.draft["instance"]["registrationModeCode"] = "open_apply"
@@ -208,6 +292,7 @@ def main():
         assert not f.confirms
         print("PASS synthetic owner route, location, allocation, preview only, keyboard loop, focus restored")
 
+        check_immediate_escape(browser)
         check_touch_recovery(browser)
         for mode in ("empty", "omitted", "offline"):
             f.mode = mode
