@@ -187,7 +187,58 @@ export type SessionChange = SessionLocationPatch &
 export type PositionChange = Partial<
   Pick<ActivityChangeFields, "startAt" | "endAt" | "capacity">
 >;
+export type ManagedReviewProof = {
+  hash: string;
+  sessions: (ManagedSessionLocation & {
+    activityId: string;
+    meetingPoint?: string | null;
+  })[];
+  positions: {
+    activityId: string;
+    sessionId: string;
+    positionId: string;
+    name: string;
+    description?: string | null;
+    capacity?: number | null;
+    startAt?: string | null;
+    endAt?: string | null;
+  }[];
+  registrationForm:
+    | import("../../.generated/shared/types").AppManagedRegistrationFormDto
+    | null;
+  qualificationRules: {
+    ruleSets: {
+      scope: { positionId: string | null; sessionId: string | null };
+      rules: {
+        ruleTypeCode:
+          | "grade"
+          | "gender"
+          | "organization"
+          | "certificate"
+          | "training"
+          | "age"
+          | "insurance";
+        enforcementCode: "block" | "warn";
+        message: string | null;
+        codes?: string[];
+        minYears?: number | null;
+        maxYears?: number | null;
+      }[];
+    }[];
+  };
+  templateResolution: {
+    templateVersionId?: string | null;
+    sessions: unknown[];
+  };
+};
+export type ManagedReviewRequest = {
+  operationKey: string;
+  confirmation: true;
+  expectedInitialDraftHash: string;
+  expectedRegistrationFormVersion: number | null;
+};
 export type ManagedChangeState = {
+  initialDraftConfirmation?: ManagedReviewProof;
   gradeCodes?: string[];
   draftCreationMode?: "template" | "direct" | "managed";
   counts?: { sessions?: number };
@@ -211,6 +262,8 @@ export type ManagedChangeState = {
     allocationModeCode: string;
     content?: unknown;
     coverImageUrl?: string | null;
+    galleryImageUrls?: string[];
+    contentImageUrls?: Record<string, unknown>;
     id: string;
     statusCode: string;
   };
@@ -223,8 +276,17 @@ export type ManagedChangeState = {
     emergencyDraft?: boolean;
   };
 };
-export const getManagedChangeState = (id: string) =>
-  http.request<ApiEnvelope<ManagedChangeState>>("get", managedActivity(id));
+export const getManagedChangeState = (
+  id: string,
+  includeInitialDraftConfirmation = false
+) =>
+  http.request<ApiEnvelope<ManagedChangeState>>(
+    "get",
+    managedActivity(id),
+    includeInitialDraftConfirmation
+      ? { params: { includeInitialDraftConfirmation: true } }
+      : undefined
+  );
 // AppManagedActivitiesController 的本人草稿接口。权限由当前队员身份与草稿状态共同决定。
 export type DraftSessionInput = {
   code: string;
@@ -353,12 +415,15 @@ export function saveManagedMetric(
     }
   });
 }
-export const submitManagedDraft = (id: string) =>
-  http.request<ApiEnvelope<PublishReview>>(
-    "post",
-    managedActivity(id) + "/publish-reviews",
-    { data: { operationKey: crypto.randomUUID(), confirmation: true } }
-  );
+export const submitManagedDraft = (id: string, data: ManagedReviewRequest) =>
+  http.request<
+    ApiEnvelope<
+      PublishReview & {
+        operationKey: string;
+        expectedRegistrationFormVersion?: number | null;
+      }
+    >
+  >("post", managedActivity(id) + "/publish-reviews", { data });
 const managedSessions = (id: string) => managedActivity(id) + "/sessions";
 export const sessionLocationPageSize = 20;
 export const getManagedSessionLocations = (id: string, page: number) =>

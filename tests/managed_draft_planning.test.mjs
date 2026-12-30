@@ -1,3 +1,4 @@
+import * as proofLogic from "../src/views/srvf/activities-domain/activities/simple/managed-confirmation.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -78,14 +79,30 @@ async function fixture({
     draft: structuredClone(data),
     inCreationScope
   };
+  const proof = {
+    hash: "a".repeat(64),
+    sessions: [{ activityId: "a", sessionId: "s", name: "上午场" }],
+    positions: [
+      { activityId: "a", sessionId: "s", positionId: "p", name: "后勤岗" }
+    ],
+    registrationForm: null,
+    qualificationRules: { ruleSets: [] },
+    templateResolution: { sessions: [] }
+  };
+  Object.assign(ctx, { proof, requests: [], reads: [], store: new Map() });
+  ctx.draft.activity.galleryImageUrls = [];
   const ok = value => ({ code: 0, data: value });
   const modules = {
+    "./ManagedReviewContents.vue": {},
+    "./managed-confirmation": proofLogic,
     "../submitted/link.vue": {},
     "../components/EffectiveAction.vue": {},
     "@vueuse/core": { useMediaQuery: () => vue.ref(false) },
     vue: {
       ...vue,
-      onBeforeUnmount: () => {},
+      onBeforeUnmount: fn => {
+        ctx.unmount = fn;
+      },
       onMounted: fn => {
         mount = fn;
       }
@@ -94,7 +111,8 @@ async function fixture({
       ElMessageBox: {
         confirm: async () => {
           calls.push(["confirm"]);
-          return true;
+          ctx.onConfirm?.();
+          return !ctx.cancel;
         }
       }
     },
@@ -112,7 +130,16 @@ async function fixture({
     "@/api/srvf-error": { bizErrorMessage: e => e.message },
     "@/api/srvf-activity-publish-review": {
       sessionLocationPageSize: 20,
-      getManagedChangeState: async () => ok(ctx.draft),
+      getManagedChangeState: async (_, full) => {
+        ctx.reads.push(full);
+        await ctx.wait?.(full);
+        return ok(
+          structuredClone({
+            ...ctx.draft,
+            ...(full ? { initialDraftConfirmation: ctx.proof } : {})
+          })
+        );
+      },
       getManagedMetricOptions: async () => {
         calls.push(["metric-options"]);
         return [];
@@ -138,10 +165,21 @@ async function fixture({
         if (positionFails) throw new Error("连接中断");
         return ok({ positionId: "p1" });
       },
-      submitManagedDraft: async id => {
+      submitManagedDraft: async (id, body) => {
         calls.push(["submit", id]);
+        ctx.requests.push(body);
+        if (ctx.failure) throw ctx.failure;
         ctx.draft.publishReview.status = "pending";
-        return ok({ activityId: id });
+        ctx.draft.publishReview.latestRequestId = "new";
+        return ok({
+          activityId: id,
+          id: "new",
+          status: "pending",
+          submittedByUserId: "u",
+          requestType: "initial",
+          directPublish: false,
+          ...body
+        });
       },
       updateManagedDraft: async (id, body) => {
         calls.push(["save", id, body]);
@@ -157,10 +195,18 @@ async function fixture({
     "../components/ActivityMarkdownView.vue": {}
   };
   const output = {};
-  new Function("require", "exports", compiled)(name => {
-    assert.ok(name in modules, name);
-    return modules[name];
-  }, output);
+  new Function("require", "exports", "sessionStorage", compiled)(
+    name => {
+      assert.ok(name in modules, name);
+      return modules[name];
+    },
+    output,
+    {
+      getItem: k => ctx.store.get(k) ?? null,
+      setItem: (k, v) => ctx.store.set(k, v),
+      removeItem: k => ctx.store.delete(k)
+    }
+  );
   const editor = output.default.setup(
     {
       detail: data,
@@ -326,7 +372,7 @@ test("确认后核对身份和草稿版本，切换账号或版本变化须停�
     }
   ]) {
     const { ctx, editor, calls } = await fixture();
-    patch(ctx);
+    ctx.onConfirm = () => patch(ctx);
     await editor.perform("submit");
     assert.deepEqual(calls, [["confirm"]]);
     assert.match(editor.error.value, /变化/);
@@ -379,4 +425,87 @@ test("从单场添加场次，取消后回原表核对，无权另走多场送�
     calls.some(([kind]) => kind === "submit"),
     false
   );
+});
+
+test("送审使用确认时的完整场岗和表单版本，子项迟改不能替换本次条件", async () => {
+  for (const field of ["sessions", "positions"]) {
+    const { ctx, editor } = await fixture();
+    ctx.proof.registrationForm = { version: 7, fields: [] };
+    ctx.onConfirm = () => {
+      ctx.proof[field][0].name = "另一端修改";
+      ctx.proof.hash = "b".repeat(64);
+    };
+    ctx.failure = { response: { status: 409, data: { code: 20144 } } };
+    await editor.perform("submit");
+    assert.equal(ctx.requests.length, 1);
+    assert.equal(ctx.requests[0].expectedInitialDraftHash, "a".repeat(64));
+    assert.equal(ctx.requests[0].expectedRegistrationFormVersion, 7);
+    assert.match(editor.error.value, /重新核对/);
+  }
+});
+test("缺条件、错场岗、明确取消、换绑均零请求", async () => {
+  for (const change of [
+    c => (c.proof = undefined),
+    c => (c.proof.positions[0].sessionId = "other"),
+    c => (c.cancel = true),
+    c => (c.onConfirm = () => (c.memberId = "new"))
+  ]) {
+    const { editor, ctx } = await fixture();
+    change(ctx);
+    await editor.perform("submit");
+    assert.deepEqual(ctx.requests, []);
+  }
+});
+
+test("未知回执只在同人同稿重新确认后重试原请求，未设表单显式传 null", async () => {
+  const { ctx, editor } = await fixture();
+  ctx.failure = new Error("断开");
+  await editor.perform("submit");
+  assert.equal(ctx.requests.length, 1);
+  assert.equal(ctx.requests[0].expectedRegistrationFormVersion, null);
+  assert.equal(ctx.store.size, 1);
+  ctx.failure = null;
+  editor.stale.value = false;
+  await editor.perform("submit");
+  assert.equal(ctx.requests.length, 2);
+  assert.deepEqual(ctx.requests[1], ctx.requests[0]);
+  assert.equal(ctx.store.size, 0);
+});
+test("操作号冲突不能换号，表单冲突要重新确认且使用新表单", async () => {
+  for (const code of [20143, 21036]) {
+    const { ctx, editor } = await fixture();
+    ctx.failure = { response: { status: 409, data: { code } } };
+    await editor.perform("submit");
+    assert.equal(ctx.requests.length, 1);
+    ctx.failure = null;
+    editor.stale.value = false;
+    ctx.proof.registrationForm = { version: 8, fields: [] };
+    ctx.proof.hash = "c".repeat(64);
+    await editor.perform("submit");
+    if (code === 20143) {
+      assert.equal(ctx.requests.length, 1);
+      assert.match(editor.error.value, /核对/);
+    } else {
+      assert.equal(ctx.requests.length, 2);
+      assert.equal(ctx.requests[1].expectedRegistrationFormVersion, 8);
+      assert.notEqual(
+        ctx.requests[1].operationKey,
+        ctx.requests[0].operationKey
+      );
+    }
+  }
+});
+test("整稿迟回离开原活动、错活动和确认后撤权均不发请求", async () => {
+  for (const kind of ["leave", "other", "revoked"]) {
+    const { ctx, editor, calls, events } = await fixture();
+    ctx.wait = async full => {
+      if (kind === "leave" && full) ctx.unmount();
+      if (kind === "other" && full) ctx.draft.activity.id = "another";
+      if (kind === "revoked" && !full) throw { response: { status: 403 } };
+    };
+    await editor.perform("submit");
+    assert.equal(ctx.requests.length, 0);
+    assert.deepEqual(calls, kind === "revoked" ? [["confirm"]] : []);
+    if (kind !== "leave") assert.equal(events.at(-1)[0], "invalidate");
+  }
 });

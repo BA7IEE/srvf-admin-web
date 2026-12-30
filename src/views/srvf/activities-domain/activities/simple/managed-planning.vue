@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import ManagedReviewContents from "./ManagedReviewContents.vue";
+import { confirmationFor, reviewAttempt } from "./managed-confirmation";
 import EffectiveAction from "../components/EffectiveAction.vue";
 import SubmittedLink from "../submitted/link.vue";
 import { useMediaQuery } from "@vueuse/core";
 import {
   computed,
+  h,
   nextTick,
   onBeforeUnmount,
   onMounted,
@@ -42,10 +45,8 @@ import {
   displayTime,
   deadlineText,
   scheduleTime,
-  submissionNotice,
   participationProblem,
   publishRegistrationProblem,
-  previewRegistration,
   timeProblem
 } from "./state";
 import {
@@ -248,15 +249,18 @@ function choose(value: LocationSelection) {
   form.point = { latitude: value.latitude, longitude: value.longitude };
 }
 class DraftIssue extends Error {}
-async function current() {
+const originalMember = props.detail.initiator?.id;
+async function current(full = false) {
   const [me, state] = await Promise.all([
     getAdminMe(),
-    getManagedChangeState(id)
+    getManagedChangeState(id, full)
   ]);
   if (
     !active ||
     me.code !== 0 ||
     me.data.userId !== props.userId ||
+    me.data.memberId !== originalMember ||
+    activity.value.id !== id ||
     state.code !== 0 ||
     !canPlanDraft(id, me.data.memberId, state.data, initialMode)
   ) {
@@ -407,6 +411,150 @@ async function saveLocation() {
   if (result.code !== 0 || result.data.sessionId !== row.sessionId)
     throw new DraftIssue("请刷新核对场次地点。");
 }
+async function confirmPublication() {
+  busy.value = true;
+  error.value = notice.value = "";
+  let sent = false;
+  let attempt: ReturnType<typeof reviewAttempt> | undefined;
+  try {
+    const [draft] = await Promise.all([current(true), checkCreationScope()]);
+    if (!active || !editable.value) return;
+    if (
+      draft.activity.updatedAt !== activity.value.updatedAt ||
+      draft.activity.organizationId !== activity.value.organizationId ||
+      draft.publishReview.status === "pending" ||
+      draft.publishReview.emergencyDraft
+    ) {
+      stale.value = true;
+      throw new DraftIssue("草稿或审核状态有变化，请刷新核对后再操作。");
+    }
+    const problem = publishRegistrationProblem(draft.activity);
+    if (problem) throw new DraftIssue(problem);
+    const proof = confirmationFor(draft);
+    if (!proof || !originalMember)
+      throw new DraftIssue(
+        "未取得完整的场次、岗位和报名设置，请刷新后重新核对。"
+      );
+    try {
+      attempt = reviewAttempt(
+        sessionStorage,
+        props.userId,
+        originalMember,
+        draft
+      );
+    } catch {
+      throw new DraftIssue("无法记录或核对送审操作，请检查浏览器存储后刷新。");
+    }
+    if (attempt.blocked)
+      throw new DraftIssue(
+        "上次送审结果仍待核对，请刷新审核状态，先不要重复提交。"
+      );
+    const confirmed = await ElMessageBox.confirm(
+      h(ManagedReviewContents, { draft, proof }),
+      attempt.retry ? "核对上次送审内容" : "提交发布审核",
+      {
+        confirmButtonText: attempt.retry ? "按原操作重试" : "确认提交",
+        cancelButtonText: "再检查一下",
+        closeOnClickModal: false
+      }
+    ).catch(() => false);
+    if (!confirmed || !active || !editable.value) return;
+    const [latest] = await Promise.all([current(), checkCreationScope()]);
+    if (!active || !editable.value) return;
+    if (
+      latest.publishReview.status === "pending" ||
+      latest.publishReview.emergencyDraft ||
+      latest.publishReview.latestRequestId !==
+        draft.publishReview.latestRequestId ||
+      latest.activity.updatedAt !== draft.activity.updatedAt ||
+      latest.activity.organizationId !== draft.activity.organizationId ||
+      !attempt.start()
+    ) {
+      stale.value = true;
+      throw new DraftIssue("草稿或审核状态有变化，请刷新核对后再操作。");
+    }
+    sent = true;
+    const { code, data } = await submitManagedDraft(id, attempt.body);
+    if (!active) return;
+    if (
+      code !== 0 ||
+      data?.activityId !== id ||
+      !data.id ||
+      data.id === draft.publishReview.latestRequestId ||
+      data.operationKey !== attempt.body.operationKey ||
+      data.expectedRegistrationFormVersion !==
+        attempt.body.expectedRegistrationFormVersion ||
+      data.submittedByUserId !== props.userId ||
+      data.requestType !== "initial" ||
+      data.directPublish !== false ||
+      data.status !== "pending"
+    )
+      throw new DraftIssue("请核对送审回执。");
+    const after = await current();
+    if (!active) return;
+    if (
+      after.publishReview.status !== "pending" ||
+      after.publishReview.latestRequestId !== data.id
+    )
+      throw new DraftIssue("请核对审核状态。");
+    attempt.finish();
+    emit("changed", after);
+    notice.value = "已提交，等待审核。";
+  } catch (e) {
+    if (!active) return;
+    const response = (
+      e as { response?: { status?: number; data?: { code?: number } } }
+    ).response;
+    const code = response?.data?.code;
+    if (
+      response?.status === 401 ||
+      response?.status === 403 ||
+      response?.status === 404
+    ) {
+      emit("invalidate");
+      return;
+    }
+    if (!sent) {
+      error.value =
+        e instanceof DraftIssue
+          ? e.message
+          : bizErrorMessage(e, "无法核对最新草稿，请刷新后重试。");
+      return;
+    }
+    const mismatch = code === 20144 || code === 21036;
+    if (mismatch || code === 20143) attempt?.finish(code === 20143);
+    else if (
+      response?.status &&
+      response.status < 500 &&
+      code !== 20032 &&
+      !attempt?.retry
+    ) {
+      attempt?.finish();
+      error.value = bizErrorMessage(e, "送审未成功，请核对草稿。");
+      return;
+    }
+    stale.value = true;
+    error.value = mismatch
+      ? "草稿或报名表有变化，请重新核对后提交。"
+      : code === 20143
+        ? "送审操作号冲突，请核对原申请，先不要重复提交。"
+        : "送审结果待核对，请刷新审核状态。未受理时可按原操作重试。";
+    try {
+      const fresh = await current(mismatch);
+      if (!active) return;
+      emit("changed", fresh);
+      if (mismatch && confirmationFor(fresh)) {
+        await readSessions(page.value);
+        await readMetric();
+        stale.value = false;
+      }
+    } catch {
+      /* 保留待核对提示，下一次由本人刷新 */
+    }
+  } finally {
+    busy.value = false;
+  }
+}
 async function perform(kind: "save" | "submit" | "position") {
   if (busy.value || !editable.value) return;
   if (kind === "submit") {
@@ -420,19 +568,7 @@ async function perform(kind: "save" | "submit" | "position") {
       return;
     error.value = publishRegistrationProblem(activity.value);
     if (error.value) return;
-    busy.value = true;
-    const confirmed = await ElMessageBox.confirm(
-      `提交「${activity.value.title}」的 ${total.value} 个场次？审核通过后，活动范围为「${activityVisibilityLabel(activity.value.visibilityCode) ?? "无法识别"}」。报名方式为「${previewRegistration(activity.value.registrationModeCode ?? "")}」。${submissionNotice(activity.value)}`,
-      "提交发布审核",
-      { confirmButtonText: "确认提交", cancelButtonText: "再检查一下" }
-    ).then(
-      () => true,
-      () => false
-    );
-    if (!confirmed || !active || !editable.value) {
-      busy.value = false;
-      return;
-    }
+    return confirmPublication();
   }
   busy.value = true;
   error.value = notice.value = "";
@@ -453,13 +589,7 @@ async function perform(kind: "save" | "submit" | "position") {
     const mode = editing.value;
     if (mode === "metric" && !canEditMetric.value) return;
     sent = true;
-    if (kind === "submit") {
-      const problem = publishRegistrationProblem(state.activity);
-      if (problem) throw new DraftIssue(problem);
-      const result = await submitManagedDraft(id);
-      if (result.code !== 0 || result.data.activityId !== id)
-        throw new DraftIssue("请刷新确认审核状态。");
-    } else if (kind === "position") {
+    if (kind === "position") {
       const row = selected.value;
       if (!row || (await getDraftPositions(id, row.sessionId)).data.total !== 0)
         throw new DraftIssue("请先重新查看岗位。");
@@ -494,15 +624,8 @@ async function perform(kind: "save" | "submit" | "position") {
         ? Math.ceil((total.value + 1) / sessionLocationPageSize)
         : page.value
     );
-    if (kind === "submit" && after.publishReview.status !== "pending")
-      throw new DraftIssue("请刷新核对最新审核状态。");
     if (!notice.value)
-      notice.value =
-        kind === "submit"
-          ? "已提交，等待审核。"
-          : kind === "position"
-            ? "岗位已补上。"
-            : "已保存。";
+      notice.value = kind === "position" ? "岗位已补上。" : "已保存。";
   } catch (e) {
     const status = (e as { response?: { status?: number } })?.response?.status;
     if (
