@@ -222,6 +222,46 @@ def shot(page, name):
     page.screenshot(path=str(SHOTS / f"{name}.png"), full_page=True)
 
 
+def check_immediate_resume(page, entry, form, fixture):
+    # A is already written with a lost reply. B is still local. The first action
+    # after focus returns must mount one fresh form, never match the outgoing DOM.
+    title = "联合训练和应急通信保障跨区域协同实战演练" * 4
+    field(page, "活动标题").fill(title)
+    resume = entry.get_by_role("button", name="继续上次创建", exact=True)
+    for action in ("Enter", "Space", "mouse", "repeat"):
+        reads = sum(path.endswith("/organization-options") for _, path in fixture.reads)
+        previous = form.element_handle()
+        # Check at focus return, before a later poll could miss a hidden editor containing the old input.
+        closed = resume.evaluate_handle("""(entry, previous) => {
+          const result = {}
+          entry.addEventListener('focus', () => queueMicrotask(() => {
+            result.detached = !previous.isConnected
+          }), { once: true })
+          return result
+        }""", previous)
+        form.get_by_role("button", name="稍后再填", exact=True).click()
+        expect(resume).to_be_focused()
+        if action == "mouse":
+            point = resume.bounding_box()
+            page.mouse.click(point["x"] + point["width"] / 2, point["y"] + point["height"] / 2)
+        elif action == "repeat":
+            page.keyboard.down("Enter")
+            page.keyboard.down("Enter")
+            page.keyboard.up("Enter")
+        else:
+            page.keyboard.press(action)
+        expect(form.get_by_text("原记录已保留", exact=False)).to_be_focused()
+        assert closed.evaluate("result => result.detached")
+        assert not previous.evaluate("el => el.isConnected")
+        expect(form).to_have_count(1)
+        expect(field(page, "活动标题")).to_have_value(title)
+        expect(form).to_contain_text("测试队 / 第二组织")
+        expect(form).to_contain_text("仅本机保存")
+        assert sum(path.endswith("/organization-options") for _, path in fixture.reads) == reads + 1
+        assert len(fixture.creates) == 1 and not fixture.saves
+        print("PASS first resume with one fresh identity check", page.viewport_size["width"], action)
+
+
 def main():
     SHOTS.mkdir(parents=True, exist_ok=True)
     f = Fixture()
@@ -324,6 +364,9 @@ def main():
         expect(page.get_by_text("当前选择：不限", exact=True)).to_be_visible()
         expect(page.get_by_test_id("simple-create")).to_contain_text("全队可见")
         page.get_by_role("button", name="取消", exact=True).click()
+        expect(form).not_to_be_visible()
+        # A closed editor must not leave input controls behind in the outgoing dialog.
+        assert not form.locator("input, textarea, [contenteditable]").count()
         f.template_mode = "ok"
         expect(entry.get_by_role("button", name="新建活动", exact=True)).to_be_enabled()
         entry.get_by_role("button", name="新建活动", exact=True).click()
@@ -476,7 +519,9 @@ def main():
                 break
         expect(more).to_be_focused()
         assert len(f.creates) == 1
+        check_immediate_resume(page, entry, recovery, f)
         page.set_viewport_size(original_size)
+        check_immediate_resume(page, entry, recovery, f)
         field(page, "活动标题").fill("第二组织新建")
         recovery.get_by_role("button", name="稍后再填", exact=True).click()
         expect(recovery).not_to_be_visible()
@@ -490,13 +535,17 @@ def main():
         expect(field(page, "活动标题")).to_have_value("第二组织新建")
         recovery.get_by_role("button", name="放弃填写").click()
         expect(keep).to_be_focused()
+        checks_before_discard = sum(path.endswith("/organization-options") for _, path in f.reads)
         page.get_by_role("button", name="确认放弃").click()
         expect(recovery).not_to_be_visible()
+        expect(recovery).to_have_count(0)
         assert len(f.creates) == 1
         assert template_reads == sum(path.endswith("/template-version-options") for _, path in f.reads)
         f.org_mode = "ok"
         entry.get_by_role("button", name="继续上次创建", exact=True).click()
         expect(drafts_action).to_be_focused()
+        # Only the explicit return to A checks eligibility. Closing B cannot remount A in the old dialog.
+        assert sum(path.endswith("/organization-options") for _, path in f.reads) == checks_before_discard + 1
         # A changed binding at the final click cannot resend the old template or show its fields.
         recovery.get_by_role("button", name="用原操作重试").click()
         original_member = f.member

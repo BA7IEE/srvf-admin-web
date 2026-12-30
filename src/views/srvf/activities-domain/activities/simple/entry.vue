@@ -1,16 +1,8 @@
 <script setup lang="ts">
-import {
-  h,
-  nextTick,
-  onMounted,
-  onBeforeUnmount,
-  ref,
-  computed,
-  watch
-} from "vue";
+import { h, onMounted, onBeforeUnmount, ref, computed, watch } from "vue";
 import type { ButtonInstance } from "element-plus";
 import { onBeforeRouteLeave, useRouter } from "vue-router";
-import { addDialog } from "@/components/ReDialog";
+import { addDialog, dialogStore } from "@/components/ReDialog";
 import { hasPerms } from "@/utils/auth";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import AddFill from "~icons/ri/add-circle-line";
@@ -31,7 +23,7 @@ const router = useRouter();
 const error = ref("");
 const pending = ref(false);
 const second = ref(false);
-const dialogOpen = ref(false);
+let active: { closing: boolean; reopen: boolean } | undefined;
 const trigger = ref<ButtonInstance>();
 const canCreate = computed(
   () => hasPerms("activity.create.record") && !!props.memberId
@@ -64,19 +56,38 @@ function load() {
 const form = ref<InstanceType<typeof CreateForm>>();
 // App clears all dialogs in its global guard. Decide before the dialog unmounts.
 onBeforeRouteLeave(async to => {
-  if (!dialogOpen.value) return true;
-  if (to.path !== "/login" && !(await form.value?.confirmClose())) return false;
-  dialogOpen.value = false;
+  if (!active) return true;
+  if (
+    !active.closing &&
+    to.path !== "/login" &&
+    !(await form.value?.confirmClose())
+  )
+    return false;
+  active = undefined;
   return true;
 });
 
 function openCreate(fromWorkbench = false) {
-  if (dialogOpen.value || !props.userId || error.value || !canCreate.value)
+  if (!props.userId || error.value || !canCreate.value) return;
+  if (active) {
+    if (active.closing) active.reopen = true;
     return;
-  dialogOpen.value = true;
+  }
+  const session = { closing: false, reopen: false };
+  active = session;
   const origin = router.currentRoute.value;
   const owner = { userId: props.userId, memberId: props.memberId };
+  const current = () =>
+    router.currentRoute.value === origin &&
+    props.userId === owner.userId &&
+    props.memberId === owner.memberId;
   let showDraftsAfterClose = false;
+  // 释放焦点会早于 closed。归还给入口前就允许登记一次重新打开。
+  function beginClose() {
+    if (active !== session || session.closing) return false;
+    session.closing = true;
+    return true;
+  }
   // 切换后同一点可能已经是新表单的下拉框或操作按钮。仅拦截这次切换紧接的原位二击。
   let switched:
     | Pick<MouseEvent, "timeStamp" | "clientX" | "clientY">
@@ -106,30 +117,40 @@ function openCreate(fromWorkbench = false) {
     hideFooter: true,
     open: () => void form.value?.focusStatus(true),
     closeOnClickModal: false,
-    // 本页关窗走组件自身的 closed。跨路由由应用清理，避免旧窗口的延迟回调移除下一扇。
+    destroyOnClose: true,
+    // 保留入场动画。还焦时同步撤下旧遮罩，避免首击落到退场中的弹窗。
+    transition: {
+      name: "dialog-fade",
+      onLeave: (_element: Element, finish: () => void) => finish()
+    },
     closeDelay: 0,
     closeOnPressEscape: true,
     beforeClose: async done => {
-      if (await form.value?.confirmClose()) done();
+      if ((await form.value?.confirmClose()) && beginClose()) done();
     },
-    closeCallBack: () => {
-      const restore = fromWorkbench && dialogOpen.value;
-      dialogOpen.value = false;
-      load();
-      if (showDraftsAfterClose) return emit("drafts");
-      // 从工作台进入时原按钮已经卸载。只在仍停留于本列表且焦点无处可回时接住。
-      if (!restore) return;
-      void nextTick(() => {
-        if (
-          !dialogOpen.value &&
-          router.currentRoute.value === origin &&
-          props.userId === owner.userId &&
-          props.memberId === owner.memberId &&
-          (document.activeElement === document.body ||
-            document.activeElement === document.documentElement)
-        )
-          trigger.value?.$el.focus();
-      });
+    closeCallBack: ({ options }) => {
+      if (active !== session) return;
+      session.closing = true;
+      // ReDialog 在 closed 回调之后按下标移除旧项。等该实例实际卸载再接续，
+      // 避免复用旧表单或让迟到的清理删掉刚打开的窗口。
+      watch(
+        () => dialogStore.value.includes(options),
+        () => {
+          if (active !== session) return;
+          active = undefined;
+          if (!current()) return;
+          // 确认放弃记录二后再选记录一，不能在即将销毁的弹窗里重新挂载表单。
+          load();
+          if (showDraftsAfterClose) return emit("drafts");
+          const focused = document.activeElement;
+          const unclaimed =
+            focused === document.body || focused === document.documentElement;
+          if (session.reopen && (unclaimed || focused === trigger.value?.$el))
+            return openCreate();
+          if (fromWorkbench && unclaimed) trigger.value?.$el.focus();
+        },
+        { once: true, flush: "post" }
+      );
     },
     contentRenderer: ({ options }) =>
       h(CreateForm, {
@@ -140,12 +161,7 @@ function openCreate(fromWorkbench = false) {
         onMousedownCapture: guardSwitch,
         onClickCapture: guardSwitch,
         onSwitchRecord: (event: MouseEvent) => {
-          if (
-            !dialogOpen.value ||
-            props.userId !== owner.userId ||
-            props.memberId !== owner.memberId
-          )
-            return;
+          if (active !== session || session.closing || !current()) return;
           const { detail, timeStamp, clientX, clientY } = event;
           switched = detail ? { timeStamp, clientX, clientY } : undefined;
           second.value = !second.value;
@@ -166,22 +182,25 @@ function openCreate(fromWorkbench = false) {
           options.top = compact ? "14vh" : "5vh";
         },
         onLater: () => {
-          options.visible = false;
+          if (beginClose()) options.visible = false;
         },
         onDrafts: () => {
+          if (!beginClose()) return;
           if (props.drafts) {
             showDraftsAfterClose = true;
             options.visible = false;
           } else {
-            dialogOpen.value = false;
+            active = undefined;
             emit("drafts");
           }
         },
         onCancel: async () => {
-          if (await form.value?.confirmClose()) options.visible = false;
+          if ((await form.value?.confirmClose()) && beginClose())
+            options.visible = false;
         },
         onCreated: id => {
-          dialogOpen.value = false;
+          if (active !== session || session.closing || !current()) return;
+          active = undefined;
           void router.push({
             path: simpleDraftPath(id),
             query: { view: "drafts", edit: "1" }
@@ -209,7 +228,10 @@ function preventClose(e: BeforeUnloadEvent) {
   }
 }
 onMounted(() => window.addEventListener("beforeunload", preventClose));
-onBeforeUnmount(() => window.removeEventListener("beforeunload", preventClose));
+onBeforeUnmount(() => {
+  active = undefined;
+  window.removeEventListener("beforeunload", preventClose);
+});
 defineExpose({ openCreate });
 </script>
 
