@@ -22,6 +22,7 @@ class ListFixture(Fixture):
         super().__init__()
         self.permissions.append("org.read.node")
         self.replaced = False
+        self.scroll_case = False
         self.reads_by_activity = []
 
     def route(self, route):
@@ -39,7 +40,7 @@ class ListFixture(Fixture):
             assert route.request.method == "GET"
             self.reads_by_activity.append(url.path)
             if url.path == detail:
-                self.replaced = True
+                self.replaced = not self.scroll_case
                 data = dict(self.row, publishedAt="2026-11-10T02:00:00Z",
                             registrationModeCode="admin_only", visibilityCode="department")
             else:
@@ -57,6 +58,10 @@ class ListFixture(Fixture):
                     "isPublicRegistration": False}], "total": 1, "page": 1,
                     "pageSize": int(query["pageSize"][0])}
             self.row = data["items"][0]
+            if self.scroll_case:
+                data["items"] = [self.row if i == 1 else dict(self.row, id=f"other-{i}", title=f"其他活动 {i}")
+                                 for i in range(10)]
+                data["total"] = 10
             if self.replaced:
                 self.row["id"] = "same-title-other-activity"
             return route.fulfill(status=200, content_type="application/json",
@@ -175,6 +180,34 @@ def main():
         page.get_by_role("link", name="全部已发布活动", exact=True).click()
         page.set_viewport_size({"width": 390, "height": 844})
         expect(page.locator(".mobile-bottom")).to_be_visible()
+        # The layout scrolls inside its own container. Focusing a visible row
+        # alone would still pass if that container jumped back to the top.
+        fixture.scroll_case = True
+        page.reload()
+        for width, back in [(390, False), (390, True), (1300, False), (1300, True)]:
+            page.set_viewport_size({"width": width, "height": 844 if width == 390 else 809})
+            expect(page.locator("[data-activity-row]")).to_have_count(10)
+            expect(page.locator(".el-table .el-loading-mask")).to_be_hidden()
+            anchor = page.locator('[data-activity-row="fixture-activity"]')
+            expect(anchor).to_be_visible()
+            offset = """e => e.closest('.activity-workspace').closest('.el-scrollbar__wrap').scrollTop"""
+            anchor.evaluate("e => e.closest('.activity-workspace').closest('.el-scrollbar__wrap').scrollTop = 145")
+            assert anchor.evaluate(offset) == 145
+            expect(anchor).to_be_in_viewport()
+            anchor.press("Enter")
+            expect(page.get_by_role("heading", name="测试活动标题")).to_be_visible()
+            if back:
+                page.go_back()
+            else:
+                page.get_by_role("button", name="返回活动列表", exact=True).press("Enter")
+            expect(anchor).to_be_focused()
+            expect(anchor).to_be_in_viewport()
+            assert anchor.evaluate(offset) == 145, (width, back, anchor.evaluate(offset))
+        assert fixture.reads_by_activity == ["/api/admin/v1/activities/fixture-activity",
+                                             "/api/admin/v1/activities/fixture-activity/positions"] * 4
+        fixture.reads_by_activity.clear()
+        fixture.scroll_case = False
+        page.set_viewport_size({"width": 390, "height": 844})
         title.press("Enter")
         expect(page.get_by_role("heading", name="测试活动标题")).to_be_visible()
         show_jobs = page.get_by_role("button", name="查看岗位", exact=True)

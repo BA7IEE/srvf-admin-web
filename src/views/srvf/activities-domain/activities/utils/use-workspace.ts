@@ -1,4 +1,5 @@
 import { computed, nextTick, onScopeDispose, ref, watch } from "vue";
+import { useEventListener } from "@vueuse/core";
 import { ElMessageBox } from "element-plus";
 import { useRoute, useRouter } from "vue-router";
 import { useUserStoreHook } from "@/store/modules/user";
@@ -55,6 +56,7 @@ const day = (value: unknown) => {
 export function useWorkspace() {
   const route = useRoute();
   const router = useRouter();
+  const root = ref<HTMLElement>();
   const stored = listContext(route.query);
   const view =
     stored.view === "submitted"
@@ -323,7 +325,7 @@ export function useWorkspace() {
         data: { ...result.data, items: result.data.items.map(item) }
       };
     },
-    onLoaded: () => {
+    onLoaded: (_, isCurrent) => {
       if (reviewFailed.value || accessNote.value) return;
       const last = Math.max(
         1,
@@ -336,19 +338,31 @@ export function useWorkspace() {
       } else if (restore) {
         restore = false;
         void nextTick(() => {
-          if (!current()) return;
+          if (!current() || !isCurrent() || !root.value) return;
           const nodes = [
-            ...document.querySelectorAll<HTMLElement>("[data-activity-row]")
+            ...root.value.querySelectorAll<HTMLElement>("[data-activity-row]")
           ];
           const match = nodes.find(
             node => node.dataset.activityRow === stored.focus
           );
           if (view === "formal") {
             missingRow.value = !match;
-            if (document.activeElement === document.body)
-              (
-                match ?? document.querySelector<HTMLElement>("#activity-search")
-              )?.focus();
+            if (moved || document.activeElement !== document.body) return;
+            if (!match) {
+              root.value
+                .querySelector<HTMLElement>("#activity-search")
+                ?.focus();
+              return;
+            }
+            // 只恢复同一条目的阅读位置，列表重排后以原活动为准。
+            if (
+              scroller.value &&
+              stored.account === getRecentAccountId() &&
+              nodes.indexOf(match) + 1 === listPageNumber(stored.position, 0)
+            ) {
+              scroller.value.scrollTop = listPageNumber(stored.scrollTop, 0);
+            }
+            match.focus();
             return;
           }
           const row =
@@ -366,6 +380,26 @@ export function useWorkspace() {
   const loadFailed = computed(() => listFailed.value || reviewFailed.value);
   const retryFailedLoad = () => (reviewFailed.value ? loadPage() : retryList());
   let restore = !!stored.focus;
+  const scroller = computed(
+    () =>
+      root.value?.closest<HTMLElement>(".el-scrollbar__wrap") ??
+      document.scrollingElement
+  );
+  let moved = false;
+  if (view === "formal" && restore) {
+    // 慢读期间用户已接手滚动，不再移动焦点或滚动条。
+    useEventListener(
+      scroller,
+      ["wheel", "touchmove"],
+      () => {
+        moved = true;
+      },
+      { passive: true }
+    );
+    useEventListener(scroller, "scroll", () => {
+      if (scroller.value?.scrollTop) moved = true;
+    });
+  }
   pagination.currentPage = listPageNumber(stored.page, 1);
   pagination.pageSize = listPageNumber(stored.pageSize, 10, 100);
   watch(recentSessionEpoch, invalidate, { flush: "sync" });
@@ -404,6 +438,10 @@ export function useWorkspace() {
         ...listQuery(),
         account: getRecentAccountId(),
         focus,
+        scrollTop:
+          view === "formal" && focus
+            ? String(Math.round(scroller.value?.scrollTop ?? 0))
+            : undefined,
         position: String(dataList.value.findIndex(row => row.id === focus) + 1)
       }
     };
@@ -481,6 +519,7 @@ export function useWorkspace() {
     return loadPage();
   }
   return {
+    root,
     view,
     drafts,
     submitted,

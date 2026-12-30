@@ -105,7 +105,7 @@ const approvals = {
   path: "/srvf/workbench/approvals",
   query: { task: "publish" }
 };
-const root = ref<HTMLElement>();
+const { root } = workspace;
 async function showResults(page?: number) {
   const origin = document.activeElement;
   const request = page == null ? retryFailedLoad() : handleCurrentChange(page);
