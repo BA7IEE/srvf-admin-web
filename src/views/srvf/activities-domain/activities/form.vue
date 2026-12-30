@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
+import { useMediaQuery } from "@vueuse/core";
 import ActivityLocationField from "./components/ActivityLocationField.vue";
 import { locationError } from "./utils/activity-defaults";
 import {
@@ -140,11 +141,20 @@ const terminalLocked = computed(
       newFormInline.value.statusCode === "terminated")
 );
 
+const narrowTime = useMediaQuery("(max-width: 600px)");
+
+function timeFormat(value: string) {
+  return terminalLocked.value && /[1-9]/.test(value?.slice(20))
+    ? "YYYY-MM-DD HH:mm:ss.SSS"
+    : "YYYY-MM-DD HH:mm:ss";
+}
+
 const deadlineWarning = computed(() => {
   const m = newFormInline.value;
-  if (!m.registrationDeadline || !m.startAt) return "";
-  return m.registrationDeadline > m.startAt
-    ? "报名截止时间不能晚于活动开始"
+  if (terminalLocked.value || !m.registrationDeadline || !m.endAt) return "";
+  return Date.parse(m.registrationDeadline + "+08:00") >
+    Date.parse(m.endAt + "+08:00")
+    ? "报名截止时间不能晚于活动结束"
     : "";
 });
 
@@ -281,7 +291,7 @@ defineExpose({ getRef });
     <el-row :gutter="30">
       <re-col>
         <el-divider content-position="left" class="form-section">
-          基本信息
+          基本信息（北京时间）
         </el-divider>
       </re-col>
       <re-col>
@@ -351,26 +361,36 @@ defineExpose({ getRef });
       </re-col>
 
       <re-col :value="12" :xs="24">
-        <el-form-item label="开始时间（北京时间）" prop="startAt">
+        <el-form-item
+          label="开始时间"
+          prop="startAt"
+          :label-position="narrowTime ? 'top' : 'right'"
+        >
           <el-date-picker
             v-model="newFormInline.startAt"
+            :format="timeFormat(newFormInline.startAt)"
             :disabled="terminalLocked"
             class="w-full!"
             type="datetime"
-            value-format="YYYY-MM-DDTHH:mm:ss"
+            value-format="YYYY-MM-DDTHH:mm:ss.SSS"
             placeholder="选择开始时间"
           />
         </el-form-item>
       </re-col>
 
       <re-col :value="12" :xs="24">
-        <el-form-item label="结束时间" prop="endAt">
+        <el-form-item
+          label="结束时间"
+          prop="endAt"
+          :label-position="narrowTime ? 'top' : 'right'"
+        >
           <el-date-picker
             v-model="newFormInline.endAt"
+            :format="timeFormat(newFormInline.endAt)"
             :disabled="terminalLocked"
             class="w-full!"
             type="datetime"
-            value-format="YYYY-MM-DDTHH:mm:ss"
+            value-format="YYYY-MM-DDTHH:mm:ss.SSS"
             placeholder="选择结束时间（须晚于开始时间）"
           />
         </el-form-item>
@@ -461,14 +481,19 @@ defineExpose({ getRef });
       </re-col>
 
       <re-col :value="12" :xs="24">
-        <el-form-item label="报名截止" prop="registrationDeadline">
+        <el-form-item
+          label="报名截止"
+          prop="registrationDeadline"
+          :label-position="narrowTime ? 'top' : 'right'"
+        >
           <el-date-picker
             v-model="newFormInline.registrationDeadline"
+            :format="timeFormat(newFormInline.registrationDeadline)"
             :disabled="terminalLocked"
             class="w-full!"
             type="datetime"
-            value-format="YYYY-MM-DDTHH:mm:ss"
-            placeholder="选择报名截止时间（可空）"
+            value-format="YYYY-MM-DDTHH:mm:ss.SSS"
+            placeholder="留空随活动结束"
           />
           <div v-if="deadlineWarning" class="form-field-warn">
             {{ deadlineWarning }}

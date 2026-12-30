@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { simpleChangeChildren } from "../src/views/srvf/activities-domain/activities/simple/published-layout.ts";
 import {
-  canReadAdminDraft, useLegacyDraftEditor, departmentFieldsChanged, departmentEditAllowed, activityFields, activityChanges, canKeepPreviousPlace, sameFields, templateSettings, templateHasOverrides, beijingInput, beijingIso, displayTime, timeProblem, fieldsFromDraft, placeLabel, saveBody,
+  canReadAdminDraft, useLegacyDraftEditor, departmentFieldsChanged, departmentEditAllowed, activityFields, activityChanges, canKeepPreviousPlace, sameFields, templateSettings, templateHasOverrides, beijingInput, beijingIso, displayTime, deadlineText, timeProblem, fieldsFromDraft, placeLabel, saveBody,
   matchesTarget, recoveryStore, canEditPrimaryPlace, policyLine, reviewLabel, simpleDraftSaveAccess
 } from "../src/views/srvf/activities-domain/activities/simple/state.ts";
 
@@ -76,7 +76,7 @@ test("Beijing timestamps round-trip independently of machine timezone, retaining
   assert.equal(beijingIso(beijingInput(draft.startAt)), draft.startAt);
   assert.equal(timeProblem("2026-12-01T23:00:00", "2026-12-02T01:00:00"), "");
   assert.equal(timeProblem("2026-12-01T23:00:00", "2026-12-05T01:00:00", "2026-12-01T23:00:00"), "");
-  assert.match(timeProblem("2026-12-01T23:00:00", "2026-12-02T01:00:00", "2026-12-01T23:01:00"), /截止/);
+  assert.equal(timeProblem("2026-12-01T23:00:00", "2026-12-02T01:00:00", "2026-12-01T23:01:00"), "");
 
   assert.match(timeProblem("2026-12-01T10:00:00", "2026-12-01T09:00:00"), /晚于/);
   assert.match(timeProblem("2026-12-01T09:00:00", "2026-12-01T10:00:00", "2026-12-01T11:00:00"), /截止/);
@@ -353,4 +353,28 @@ test("部门草稿不把未生效的半径或顺序当作修改，未完成的�
   assert.equal(departmentFieldsChanged({...original,gradeCodes:["volunteer","reserve"]},original),false);
   assert.equal(departmentFieldsChanged({...original,defaultCheckInRadiusMeters:500,defaultLocationRequired:true},original),true);
   assert.equal(departmentFieldsChanged({...original,location:"新地点",coordinate:undefined},original),true);
+});
+
+test("存稿允许中途截止，保留毫秒，并按缩短后的结束时间复核", () => {
+  const start = "2027-01-03T09:00:00.000", end = "2027-01-03T17:00:00.123";
+  for (const at of ["", "2027-01-03T12:00:00.000", "2027-01-03T17:00:00.122", end])
+    assert.equal(timeProblem(start, end, at), "");
+  for (const at of ["invalid", "2027-01-03T17:00:00.124"])
+    assert.match(timeProblem(start, end, at), /截止/);
+  const deadline = "2027-01-03T04:00:00.789Z";
+  const old = {...draft, startAt: beijingIso(start), endAt: beijingIso(end),
+    instance: {...draft.instance, registrationDeadline: deadline}};
+  const fields = fieldsFromDraft(old), titled = {...fields, title: "只改标题"};
+  assert.match(timeProblem(start, "2027-01-03T12:00:00.788", fields.registrationDeadline), /截止/);
+  const managed = activityFields({...old, registrationDeadline: deadline}, []);
+  assert.deepEqual(activityChanges({...managed, title:titled.title}, managed), {title: titled.title});
+  assert.equal(deadlineText(deadline), "2027-01-03 12:00:00.789");
+  assert.equal(deadlineText(null), "随活动结束");
+  assert.equal(deadlineText(undefined), "未提供");
+  const body = saveBody(old, titled);
+  assert.equal(body.instance.registrationDeadline, deadline);
+  assert.equal(body.endAt, old.endAt);
+  const cleared = {...fields, registrationDeadline: ""};
+  assert.deepEqual(activityChanges({...managed, registrationDeadline:""}, managed), {registrationDeadline: null});
+  assert.equal(saveBody(old, cleared).instance.registrationDeadline, null);
 });

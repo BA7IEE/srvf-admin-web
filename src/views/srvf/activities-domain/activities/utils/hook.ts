@@ -260,8 +260,8 @@ export function useActivities() {
       activityTypeCode: detail?.activityTypeCode ?? "",
       allocationModeCode: "first_come",
       organizationId: detail.organizationId,
-      startAt: beijingInput(detail.startAt).slice(0, 19),
-      endAt: beijingInput(detail.endAt).slice(0, 19),
+      startAt: beijingInput(detail.startAt),
+      endAt: beijingInput(detail.endAt),
       location: detail?.location ?? "",
       isOnline: detail?.isOnline ?? false,
       locationSupplement: detail?.locationSupplement ?? "",
@@ -277,7 +277,7 @@ export function useActivities() {
       capacity: detail?.capacity ?? undefined,
       genderRequirementCode: detail?.genderRequirementCode ?? "",
       registrationDeadline: detail?.registrationDeadline
-        ? beijingInput(detail.registrationDeadline).slice(0, 19)
+        ? beijingInput(detail.registrationDeadline)
         : "",
       registrationNotes: detail?.registrationNotes ?? "",
       registrationModeCode:

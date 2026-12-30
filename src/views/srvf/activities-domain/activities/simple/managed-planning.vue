@@ -40,6 +40,8 @@ import {
   beijingInput,
   beijingIso,
   displayTime,
+  deadlineText,
+  scheduleTime,
   submissionNotice,
   participationProblem,
   publishRegistrationProblem,
@@ -663,8 +665,8 @@ async function refresh() {
             {{ activityVisibilityLabel(activity.visibilityCode) ?? "无法识别" }}
           </el-descriptions-item>
           <el-descriptions-item label="活动时间">
-            {{ displayTime(activity.startAt) }} 至
-            {{ displayTime(activity.endAt) }}（北京时间）
+            {{ scheduleTime(activity.startAt) }} 至
+            {{ scheduleTime(activity.endAt) }}（北京时间）
           </el-descriptions-item>
           <el-descriptions-item
             :label="activity.isOnline ? '线上参与方式' : '活动地点'"
@@ -734,7 +736,7 @@ async function refresh() {
             activity.capacity ?? "不限"
           }}</el-descriptions-item>
           <el-descriptions-item label="报名截止">{{
-            displayTime(activity.registrationDeadline ?? null)
+            deadlineText(activity.registrationDeadline)
           }}</el-descriptions-item>
           <el-descriptions-item label="性别限制">
             {{

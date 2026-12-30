@@ -77,3 +77,18 @@ test("historical deployed evidence remains the original two-field boolean-confir
   assert(op.responses["200"]);
   assert.deepEqual(doc.components.schemas.ActivityPublishReviewResponseDto.properties.status.enum, ["pending", "approved", "returned", "withdrawn", "cancelled"]);
 });
+
+test("初发可在开场后办理，截止同刻可办，结束同刻不可办", () => {
+  const noon = "2027-01-03T04:00:00.789Z", end = "2027-01-03T09:00:00.123Z";
+  const at = (deadline, when) => reviewIssues({
+    ...draft, startAt:"2027-01-03T01:00:00.000Z", endAt:end,
+    instance:{registrationDeadline:deadline}
+  }, when);
+  for (const offset of [-1, 0]) assert.deepEqual(at(noon, Date.parse(noon) + offset), []);
+  assert.match(at(noon, Date.parse(noon) + 1).join(), /截止时间已过/);
+  for (const deadline of [null, end]) {
+    assert.deepEqual(at(deadline, Date.parse(end) - 1), []);
+    for (const offset of [0, 1]) assert.match(at(deadline, Date.parse(end) + offset).join(), /结束时间已过/);
+  }
+  assert.match(at("2027-01-03T09:00:00.124Z", Date.parse(noon)).join(), /晚于活动结束/);
+});

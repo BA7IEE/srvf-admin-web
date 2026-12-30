@@ -22,6 +22,11 @@ defineProps<{
 const emit = defineEmits<{ locationChanged: [] }>();
 const fields = defineModel<DraftFields>({ required: true });
 
+// 日期选择器显示到分。旧稿的隐藏精度会影响结束与截止的先后判断。
+function hasSubMinute(value: string) {
+  return /[1-9]/.test(value?.slice(17));
+}
+
 function changeMode(online: boolean) {
   fields.value.isOnline = online;
   fields.value.pointMoved = true;
@@ -64,9 +69,16 @@ function selectLocation(value: LocationSelection) {
         value-format="YYYY-MM-DDTHH:mm:ss.SSS"
         format="YYYY-MM-DD HH:mm"
         class="w-full!"
-    /></el-form-item>
+      />
+      <small
+        v-if="hasSubMinute(fields.endAt)"
+        class="text-(--el-text-color-regular)"
+      >
+        精确时间 {{ fields.endAt.slice(11) }}
+      </small>
+    </el-form-item>
     <el-form-item
-      label="报名截止（北京时间，可清空为不限）"
+      label="报名截止（北京时间，留空随活动结束）"
       prop="registrationDeadline"
       class="sm:col-span-2 lg:col-span-1"
       ><el-date-picker
@@ -76,7 +88,14 @@ function selectLocation(value: LocationSelection) {
         format="YYYY-MM-DD HH:mm"
         clearable
         class="w-full!"
-    /></el-form-item>
+      />
+      <small
+        v-if="hasSubMinute(fields.registrationDeadline)"
+        class="text-(--el-text-color-regular)"
+      >
+        精确时间 {{ fields.registrationDeadline.slice(11) }}
+      </small>
+    </el-form-item>
   </div>
   <div class="grid gap-x-4 lg:grid-cols-3">
     <el-form-item label="名额" prop="capacity">

@@ -70,6 +70,8 @@ import {
   canKeepPreviousPlace,
   canEditPrimaryPlace,
   displayTime,
+  deadlineText,
+  scheduleTime,
   draftPoint,
   draftRegistration,
   participationProblem,
@@ -1530,14 +1532,14 @@ onBeforeUnmount(() => {
                 latest.title
               }}</el-descriptions-item>
               <el-descriptions-item label="时间"
-                >{{ displayTime(latest.startAt) }} —
-                {{ displayTime(latest.endAt) }}</el-descriptions-item
+                >{{ scheduleTime(latest.startAt) }} —
+                {{ scheduleTime(latest.endAt) }}</el-descriptions-item
               >
               <el-descriptions-item label="名额">{{
                 latest.instance.capacity ?? "不限"
               }}</el-descriptions-item>
               <el-descriptions-item label="报名截止">{{
-                displayTime(latest.instance.registrationDeadline)
+                deadlineText(latest.instance.registrationDeadline)
               }}</el-descriptions-item>
               <el-descriptions-item :span="narrow ? 1 : 2" label="活动说明">{{
                 latest.instance.description || "未填写"
@@ -1587,8 +1589,8 @@ onBeforeUnmount(() => {
               draft.session.name
             }}</el-descriptions-item>
             <el-descriptions-item label="活动时间（北京时间）"
-              >{{ displayTime(draft.session.startAt) }} —
-              {{ displayTime(draft.session.endAt) }}</el-descriptions-item
+              >{{ scheduleTime(draft.session.startAt) }} —
+              {{ scheduleTime(draft.session.endAt) }}</el-descriptions-item
             >
             <el-descriptions-item
               v-if="draft.session.preparationStartAt"
@@ -1695,9 +1697,7 @@ onBeforeUnmount(() => {
                   : "不限"
             }}</el-descriptions-item>
             <el-descriptions-item label="报名截止（北京时间）">{{
-              draft.instance.registrationDeadline
-                ? displayTime(draft.instance.registrationDeadline)
-                : "不限"
+              deadlineText(draft.instance.registrationDeadline)
             }}</el-descriptions-item>
             <el-descriptions-item label="保险">{{
               draft.instance.requiresInsurance ? "需有保险" : "不要求"

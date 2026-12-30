@@ -51,7 +51,7 @@ import {
   registrationIsRejectable
 } from "../registrations/utils/row-actions";
 import type { ActivityPositionItem } from "@/api/srvf-activity-position";
-import { displayTime } from "./simple/state";
+import { displayTime, deadlineText } from "./simple/state";
 import { useActivityPositions } from "./positions/utils/hook";
 import { useActivityFeedbacks } from "./feedbacks/utils/hook";
 import { useActivityReconciliation } from "./reconciliation/utils/hook";
@@ -690,7 +690,7 @@ onMounted(async () => {
             </div>
             <div>
               <dt>报名截止</dt>
-              <dd>{{ displayTime(detail.registrationDeadline) }}</dd>
+              <dd>{{ deadlineText(detail.registrationDeadline) }}</dd>
             </div>
           </dl>
         </div>
@@ -718,7 +718,7 @@ onMounted(async () => {
             detail.capacity ?? "不限"
           }}</el-descriptions-item>
           <el-descriptions-item label="报名截止">{{
-            formatTime(detail.registrationDeadline)
+            deadlineText(detail.registrationDeadline)
           }}</el-descriptions-item>
           <el-descriptions-item
             :label="detail.isOnline ? '线上参与方式' : '地点'"

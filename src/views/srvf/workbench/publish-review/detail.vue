@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { initialTimeIssue } from "../../activities-domain/activities/simple/review-state";
 import { friendlyText } from "@/api/srvf-error";
 import { useApprovalTodos } from "../utils/todos";
 import { message } from "@/utils/message";
@@ -470,6 +471,27 @@ async function submit() {
       )
     )
       throw Error("当前状态、权限或本人提交限制不允许这项决定。本次尚未发送。");
+    // 只检查这次新批准的首次发布，不妨碍退回、变更审核或核对旧操作。
+    if (action === "approve" && latest.requestType === "initial") {
+      const activity = latest.snapshot.activity;
+      if (objectValue(activity) && typeof activity.endAt === "string") {
+        const deadline = activity.registrationDeadline;
+        const problem = initialTimeIssue(
+          activity.endAt,
+          typeof deadline === "string" ? deadline : null
+        );
+        if (problem) {
+          confirmed.value = false;
+          dialogOpen.value = false;
+          error.value =
+            problem +
+            (canDecide(latest, userId.value, permissions.value, "return")
+              ? "，本次未通过。请退回给发起人调整时间。"
+              : "，本次未通过。请联系发起人调整时间。");
+          return;
+        }
+      }
+    }
     const original: PendingDecision = {
       version: 2,
       reviewId: shown.id,

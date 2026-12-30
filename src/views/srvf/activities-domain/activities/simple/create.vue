@@ -1522,7 +1522,7 @@ const picturesVisible = computed(
                 value-format="YYYY-MM-DDTHH:mm:ss.SSS"
                 format="YYYY-MM-DD HH:mm"
                 clearable
-                placeholder="不填则不限"
+                placeholder="留空随活动结束"
                 class="w-full!"
               />
             </el-form-item>
