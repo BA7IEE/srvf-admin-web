@@ -14,6 +14,7 @@ import {
   watch
 } from "vue";
 import { recentSessionEpoch } from "@/utils/auth";
+import SubmittedLink from "../../activities-domain/activities/submitted/link.vue";
 import {
   activityListPath,
   activityListQuery,
@@ -724,6 +725,7 @@ onBeforeUnmount(() => {
             :data-testid="selfReview ? 'self-review' : undefined"
           >
             {{ decisionRestriction }}
+            <SubmittedLink v-if="selfReview && !busy" />
           </p>
         </template>
       </template>
@@ -900,7 +902,7 @@ onBeforeUnmount(() => {
       :show-close="!busy"
       @update:model-value="cancel"
     >
-      <p>{{ title }} · 第 {{ review?.requestVersion }} 次申请</p>
+      <p>{{ title }} · 第 {{ review?.requestVersion }} 版</p>
       <p>
         {{
           dialog === "approve"

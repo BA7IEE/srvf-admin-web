@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import EffectiveAction from "../components/EffectiveAction.vue";
+import SubmittedLink from "../submitted/link.vue";
 import { useMediaQuery } from "@vueuse/core";
 import {
   computed,
@@ -523,7 +524,8 @@ async function refresh() {
       title="等待发布审核。由发布审核人处理，批准前仍是草稿，暂时不能修改。"
       type="info"
       :closable="false"
-    />
+      ><SubmittedLink
+    /></el-alert>
     <el-alert
       v-else-if="detail.publishReview.status === 'returned'"
       :title="

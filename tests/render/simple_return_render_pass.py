@@ -171,7 +171,9 @@ def main():
         assert f.posts[-1]['operationKey']!=first['operationKey'] and f.posts[-1]['expectedDraftHash']==expected
         expect(note).to_have_count(0)
         expect(page.locator(".cockpit-header__title .el-tag")).to_have_text("审核中")
-        expect(card).to_contain_text("本次已提交 · 第 2 次申请")
+        expect(card).to_contain_text("本次已提交 · 发布申请 · 第 2 版")
+        expect(card).not_to_contain_text("第 2 次申请")
+        expect(card.get_by_role("link", name="查看我已送审的申请")).to_be_visible()
         expect(card).to_contain_text("活动尚未发布，暂不可编辑")
         page.reload(); expect(note).to_have_count(0)
         assert not records()

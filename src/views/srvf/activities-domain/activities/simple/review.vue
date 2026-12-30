@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useMediaQuery } from "@vueuse/core";
+import SubmittedLink from "../submitted/link.vue";
 import {
   activityVisibilityLabel,
   gradeLabel
@@ -603,12 +604,14 @@ onBeforeUnmount(() => {
       <div role="status">
         <p class="review-summary">
           <strong v-if="matchedReceipt"
-            >本次已提交 · 第 {{ matchedReceipt.requestVersion }} 次申请</strong
+            >本次已提交 · 发布申请 · 第
+            {{ matchedReceipt.requestVersion }} 版</strong
           >
           <strong v-else>已有申请，无需再次提交</strong>
           <span>承办组织 · {{ organizationName || "名称暂不可用" }}</span>
         </p>
         <p>活动尚未发布，暂不可编辑，请等待审核结果。</p>
+        <SubmittedLink v-if="memberId && !busy" />
         <p v-if="error" class="review-failure" role="alert">{{ error }}</p>
       </div>
       <el-button
@@ -697,7 +700,7 @@ onBeforeUnmount(() => {
           role="alert"
         />
         <p v-if="receipt && (pending?.receipt || matchedReceipt)" class="my-2">
-          已确认第 {{ receipt.requestVersion }} 次提交结果（{{
+          已确认第 {{ receipt.requestVersion }} 版提交结果（{{
             reviewLabel({
               id: receipt.id,
               status: receipt.status,

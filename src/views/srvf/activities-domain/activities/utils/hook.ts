@@ -79,7 +79,8 @@ export function useActivities() {
   const typeName = (code: string) => optionLabel(dict, "activity_type", code);
   /** 共享字典标签解析器：活动类型 / 活动状态 code → 中文 */
   const dict = useSrvfDictStoreHook();
-  dict.ensureTypes(["activity_type", "activity_status"]);
+  if (!workspace.submitted)
+    dict.ensureTypes(["activity_type", "activity_status"]);
 
   const formRef = ref();
 

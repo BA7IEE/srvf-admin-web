@@ -16,12 +16,12 @@ const props = defineProps<{
   userId: string;
   memberId: string;
   drafts: boolean;
-  compact: boolean;
 }>();
 const emit = defineEmits<{ drafts: [] }>();
 const router = useRouter();
 const error = ref("");
 const pending = ref(false);
+const cue = ref("");
 const second = ref(false);
 let active: { closing: boolean; reopen: boolean } | undefined;
 const trigger = ref<ButtonInstance>();
@@ -30,6 +30,7 @@ const canCreate = computed(
 );
 function load() {
   pending.value = false;
+  cue.value = "";
   error.value = "";
   if (!props.userId || !props.memberId) return;
   try {
@@ -49,6 +50,25 @@ function load() {
         location.origin,
         props.userId
       ).pending();
+    if (pending.value) {
+      // 仅呈现经当前人和队员隔离的记录状态。上版记录要进入后再核实。
+      const current = second.value
+        ? creationJournal(
+            localStorage,
+            sessionStorage,
+            props.userId,
+            props.memberId,
+            true
+          )
+        : first;
+      try {
+        const kind = current.summary();
+        if (kind === "pending" || kind === "elsewhere") cue.value = "结果待核";
+        else if (kind === "saved") cue.value = "已建草稿";
+      } catch {
+        // 无法辨认的旧记录由原恢复入口处理，不读出内容。
+      }
+    }
   } catch {
     error.value = "请允许本网站保存草稿恢复记录，再重试。";
   }
@@ -246,18 +266,18 @@ defineExpose({ openCreate });
       @click="openTemplateManager(userId)"
       >管理常用模板</el-button
     >
+    <span v-if="cue && canCreate" id="creation-cue">{{ cue }}</span>
     <el-button
       v-if="canCreate"
       ref="trigger"
       type="primary"
-      :icon="useRenderIcon(AddFill)"
+      :icon="pending ? undefined : useRenderIcon(AddFill)"
+      :aria-describedby="cue ? 'creation-cue' : undefined"
       :aria-label="pending ? '继续上次创建' : '新建活动'"
       :title="pending ? '继续上次创建' : '新建活动'"
       :disabled="!userId || !!error"
       @click="openCreate()"
-      ><span v-if="!compact">{{
-        pending ? "继续上次创建" : "新建活动"
-      }}</span></el-button
+      ><span>{{ pending ? "继续上次创建" : "新建活动" }}</span></el-button
     >
   </div>
 </template>
@@ -267,7 +287,10 @@ defineExpose({ openCreate });
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  align-items: center;
   justify-content: flex-end;
+  font-size: var(--srvf-text-body);
+  color: var(--el-text-color-regular);
 }
 
 .create-actions .el-button {

@@ -18,6 +18,7 @@ import { activityListPath } from "./utils/list-context";
 import type { WorkspaceRow } from "./utils/workspace";
 import { beijingInput, simpleDraftPath } from "./simple/state";
 import SimpleEntry from "./simple/entry.vue";
+import SubmittedRequests from "./submitted/index.vue";
 import {
   frozenOrganizationName,
   frozenOrganizationId
@@ -38,6 +39,7 @@ const workspace = useActivities();
 const {
   view,
   drafts,
+  submitted,
   reviews,
   pendingCompletion,
   managed,
@@ -131,6 +133,9 @@ const activeFilters = computed(
 const tabs = computed(() => [
   { name: "formal", title: "正式活动" },
   { name: "drafts", title: "我的草稿" },
+  ...(hasMember.value || submitted
+    ? [{ name: "submitted", title: "已送审" }]
+    : []),
   ...(canReadReviews.value ? [{ name: "reviews", title: "待我处理" }] : [])
 ]);
 const phases: Record<string, string> = {
@@ -331,7 +336,7 @@ function showDrafts() {
   );
 }
 function reload() {
-  if (invalid.value) return;
+  if (invalid.value || submitted) return;
   void loadOrganizations();
   void onSearch();
 }
@@ -515,7 +520,11 @@ onMounted(() => {
           >
             {{ tab.title
             }}<span class="result-count" aria-hidden="true">{{
-              view === tab.name && !loading && !loadFailed && !accessNote
+              view === tab.name &&
+              !submitted &&
+              !loading &&
+              !loadFailed &&
+              !accessNote
                 ? pagination.total
                 : ""
             }}</span>
@@ -523,7 +532,7 @@ onMounted(() => {
         </nav>
       </template>
       <template #buttons>
-        <div class="workspace-tools">
+        <div v-if="!submitted" class="workspace-tools">
           <RouterLink
             v-if="reviews && reviewReadVerified && !narrow && !accessNote"
             class="workspace-link"
@@ -536,7 +545,6 @@ onMounted(() => {
             :member-id="memberId"
             :quick-create="quickCreate"
             :drafts="drafts"
-            :compact="width < 420"
             @drafts="showDrafts"
           />
           <el-button
@@ -556,7 +564,7 @@ onMounted(() => {
           <kbd>↑</kbd><kbd>↓</kbd> 切换记录 <kbd>Enter</kbd> 打开
         </div>
         <form
-          v-if="!reviews || !accessNote"
+          v-if="!submitted && (!reviews || !accessNote)"
           class="workspace-search"
           aria-label="筛选活动"
           @submit.prevent="submitName"
@@ -712,7 +720,12 @@ onMounted(() => {
             >
           </div>
         </form>
-        <span class="sr-only" role="status" aria-live="polite">
+        <span
+          v-if="!submitted"
+          class="sr-only"
+          role="status"
+          aria-live="polite"
+        >
           <template v-if="loading">正在查询…</template>
           <template v-else-if="!loadFailed && !accessNote">
             {{ pagination.total }}
@@ -723,7 +736,12 @@ onMounted(() => {
           部门名称加载失败
           <el-button link @click="loadOrganizations">重试</el-button>
         </div>
-        <div v-if="accessNote" class="result-empty" role="status">
+        <SubmittedRequests
+          v-if="submitted"
+          :narrow="narrow"
+          @back="switchView('formal')"
+        />
+        <div v-else-if="accessNote" class="result-empty" role="status">
           <h2>{{ accessNote }}</h2>
           <template v-if="reviews && reviewReadVerified">
             <p>你仍可查看权限范围内的申请。</p>

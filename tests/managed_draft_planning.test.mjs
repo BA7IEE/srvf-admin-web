@@ -80,6 +80,7 @@ async function fixture({
   };
   const ok = value => ({ code: 0, data: value });
   const modules = {
+    "../submitted/link.vue": {},
     "../components/EffectiveAction.vue": {},
     "@vueuse/core": { useMediaQuery: () => vue.ref(false) },
     vue: {

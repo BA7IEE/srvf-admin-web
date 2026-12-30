@@ -90,10 +90,37 @@ def main():
             expect(page.locator(".activity-workspace")).to_have_class(re.compile(r"\bis-narrow\b"))
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert page.locator(".activity-panel").evaluate("e => e.scrollWidth <= e.clientWidth")
-            assert page.locator(".workspace-tools").evaluate(
-                "e => Math.abs(e.getBoundingClientRect().y - document.querySelector('.view-line').getBoundingClientRect().y) < 12")
+            # Narrow workspaces put the actions directly below the view buttons.
+            views = page.get_by_role("navigation", name="活动工作区")
+            tools = page.locator(".workspace-tools")
+            views.scroll_into_view_if_needed()
+            assert tools.evaluate("""el => {
+                const actions = el.getBoundingClientRect();
+                const tabs = document.querySelector('.view-line').getBoundingClientRect();
+                return actions.top >= tabs.bottom && actions.top - tabs.bottom < 12;
+            }""")
+            for name in ["正式活动", "我的草稿", "已送审", "新建活动", "列表设置和键盘操作"]:
+                group = tools if name in ["新建活动", "列表设置和键盘操作"] else views
+                control = group.get_by_role("button", name=name, exact=True)
+                expect(control).to_be_visible()
+                if name != "列表设置和键盘操作":
+                    expect(control).to_contain_text(name)
+                control.focus()
+                expect(control).to_be_focused()
+                assert control.evaluate("""el => {
+                    const r = el.getBoundingClientRect();
+                    return r.left >= 0 && r.right <= innerWidth && r.width >= 44 && r.height >= 44
+                      && el.scrollWidth <= el.clientWidth + 1
+                      && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+                }"""), (name, width)
         page.set_viewport_size({"width": 1440, "height": 900})
         expect(page.locator(".mobile-bottom")).to_have_count(0)
+        # Desktop retains a single bar, with different heights for tabs and tools.
+        assert page.locator(".workspace-tools").evaluate("""el => {
+            const actions = el.getBoundingClientRect();
+            const tabs = document.querySelector('.view-line').getBoundingClientRect();
+            return Math.abs(actions.y + actions.height / 2 - tabs.y - tabs.height / 2) < 12;
+        }""")
         expect(title).to_be_visible()
         expect(action).to_be_visible()
         assert action.evaluate("e => getComputedStyle(e.closest('td')).position") == "sticky"

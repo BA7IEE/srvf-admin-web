@@ -57,13 +57,16 @@ export function useWorkspace() {
   const router = useRouter();
   const stored = listContext(route.query);
   const view =
-    stored.view === "reviews"
-      ? "reviews"
-      : stored.view === "drafts" || stored.statusCode === "draft"
-        ? "drafts"
-        : "formal";
+    stored.view === "submitted"
+      ? "submitted"
+      : stored.view === "reviews"
+        ? "reviews"
+        : stored.view === "drafts" || stored.statusCode === "draft"
+          ? "drafts"
+          : "formal";
   const drafts = view === "drafts",
-    reviews = view === "reviews";
+    reviews = view === "reviews",
+    submitted = view === "submitted";
   const pendingCompletion =
     view === "formal" &&
     stored.statusCode === "published" &&
@@ -423,7 +426,7 @@ export function useWorkspace() {
       dataList.value = [];
       pagination.total = 0;
       loading.value = true;
-      rememberList();
+      if (!submitted) rememberList();
       return router.push({
         path: activityListPath,
         query: { view: String(next) },
@@ -465,6 +468,7 @@ export function useWorkspace() {
   return {
     view,
     drafts,
+    submitted,
     reviews,
     restricted,
     managed,

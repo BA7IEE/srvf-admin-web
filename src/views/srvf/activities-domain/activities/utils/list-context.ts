@@ -5,6 +5,8 @@ export const activityListPath = "/srvf/activities-domain/activities";
 
 /** Only forward the list's own query keys; detail tabs and create are not list filters. */
 export function activityListQuery(query: LocationQuery) {
+  if (query.view === "submitted")
+    return { view: query.view, page: query.page, pageSize: query.pageSize };
   const {
     view,
     statusCode,
@@ -48,7 +50,10 @@ export function activityListState(query: LocationQuery) {
 }
 
 export function listContext(query: LocationQuery): LocationQuery {
-  return activityListState(query).srvfActivityList ?? query;
+  if (query.view === "submitted") return activityListQuery(query);
+  const saved = activityListState(query).srvfActivityList;
+  if (query.view && query.view !== saved?.view) return query;
+  return saved ?? query;
 }
 
 export function listPageNumber(
