@@ -201,3 +201,145 @@ test("发布预览必须有有效场次，简单草稿的集合点不能从表�
     )
   );
 });
+
+test("仅受邀联动邀请，放宽查看不重新开放申请，旧方式不被载入覆盖", () => {
+  for (const scope of ["internal", "department"]) {
+    const original = {
+      visibilityCode: scope,
+      registrationModeCode: "open_apply"
+    };
+    const privateDraft = state.changeVisibility(original, "invitation");
+    assert.deepEqual(privateDraft, {
+      visibilityCode: "invitation",
+      registrationModeCode: "invitation_only"
+    });
+    assert.equal(
+      state.changeVisibility(privateDraft, scope).registrationModeCode,
+      "invitation_only"
+    );
+    assert.equal(original.registrationModeCode, "open_apply");
+    assert.equal(
+      state.changeVisibility({ visibilityCode: "invitation" }, scope)
+        .registrationModeCode,
+      "invitation_only"
+    );
+  }
+  for (const registrationModeCode of ["paused", "admin_only", undefined]) {
+    assert.equal(
+      state.changeVisibility(
+        { visibilityCode: "internal", registrationModeCode },
+        "department"
+      ).registrationModeCode,
+      registrationModeCode
+    );
+  }
+});
+
+test("模板不返回报名方式，首次仅受邀或已收窄后换模板都不回退为开放", () => {
+  const keep = {
+    visibilityCode: "department",
+    registrationModeCode: "invitation_only"
+  };
+  assert.equal(
+    state.templateParticipation("department", {}).registrationModeCode,
+    undefined
+  );
+  assert.equal(
+    state.templateParticipation("invitation", {}).registrationModeCode,
+    "invitation_only"
+  );
+  assert.deepEqual(state.templateParticipation("internal", keep), keep);
+  assert.deepEqual(
+    state.templateParticipation("department", {
+      visibilityCode: "invitation",
+      registrationModeCode: "invitation_only"
+    }),
+    { visibilityCode: "invitation", registrationModeCode: "invitation_only" }
+  );
+});
+
+test("不能把仅受邀和开放报名同时确认为可发布，预览旧公开标记冲突也须阻断", () => {
+  const ids = { activityId: "mine", organizationId: "dept" };
+  const saved = {
+    ...ids,
+    visibilityCode: "invitation",
+    registrationModeCode: "invitation_only"
+  };
+  const check = data =>
+    state.checkPublishAudience({ ...saved, ...data }, saved);
+  assert.doesNotThrow(() => check({ isPublicRegistration: false }));
+  assert.throws(
+    () =>
+      state.checkPublishAudience(
+        { ...saved, isPublicRegistration: true },
+        { ...ids, instance: saved }
+      ),
+    state.PublishAudienceMismatch
+  );
+  assert.match(
+    state.participationProblem({
+      ...saved,
+      registrationModeCode: "open_apply"
+    }),
+    /仅限邀请/
+  );
+  assert.equal(
+    state.participationProblem({ visibilityCode: "department" }),
+    ""
+  );
+  assert.equal(
+    state.participationProblem({ ...saved, registrationModeCode: "paused" }),
+    ""
+  );
+});
+
+test("旧稿未知或特殊报名方式不猜开放，修改说明不重置授权部门、报名或可见范围", () => {
+  const base = {
+    title: "旧稿",
+    startAt: "2027-01-03T01:00:00Z",
+    endAt: "2027-01-03T09:00:00Z",
+    visibilityCode: "department",
+    organizationId: "team-a",
+    location: "线上",
+    isOnline: true,
+    places: [],
+    draftHash: "a".repeat(64)
+  };
+  for (const registrationModeCode of [
+    undefined,
+    "admin_only",
+    "paused",
+    "invitation_only"
+  ]) {
+    const record = { ...base, registrationModeCode };
+    const fields = state.activityFields(record);
+    assert.equal(fields.registrationModeCode, registrationModeCode);
+    assert.deepEqual(
+      state.activityChanges({ ...fields, description: "更新" }, fields),
+      { description: "更新" }
+    );
+    const current = {
+      ...base,
+      instance: {
+        registrationModeCode,
+        visibilityCode: "department",
+        registrationDeadline: null,
+        capacity: null
+      }
+    };
+    const edits = state.fieldsFromDraft(current);
+    const saved = state.saveBody(current, { ...edits, description: "更新" });
+    assert.equal(edits.registrationModeCode, registrationModeCode);
+    for (const key of ["visibilityCode", "registrationModeCode"])
+      assert.ok(!(key in saved.instance));
+    const next = state.saveBody(current, {
+      ...edits,
+      ...state.changeVisibility(edits, "invitation")
+    });
+    assert.equal(next.instance.visibilityCode, "invitation");
+    assert.equal(
+      next.instance.registrationModeCode ?? registrationModeCode,
+      "invitation_only"
+    );
+  }
+});

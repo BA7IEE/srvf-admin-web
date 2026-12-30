@@ -192,6 +192,65 @@ export function draftPoint(draft: AdminSimpleDraftResponseDto) {
   );
 }
 
+type Participation = Pick<
+  DraftFields,
+  "visibilityCode" | "registrationModeCode"
+>;
+
+// 只在本人改变范围时联动。读取旧稿、恢复未决操作时不得重写原设置。
+export function changeVisibility(
+  current: Participation,
+  visibilityCode: ActivityVisibility
+): Participation {
+  const { registrationModeCode } = current;
+  const restrict =
+    visibilityCode === "invitation" ||
+    (current.visibilityCode === "invitation" &&
+      (!registrationModeCode || registrationModeCode === "open_apply"));
+  return {
+    visibilityCode,
+    registrationModeCode: restrict ? "invitation_only" : registrationModeCode
+  };
+}
+
+// 模板选项只给可见范围。保留本人已经收窄的选择，不从模板推断报名方式。
+export function templateParticipation(
+  scope: ActivityVisibility | undefined,
+  previous: Participation
+): Participation {
+  if (scope === "invitation" || previous.visibilityCode === "invitation")
+    return changeVisibility(previous, "invitation");
+  return {
+    visibilityCode:
+      previous.visibilityCode === "department"
+        ? "department"
+        : (scope ?? "internal"),
+    registrationModeCode:
+      previous.registrationModeCode === "invitation_only"
+        ? "invitation_only"
+        : undefined
+  };
+}
+
+export function participationProblem(settings: {
+  visibilityCode?: string | null;
+  registrationModeCode?: string | null;
+  isPublicRegistration?: boolean;
+}) {
+  if (
+    settings.visibilityCode === "invitation" &&
+    (settings.registrationModeCode === "open_apply" ||
+      settings.isPublicRegistration === true)
+  )
+    return "仅受邀人可见时不能开放申请，请将报名方式改为仅限邀请。";
+  if (
+    settings.registrationModeCode === "invitation_only" &&
+    settings.isPublicRegistration === true
+  )
+    return "仅限邀请与当前开放报名设置不一致，请先核对报名方式。";
+  return "";
+}
+
 // 预览只给报名方式和公开招募标记，不包含资格、录取顺序或送达结果。
 function registrationName(mode: string | null) {
   switch (mode) {
@@ -278,6 +337,8 @@ export function checkPublishAudience(
     throw new PublishAudienceMismatch("无法核实活动的可见范围");
   if (target.visibilityCode !== (settings.visibilityCode ?? "internal"))
     throw new PublishAudienceMismatch("活动可见范围与草稿不一致");
+  const problem = participationProblem(target);
+  if (problem) throw new PublishAudienceMismatch(problem);
   if (
     typeof target.isPublicRegistration !== "boolean" ||
     ("isPublicRegistration" in settings &&
@@ -359,9 +420,7 @@ export function activityFields(
     genderRequirementCode: a.genderRequirementCode ?? "any",
     gradeCodes: grades?.slice(),
     capacity: a.capacity ?? null,
-    registrationModeCode:
-      a.registrationModeCode ??
-      (a.isPublicRegistration === false ? "admin_only" : "open_apply"),
+    registrationModeCode: a.registrationModeCode ?? undefined,
     visibilityCode: a.visibilityCode ?? "internal",
     requiresInsurance: !!a.requiresInsurance,
     defaultLocationRequired: !!a.defaultLocationRequired,

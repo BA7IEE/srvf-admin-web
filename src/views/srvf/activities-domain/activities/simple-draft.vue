@@ -72,6 +72,7 @@ import {
   displayTime,
   draftPoint,
   draftRegistration,
+  participationProblem,
   fieldsFromDraft,
   matchesTarget,
   recoveryStore,
@@ -673,11 +674,9 @@ async function saveDepartmentDraft() {
   notice.value = "";
   try {
     if (!(await formRef.value?.validate().catch(() => false))) return;
-    const problem = timeProblem(
-      fields.startAt,
-      fields.endAt,
-      fields.registrationDeadline
-    );
+    const problem =
+      (!adjustOwnership.value && participationProblem(fields)) ||
+      timeProblem(fields.startAt, fields.endAt, fields.registrationDeadline);
     if (problem) {
       error.value = problem;
       return;
@@ -869,11 +868,9 @@ async function submit() {
     saving.value = false;
     return;
   }
-  error.value = timeProblem(
-    fields.startAt,
-    fields.endAt,
-    fields.registrationDeadline
-  );
+  error.value =
+    participationProblem(fields) ||
+    timeProblem(fields.startAt, fields.endAt, fields.registrationDeadline);
   if (error.value) {
     saving.value = false;
     return;
@@ -1254,6 +1251,10 @@ onBeforeUnmount(() => {
           v-if="!adjustOwnership"
           :model-value="fields"
           :activity-id="id"
+          :organization="
+            organizations.find(o => o.value === departmentForm.org)?.label
+          "
+          :original-mode="departmentDraft.registrationModeCode"
           :initial-capacity="departmentDraft.capacity"
           :disabled="
             saving || departmentMetrics?.busy || departmentMetrics?.dirty
@@ -1427,6 +1428,9 @@ onBeforeUnmount(() => {
             :model-value="fields"
             :activity-id="id"
             simple
+            :organization="organizationName"
+            :original-mode="draft.instance.registrationModeCode"
+            :first-come="draft.allocationModeCode === 'first_come'"
             :initial-capacity="draft.instance.capacity"
             :lock-place="!canEditPrimaryPlace(draft)"
             :disabled="saving || checking || !!uncertainTarget"
