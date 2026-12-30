@@ -31,6 +31,8 @@ import {
 } from "@/api/srvf-simple-activity";
 import {
   displayTime,
+  deadlineText,
+  scheduleTime,
   draftPoint,
   draftRegistration,
   simpleReviewProblem,
@@ -814,8 +816,8 @@ onBeforeUnmount(() => {
               "无法识别"
             }}</el-descriptions-item>
             <el-descriptions-item label="活动时间（北京时间）"
-              >{{ displayTime(preview.startAt) }} 至
-              {{ displayTime(preview.endAt) }}</el-descriptions-item
+              >{{ scheduleTime(preview.startAt) }} 至
+              {{ scheduleTime(preview.endAt) }}</el-descriptions-item
             >
             <el-descriptions-item label="活动名额">
               {{
@@ -838,7 +840,7 @@ onBeforeUnmount(() => {
                   : "不限"
             }}</el-descriptions-item>
             <el-descriptions-item label="报名截止">{{
-              displayTime(preview.instance.registrationDeadline)
+              deadlineText(preview.instance.registrationDeadline)
             }}</el-descriptions-item>
             <el-descriptions-item label="主地点">{{
               preview.location

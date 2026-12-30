@@ -139,6 +139,20 @@ export function displayTime(
     .replace("T", " ");
 }
 
+// 设定截止时保留原有秒和毫秒，避免同一分钟的不同边界显示成同一时刻。
+export function scheduleTime(iso: string | null | undefined, empty = "未设置") {
+  if (!iso || !Number.isFinite(Date.parse(iso))) return empty;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  return beijingInput(iso)
+    .replace("T", " ")
+    .replace(/\.000$/, "")
+    .replace(/( \d\d:\d\d):00$/, "$1");
+}
+
+export function deadlineText(iso: string | null | undefined) {
+  return iso === null ? "随活动结束" : scheduleTime(iso, "未提供");
+}
+
 export function timeProblem(start: string, end: string, deadline = "") {
   if (!start || !end) return "请填写开始和结束时间";
   const a = Date.parse(`${start}+08:00`),
@@ -148,9 +162,9 @@ export function timeProblem(start: string, end: string, deadline = "") {
   if (
     deadline &&
     (!Number.isFinite(Date.parse(`${deadline}+08:00`)) ||
-      Date.parse(`${deadline}+08:00`) > a)
+      Date.parse(`${deadline}+08:00`) > b)
   )
-    return "报名截止时间不能晚于活动开始";
+    return "报名截止时间不能晚于活动结束";
   return "";
 }
 

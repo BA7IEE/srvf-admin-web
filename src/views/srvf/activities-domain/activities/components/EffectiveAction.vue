@@ -23,6 +23,7 @@ import {
   type EffectiveComparisonDto,
   type ScheduleForm
 } from "@/api/activity-effective";
+import { initialTimeIssue } from "../simple/review-state";
 import ActivityLocationField from "./ActivityLocationField.vue";
 import PublicationSummary from "./PublicationSummary.vue";
 import {
@@ -57,6 +58,7 @@ const target = ref<EffectiveTargetDto>();
 const review = ref<{
   data: EffectiveComparisonDto;
   draftFirstCome?: boolean;
+  deadline?: string | null;
   command: ConfirmEffectiveDto;
 }>();
 const form = ref<ScheduleForm>();
@@ -161,7 +163,13 @@ async function verifyDraft(
   round: number,
   proposal: EffectiveTargetDto
 ): Promise<
-  false | { point?: string; sessionId?: string; firstCome?: boolean }
+  | false
+  | {
+      point?: string;
+      sessionId?: string;
+      firstCome?: boolean;
+      deadline?: string | null;
+    }
 > {
   if (!(await sameAuthor(round))) return false;
   if (unknown.value) return {};
@@ -179,6 +187,7 @@ async function verifyDraft(
       return false;
     checkPublishAudience(proposal, data);
     return {
+      deadline: data.instance.registrationDeadline,
       point: draftPoint(data),
       sessionId: data.session.id,
       firstCome: draftUsesFirstCome(data)
@@ -195,7 +204,10 @@ async function verifyDraft(
   )
     return false;
   checkPublishAudience(proposal, data.activity);
-  return { firstCome: draftUsesFirstCome(data.activity) };
+  return {
+    firstCome: draftUsesFirstCome(data.activity),
+    deadline: data.activity.registrationDeadline
+  };
 }
 let opener: HTMLElement | undefined;
 let confirming = false;
@@ -407,9 +419,17 @@ async function proceed() {
         !data.snapshotHash
       )
         throw new Error("活动已改变，请重新读取。");
-      if (initial.value) checkPublishPreview(data, verified);
+      if (initial.value) {
+        checkPublishPreview(data, verified);
+        const problem = initialTimeIssue(
+          data.overview.endAt,
+          verified.deadline
+        );
+        if (problem) throw new Error(problem + "，请返回草稿修改并保存。");
+      }
       review.value = {
         data,
+        deadline: verified.deadline,
         draftFirstCome:
           verified.firstCome &&
           !!props.draftSource &&
@@ -425,6 +445,15 @@ async function proceed() {
       if (initial.value && !unknown.value && !(await sameAuthor(round)))
         return invalidateDraft(round);
       if (!current(round) || props.disabled || target.value !== t) return;
+      if (initial.value && !unknown.value) {
+        if (review.value.deadline !== verified.deadline)
+          throw new Error("报名截止时间已变化，请返回草稿重新核对。");
+        const problem = initialTimeIssue(
+          review.value.data.overview.endAt,
+          verified.deadline
+        );
+        if (problem) throw new Error(problem + "，请返回草稿修改并保存。");
+      }
       sent = true;
       const { data } =
         await api.AdminActivityPublishReviewsControllerConfirmEffective(
@@ -517,6 +546,7 @@ async function proceed() {
       <PublicationSummary
         v-if="review"
         :preview="review.data"
+        :deadline="review.deadline"
         :draft-first-come="!unknown && review.draftFirstCome"
       />
       <p v-else-if="busy" role="status">正在读取发布预览…</p>

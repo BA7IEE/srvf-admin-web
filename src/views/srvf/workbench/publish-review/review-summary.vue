@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { deadlineText } from "../../activities-domain/activities/simple/state";
 import { useMediaQuery } from "@vueuse/core";
 import { reviewGrades } from "./qualification-rules";
 import type { PublishReview } from "@/api/srvf-activity-publish-review";
@@ -20,6 +21,12 @@ const activity = computed(() =>
     ? props.review.snapshot.activity
     : {}
 );
+const cutoff = computed(() => {
+  const value = activity.value.registrationDeadline;
+  return deadlineText(
+    typeof value === "string" ? value : value === null ? null : undefined
+  );
+});
 const grades = computed(() => reviewGrades(props.review.snapshot));
 const type = computed(() => {
   if (props.review.activityTypeDisplayName)
@@ -98,6 +105,12 @@ function previewChange(before: string, after: string) {
     <el-descriptions-item label="活动时间">
       {{ formatReviewTime(activity.startAt) || "开始时间暂不可用" }} 至
       {{ formatReviewTime(activity.endAt) || "结束时间暂不可用" }}
+    </el-descriptions-item>
+    <el-descriptions-item
+      v-if="review.requestType === 'initial'"
+      label="报名截止（北京时间）"
+    >
+      {{ cutoff }}
     </el-descriptions-item>
     <el-descriptions-item label="活动可见范围">
       <span data-testid="review-activity-visibility">

@@ -7,7 +7,8 @@ import {
   type EffectiveComparisonDto
 } from "@/api/activity-effective";
 import {
-  displayTime,
+  scheduleTime,
+  deadlineText,
   previewRegistration,
   recruitmentNotice
 } from "../simple/state";
@@ -15,6 +16,7 @@ import {
 const props = defineProps<{
   preview: EffectiveComparisonDto;
   draftFirstCome?: boolean;
+  deadline?: string | null;
 }>();
 const scope = computed(() => {
   const data = props.preview;
@@ -47,8 +49,8 @@ const arrangements = computed(() => {
   ];
 });
 function period(startAt: string, endAt: string) {
-  const start = displayTime(startAt);
-  const end = displayTime(endAt);
+  const start = scheduleTime(startAt);
+  const end = scheduleTime(endAt);
   return (
     start +
     " – " +
@@ -85,6 +87,8 @@ function period(startAt: string, endAt: string) {
     <dl>
       <dt>谁能看到</dt>
       <dd>{{ scope.visibility }}</dd>
+      <dt>报名截止</dt>
+      <dd>{{ deadlineText(deadline) }}</dd>
       <dt>报名方式</dt>
       <dd>
         {{ scope.registration

@@ -117,6 +117,24 @@ export function confirmedReviewBody(
   });
 }
 
+// 只用于新发起的首次发布。保存、变更、退回和原操作回执核对不受当前时点限制。
+export function initialTimeIssue(
+  endAt: string,
+  deadline: string | null | undefined,
+  now = Date.now()
+) {
+  const end = Date.parse(endAt);
+  if (!Number.isFinite(end)) return "活动结束时间无效";
+  if (end <= now) return "活动结束时间已过";
+  if (deadline != null) {
+    const at = Date.parse(deadline);
+    if (!Number.isFinite(at) || at > end)
+      return "报名截止时间无效或晚于活动结束";
+    if (at < now) return "报名截止时间已过";
+  }
+  return "";
+}
+
 /** Only locally observable conditions; policy/identity/snapshot validation stays server-side. */
 export function reviewIssues(
   draft: AdminSimpleDraftResponseDto,
@@ -148,13 +166,13 @@ export function reviewIssues(
     end = Date.parse(draft.endAt);
   if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end)
     issues.push("开始和结束时间无效，请修改并保存草稿。");
-  else if (end <= now) issues.push("活动结束时间已过，请修改并保存草稿。");
-  const deadline = draft.instance.registrationDeadline;
-  if (deadline) {
-    const at = Date.parse(deadline);
-    if (!Number.isFinite(at) || at > start)
-      issues.push("报名截止时间无效或晚于活动开始，请修改并保存。");
-    else if (at < now) issues.push("报名截止时间已过，请修改并保存草稿。");
+  else {
+    const problem = initialTimeIssue(
+      draft.endAt,
+      draft.instance.registrationDeadline,
+      now
+    );
+    if (problem) issues.push(problem + "，请修改并保存草稿。");
   }
   return issues;
 }
