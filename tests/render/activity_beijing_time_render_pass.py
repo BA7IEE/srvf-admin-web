@@ -75,6 +75,63 @@ class ClockFixture(DailyFixture):
         return super().route(route)
 
 
+def check_calendar(p, fixture, zone, width, failures):
+    """Check the visible date, marker and exact GETs independently of the device clock."""
+    cal = p.locator(".el-calendar")
+    months = {
+        "12": ("2026-11-30T16:00:00.000Z", "2026-12-31T15:59:59.999Z"),
+        "01": ("2026-12-31T16:00:00.000Z", "2027-01-31T15:59:59.999Z"),
+        "02": ("2027-01-31T16:00:00.000Z", "2027-02-28T15:59:59.999Z"),
+    }
+
+    def step(label, month, selected, marker, button=None, read=False):
+        before = len(fixture.bounds)
+        if button:
+            cal.get_by_role("button", name=button, exact=True).click()
+        elif label == "manual":
+            cal.locator("td.current").get_by_text("18", exact=True).click()
+        # A month change is expected to make a single GET. In-month clicks make none.
+        p.wait_for_load_state("networkidle")
+        expect(cal.locator(".el-loading-mask:visible")).to_have_count(0)
+        current = cal.locator("td.current")
+        title = cal.locator(".el-calendar__title").inner_text()
+        chosen = cal.locator("td.current.is-selected .cal-day").all_inner_texts()
+        today = current.locator('[aria-current="date"]').all_inner_texts()
+        # The library may retain a device-local class. Only Beijing today should be highlighted.
+        rings = current.locator(".cal-day").evaluate_all(
+            "els => els.filter(el => getComputedStyle(el).boxShadow !== 'none').map(el => el.innerText)")
+        plain_colors = current.locator('.cal-day:not([aria-current])').evaluate_all(
+            "els => [...new Set(els.map(el => getComputedStyle(el).color))]")
+        events = current.locator(".cal-dots").evaluate_all("els => els.map(el => el.title)")
+        reads = fixture.bounds[before:]
+        print("CAL", zone, width, label, title, chosen, today, rings, plain_colors, events, reads, flush=True)
+        expected_title = ("2026" if month == "12" else "2027") + f" 年 {int(month)} 月"
+        if (title != expected_title or chosen != [selected] or today != marker or
+                rings != marker or len(plain_colors) != 1 or reads != ([months[month]] if read else []) or
+                events != (["山地训练 1"] if month == "01" else [])):
+            failures.append(("calendar", label))
+        if os.environ.get("RP_SHOT_DIR") and label in ("direct", "manual", "dec", "again", "outside", "midnight"):
+            cal.screenshot(path=str(Path(os.environ["RP_SHOT_DIR"]) /
+                                    f"{zone.split('/')[-1]}-{width}-{label}.png"), animations="disabled")
+
+    step("initial", "01", "01", ["01"])
+    step("direct", "01", "01", ["01"], "今天")
+    step("manual", "01", "18", ["01"])
+    step("reset", "01", "01", ["01"], "今天")
+    step("dec", "12", "01", [], "上个月", True)
+    step("jan", "01", "01", ["01"], "下个月", True)
+    step("feb", "02", "01", [], "下个月", True)
+    step("again", "01", "01", ["01"], "上个月", True)
+    step("today", "01", "01", ["01"], "今天")
+    step("away", "02", "01", [], "下个月", True)
+    step("outside", "01", "01", ["01"], "今天", True)
+    p.clock.set_fixed_time(instant("2026-12-31T15:59:59.999Z"))
+    step("before-midnight", "12", "31", ["31"], "今天", True)
+    p.clock.set_fixed_time(instant("2026-12-31T16:00:00.000Z"))
+    step("midnight", "01", "01", ["01"], "今天", True)
+    p.clock.set_fixed_time(instant(AT))
+
+
 def check(browser, zone, width):
     fixture = ClockFixture()
     context = browser.new_context(timezone_id=zone, viewport={"width": width, "height": 900},
@@ -116,6 +173,7 @@ def check(browser, zone, width):
             p.locator(".el-calendar").scroll_into_view_if_needed()
             p.screenshot(path=str(Path(os.environ["RP_SHOT_DIR"]) /
                                   f"{zone.split('/')[-1]}-{width}-calendar.png"), animations="disabled")
+        check_calendar(p, fixture, zone, width, failures)
         row.locator(".registration-activity").click()
         expect(p.get_by_role("heading", name="山地训练 1", exact=True)).to_be_visible()
         p.get_by_role("tab", name="报名").first.click()

@@ -4,7 +4,7 @@ import {
   displayTime,
   beijingIso
 } from "@/views/srvf/activities-domain/activities/simple/state";
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, onScopeDispose, watch } from "vue";
 import dayjs, { type Dayjs } from "dayjs";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
@@ -192,7 +192,35 @@ export function useWorkbenchDashboard() {
   const calendarActivities = ref<ActivityItem[]>([]);
   const calendarLoading = ref(false);
 
-  async function loadCalendarMonth(monthStart: Date | string) {
+  // 组件接收的是日历上的年月日，不能直接把当前时间点交给设备时区解释。
+  const calendarToday = ref(today.format("YYYY-MM-DD"));
+  function selectToday() {
+    calendarToday.value = beijingDay(new Date().toISOString());
+    calendarDate.value = dayjs(calendarToday.value).toDate();
+  }
+
+  // 跨北京零点只更新当天标记，不改变手选日期或触发查询。
+  let midnightTimer: number;
+  function updateTodayMarker() {
+    const now = new Date();
+    calendarToday.value = beijingDay(now.toISOString());
+    const tomorrow = dayjs(calendarToday.value)
+      .add(1, "day")
+      .format("YYYY-MM-DD");
+    const midnight = Date.parse(beijingIso(tomorrow + "T00:00:00"));
+    midnightTimer = window.setTimeout(
+      updateTodayMarker,
+      midnight - now.getTime()
+    );
+  }
+  onScopeDispose(() => window.clearTimeout(midnightTimer));
+
+  watch(
+    () => dayjs(calendarDate.value).format("YYYY-MM"),
+    () => loadCalendarMonth(calendarDate.value)
+  );
+
+  async function loadCalendarMonth(monthStart: Date) {
     calendarLoading.value = true;
     try {
       const { dateFrom, dateTo } = monthBounds(dayjs(monthStart));
@@ -223,6 +251,7 @@ export function useWorkbenchDashboard() {
   }
 
   onMounted(() => {
+    updateTodayMarker();
     loadExtraKpis();
     loadTrend();
     loadCalendarMonth(calendarDate.value);
@@ -238,6 +267,7 @@ export function useWorkbenchDashboard() {
     calendarDate,
     calendarLoading,
     activitiesOnDate,
-    loadCalendarMonth
+    calendarToday,
+    selectToday
   };
 }
