@@ -10,6 +10,7 @@ import {
   type SessionLocationPatch
 } from "@/api/srvf-activity-publish-review";
 import { bizErrorMessage } from "@/api/srvf-error";
+import SubmittedLink from "../submitted/link.vue";
 import { getAdminMe } from "@/api/user";
 import ActivityLocationField from "./ActivityLocationField.vue";
 import type { LocationSelection as MapLocation } from "./participation-settings";
@@ -35,6 +36,7 @@ const online = ref(false);
 const supplement = ref("");
 const point = ref<MapLocation>();
 const notice = ref("");
+const submitted = ref(false);
 
 class SessionLocationError extends Error {}
 
@@ -242,6 +244,7 @@ async function save() {
         );
       eligible.value = open.value = false;
       choose();
+      submitted.value = true;
       notice.value = "本场次地点变更已提交审核，通过后生效。";
     }
   } catch (error) {
@@ -318,6 +321,8 @@ async function save() {
         >关闭</el-button
       >
     </el-card>
-    <p v-if="notice" role="status" class="mt-2 text-sm">{{ notice }}</p>
+    <p v-if="notice" role="status" class="mt-2 text-sm">
+      {{ notice }} <SubmittedLink v-if="submitted" />
+    </p>
   </section>
 </template>

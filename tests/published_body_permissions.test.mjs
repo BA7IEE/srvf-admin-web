@@ -54,6 +54,7 @@ async function openEditor() {
   };
   let mount;
   const modules = {
+    "../submitted/link.vue": {},
     vue: {
       ...vue,
       onMounted: fn => {

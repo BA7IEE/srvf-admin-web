@@ -5,6 +5,7 @@ import {
   submitPublishedChange
 } from "@/api/srvf-activity-publish-review";
 import { bizErrorMessage } from "@/api/srvf-error";
+import SubmittedLink from "../submitted/link.vue";
 import ActivityMarkdownEditor from "./ActivityMarkdownEditor.vue";
 import { asMarkdownContent, markdownBody } from "../simple/state";
 
@@ -15,6 +16,7 @@ const visible = ref(false);
 const editing = ref(false);
 const busy = ref(false);
 const notice = ref("");
+const submitted = ref(false);
 let current = true;
 onBeforeUnmount(() => {
   current = false;
@@ -77,6 +79,7 @@ async function submit() {
       throw new Error("未能确认活动的修改结果，请刷新核对。");
     editing.value = false;
     visible.value = false;
+    submitted.value = true;
     notice.value = "正文变更已提交审核。";
   } catch (error) {
     if (!current) return;
@@ -115,6 +118,8 @@ async function submit() {
         >
       </div>
     </el-card>
-    <p v-if="notice" role="status" class="mt-2 text-sm">{{ notice }}</p>
+    <p v-if="notice" role="status" class="mt-2 text-sm">
+      {{ notice }} <SubmittedLink v-if="submitted" />
+    </p>
   </div>
 </template>

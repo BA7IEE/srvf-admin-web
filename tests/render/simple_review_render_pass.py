@@ -26,12 +26,15 @@ def check_waiting(page, *, own=None, focused=False):
     assert draft.inner_text().count("审核中") == 1
     expect(draft).not_to_contain_text("当前审核")
     if own:
-        expect(result).to_contain_text(f"本次已提交 · 第 {own} 次申请")
+        expect(result).to_contain_text(f"本次已提交 · 发布申请 · 第 {own} 版")
+        expect(result).not_to_contain_text(f"第 {own} 次申请")
         expect(result).not_to_contain_text("已有申请")
     else:
         expect(result).to_contain_text("已有申请，无需再次提交")
         expect(result).not_to_contain_text("本次已提交")
         expect(result).not_to_contain_text("次申请")
+        expect(result).not_to_contain_text("发布申请 · 第")
+    expect(result.get_by_role("link",name="查看我已送审的申请")).to_have_attribute("href", "#"+LIST+"?view=submitted")
     if focused:
         expect(result).to_be_focused()
         expect(result).to_be_in_viewport(ratio=1)
@@ -247,7 +250,7 @@ def main():
         print('PASS uncertain recovery never rebinds to changed facts; 20255 retains original body because other sends are not proven finished')
 
         reset(); f.post_mode='read-fails'; start(); confirm()
-        expect(card.get_by_text('已确认第 1 次提交结果',exact=False)).to_be_visible()
+        expect(card.get_by_text('已确认第 1 版提交结果',exact=False)).to_be_visible()
         expect(card.get_by_role('button',name='刷新审核状态',exact=True)).to_be_visible()
         assert pending_records()[0].get('receipt') and len(f.posts)==1
         f.get_fail=False; page.reload()
@@ -262,7 +265,7 @@ def main():
         for row in f.reviews.values(): row['status']='returned'
         f.draft['review']['status']='returned'; f.draft['editable']=True; f.bump()
         page.reload(); card.get_by_role('button',name='继续核对上次提审',exact=True).click(); confirm()
-        expect(card.get_by_text('已确认第 1 次提交结果（审核已退回）',exact=False)).to_be_visible()
+        expect(card.get_by_text('已确认第 1 版提交结果（审核已退回）',exact=False)).to_be_visible()
         expect(page.locator(".cockpit-header__title .el-tag")).to_have_text("草稿")
         expect(card).not_to_contain_text("本次已提交")
         ready(); assert len(f.reviews)==1 and len(f.posts)==2 and not pending_records()

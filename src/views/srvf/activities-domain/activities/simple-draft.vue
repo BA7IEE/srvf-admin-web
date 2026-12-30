@@ -44,6 +44,7 @@ import DepartmentMetrics from "./simple/department-metrics.vue";
 import ManagedPlanning from "./simple/managed-planning.vue";
 import type { ManagedChangeState } from "@/api/srvf-activity-publish-review";
 import PublishedBodyChange from "./components/PublishedBodyChange.vue";
+import SubmittedLink from "./submitted/link.vue";
 import ReviewSubmission from "./simple/review.vue";
 import { creationJournal } from "./simple/create-recovery";
 import ReturnedReview from "./simple/returned-review.vue";
@@ -1183,6 +1184,7 @@ onBeforeUnmount(() => {
                 : reviewStatusLabel(legacySessions.review.status)
             }}
           </p>
+          <SubmittedLink v-if="awaitingReview && memberId" />
           <template v-if="legacySessions.review.status !== 'pending'">
             <el-button
               v-if="canReadDepartment && hasPerms('activity.update.record')"

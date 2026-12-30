@@ -118,7 +118,7 @@ export function creationJournal<T extends LocalInput = LocalInput>(
   function write(value: Creation<T>) {
     session.setItem(slot, JSON.stringify(value));
   }
-  function read(): Creation<T> | null {
+  function read(persistReceipt = true): Creation<T> | null {
     const raw = session.getItem(slot);
     if (raw === null) return null;
     const value: Creation<T> = JSON.parse(raw);
@@ -134,7 +134,7 @@ export function creationJournal<T extends LocalInput = LocalInput>(
       return value;
     if (sent?.id) {
       const saved = { kind: "saved" as const, key, activityId: sent.id };
-      write(saved);
+      if (persistReceipt) write(saved);
       return saved;
     }
     if (value.kind === "input") {
@@ -179,6 +179,7 @@ export function creationJournal<T extends LocalInput = LocalInput>(
   }
   return {
     read,
+    summary: () => read(false)?.kind,
     hasEntry: () => session.getItem(slot) !== null,
     hasOther: () => session.getItem(other) !== null,
     marker,

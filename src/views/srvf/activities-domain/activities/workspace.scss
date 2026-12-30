@@ -22,6 +22,7 @@
   }
 
   .activity-panel > div:first-child {
+    flex-wrap: wrap;
     align-items: center;
     min-height: 58px;
     padding-block: 0;
@@ -274,11 +275,25 @@
   }
 
   .activity-name:focus-visible,
-  .result-empty a:focus-visible,
-  .view-line button:focus-visible {
+  .result-empty a:focus-visible {
     outline: 2px solid var(--el-color-primary);
     outline-offset: 2px;
     border-radius: 2px;
+  }
+
+  // 视图按钮贴齐面板上沿。焦点框上下内收，保留整行触区和独立的选中线。
+  .view-line button:focus-visible {
+    outline: none;
+
+    &::before {
+      position: absolute;
+      inset: 12px 0;
+      pointer-events: none;
+      outline: 2px solid var(--action);
+      outline-offset: 3px;
+      content: "";
+      border-radius: 2px;
+    }
   }
 
   .activity-sub {
@@ -392,7 +407,7 @@
     }
 
     .activity-panel > div:first-child > .flex-ac {
-      flex: 0 1 auto;
+      flex: 1 1 100%;
       flex-wrap: wrap;
       justify-content: flex-end;
       min-width: 0;
@@ -400,27 +415,33 @@
     }
 
     .workspace-tools {
-      gap: 2px;
+      gap: 8px;
+      padding-block: 6px;
     }
 
     .workspace-tools .el-button {
       min-width: 44px;
+      min-height: 44px;
       padding-inline: 7px;
     }
 
     .view-line {
-      gap: 10px;
+      flex: 1 1 100%;
+      gap: 8px;
+      justify-content: space-between;
+      max-width: 480px;
     }
 
     .view-line button {
       gap: 3px;
+      justify-content: center;
+      min-width: 44px;
       height: 50px;
       font-size: 14px;
     }
 
     .result-count {
-      min-width: 0;
-      font-size: 12px;
+      display: none;
     }
 
     .workspace-search {
@@ -470,10 +491,6 @@
 @media (width <= 360px) {
   .activity-workspace.is-narrow .view-line {
     gap: 6px;
-  }
-
-  .activity-workspace.is-narrow .result-count {
-    display: none;
   }
 }
 
