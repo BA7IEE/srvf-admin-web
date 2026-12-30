@@ -21,7 +21,7 @@ const scope = computed(() => {
   const [visibility] = audience(data);
   return {
     visibility,
-    notice: recruitmentNotice(data),
+    notice: recruitmentNotice(data, "current"),
     registration:
       previewRegistration(data.registrationModeCode) +
       (data.registrationModeCode === "open_apply" ? "，报名不保证录取" : "")

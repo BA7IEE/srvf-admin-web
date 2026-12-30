@@ -56,6 +56,8 @@ class Publisher(Fixture):
             target = self.target()
             if self.mode == "same-name-other-org":
                 target["organizationId"] = "another-test-org"
+            if self.mode == "closed-target":
+                target["isPublicRegistration"] = False
             self.targets.append(target["organizationId"])
             return ok(dict(items=[target] if self.draft["editable"] else []))
         if url.path == EFFECTIVE + "/preview":
@@ -64,6 +66,8 @@ class Publisher(Fixture):
             target = self.target()
             if self.mode == "same-name-other-org":
                 target["organizationId"] = "another-test-org"
+            if self.mode in ("closed-target", "closed-preview"):
+                target["isPublicRegistration"] = False
             if self.mode in ("wider", "rebound"):
                 target["visibilityCode"] = "internal"
             if self.mode == "rebound":
@@ -395,6 +399,32 @@ def main():
         expect(page.get_by_test_id("simple-draft")).not_to_contain_text(TITLE)
         assert len(f.previews) == 4 and not f.confirms and not f.unexpected and not errors
         print("PASS identity change while reading preview hides old content and blocks confirmation")
+
+        # The simple draft has a mode only. Either authoritative read can reveal a closed entry.
+        f.__init__()
+        f.draft["instance"]["registrationModeCode"] = "open_apply"
+        f.mode = "closed-target"
+        page.reload()
+        for next_mode, previews in (("closed-preview", 0), ("ok", 1)):
+            opener.click()
+            expect(refresh).to_be_focused()
+            expect(dialog).to_contain_text("申请入口已关闭")
+            expect(dialog).not_to_contain_text("可能直接录取")
+            expect(dialog).not_to_contain_text("可能向活动可见范围")
+            expect(confirm).to_have_count(0)
+            assert len(f.previews) == previews and not f.confirms
+            f.mode = next_mode
+            page.keyboard.press("Enter")
+            expect(dialog).to_be_hidden()
+            expect(opener).to_be_enabled()
+            expect(page.get_by_role("heading", name=TITLE, exact=True)).to_be_focused()
+        opener.click()
+        expect(confirm).to_be_enabled()
+        expect(dialog).to_contain_text("开放申请，报名不保证录取")
+        page.keyboard.press("Escape")
+        expect(opener).to_be_focused()
+        assert len(f.previews) == 2 and not f.confirms and not f.unexpected and not errors
+        print("PASS closed application target or preview blocks confirmation, fresh matching settings recover")
         browser.close()
 
 
