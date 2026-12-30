@@ -21,6 +21,9 @@ class ListFixture(Fixture):
     def __init__(self):
         super().__init__()
         self.permissions.append("org.read.node")
+        self.replaced = False
+        self.scroll_case = False
+        self.reads_by_activity = []
 
     def route(self, route):
         url = urlsplit(route.request.url)
@@ -32,6 +35,19 @@ class ListFixture(Fixture):
                     {"id": "organization-fixture-0001", "label": "培训组", "children": []}]},
                 {"id": "south", "label": "南区", "children": [
                     {"id": "organization-fixture-0002", "label": "培训组", "children": []}]}]})
+        detail = "/api/admin/v1/activities/fixture-activity"
+        if url.path in [detail, detail + "/positions"]:
+            assert route.request.method == "GET"
+            self.reads_by_activity.append(url.path)
+            if url.path == detail:
+                self.replaced = not self.scroll_case
+                data = dict(self.row, publishedAt="2026-11-10T02:00:00Z",
+                            registrationModeCode="admin_only", visibilityCode="department")
+            else:
+                data = [dict(activityPositionId="position-one", activityId="fixture-activity",
+                             name="现场保障", attendanceRoleCode="member", capacity=5, sortOrder=1,
+                             startAt=None, endAt=None, genderRequirementCode=None)]
+            return route.fulfill(json={"code": 0, "message": "ok", "data": data})
         if url.path == "/api/admin/v1/activities":
             query = parse_qs(url.query)
             assert query.get("statusCode") == ["published"]
@@ -41,6 +57,13 @@ class ListFixture(Fixture):
                     "organizationId": "organization-fixture-0001", "phase": "ended", "statusCode": "published",
                     "isPublicRegistration": False}], "total": 1, "page": 1,
                     "pageSize": int(query["pageSize"][0])}
+            self.row = data["items"][0]
+            if self.scroll_case:
+                data["items"] = [self.row if i == 1 else dict(self.row, id=f"other-{i}", title=f"其他活动 {i}")
+                                 for i in range(10)]
+                data["total"] = 10
+            if self.replaced:
+                self.row["id"] = "same-title-other-activity"
             return route.fulfill(status=200, content_type="application/json",
                                  body=json.dumps({"code": 0, "message": "ok", "data": data}))
         if url.path == "/api/app/v1/my/managed-activities":
@@ -56,7 +79,8 @@ def main():
         executable = os.environ.get("RP_CHROMIUM")
         browser = p.chromium.launch(headless=True, **({"executable_path": executable} if executable else {"channel": "chrome"}))
         context = browser.new_context(viewport={"width": 1280, "height": 800}, service_workers="block")
-        context.route("**/*", ListFixture().route)
+        fixture = ListFixture()
+        context.route("**/*", fixture.route)
         page = context.new_page()
         page.goto(BASE + "/#/login")
         page.get_by_placeholder("账号").fill("fixture")
@@ -153,6 +177,59 @@ def main():
         link.click()
         expect(title).to_be_visible()
         expect(page.get_by_role("link", name="全部已发布活动", exact=True)).to_be_visible()
+        page.get_by_role("link", name="全部已发布活动", exact=True).click()
+        page.set_viewport_size({"width": 390, "height": 844})
+        expect(page.locator(".mobile-bottom")).to_be_visible()
+        # The layout scrolls inside its own container. Focusing a visible row
+        # alone would still pass if that container jumped back to the top.
+        fixture.scroll_case = True
+        page.reload()
+        for width, back in [(390, False), (390, True), (1300, False), (1300, True)]:
+            page.set_viewport_size({"width": width, "height": 844 if width == 390 else 809})
+            expect(page.locator("[data-activity-row]")).to_have_count(10)
+            expect(page.locator(".el-table .el-loading-mask")).to_be_hidden()
+            anchor = page.locator('[data-activity-row="fixture-activity"]')
+            expect(anchor).to_be_visible()
+            offset = """e => e.closest('.activity-workspace').closest('.el-scrollbar__wrap').scrollTop"""
+            anchor.evaluate("e => e.closest('.activity-workspace').closest('.el-scrollbar__wrap').scrollTop = 145")
+            assert anchor.evaluate(offset) == 145
+            expect(anchor).to_be_in_viewport()
+            anchor.press("Enter")
+            expect(page.get_by_role("heading", name="测试活动标题")).to_be_visible()
+            if back:
+                page.go_back()
+            else:
+                page.get_by_role("button", name="返回活动列表", exact=True).press("Enter")
+            expect(anchor).to_be_focused()
+            expect(anchor).to_be_in_viewport()
+            assert anchor.evaluate(offset) == 145, (width, back, anchor.evaluate(offset))
+        assert fixture.reads_by_activity == ["/api/admin/v1/activities/fixture-activity",
+                                             "/api/admin/v1/activities/fixture-activity/positions"] * 4
+        fixture.reads_by_activity.clear()
+        fixture.scroll_case = False
+        page.set_viewport_size({"width": 390, "height": 844})
+        title.press("Enter")
+        expect(page.get_by_role("heading", name="测试活动标题")).to_be_visible()
+        show_jobs = page.get_by_role("button", name="查看岗位", exact=True)
+        expect(show_jobs).to_be_visible()
+        show_jobs.press("Enter")
+        jobs = page.get_by_role("region", name="活动岗位")
+        expect(jobs).to_be_focused()
+        job_title = jobs.get_by_role("heading", name="活动岗位", exact=True)
+        expect(job_title).to_be_in_viewport()
+        assert job_title.evaluate("el => getComputedStyle(el).outlineStyle !== 'none'")
+        expect(jobs.get_by_text("现场保障", exact=True)).to_be_visible()
+        for value in ["随活动", "5 人"]:
+            assert jobs.get_by_text(value, exact=True).evaluate("""el => {
+                const r = el.getBoundingClientRect()
+                return r.left >= 0 && r.right <= innerWidth && r.width > 0
+            }""")
+        page.get_by_role("button", name="返回活动列表", exact=True).press("Enter")
+        expect(page.locator('[data-activity-row="same-title-other-activity"]')).to_be_visible()
+        expect(page.locator("#activity-search")).to_be_focused()
+        expect(page.get_by_text("原活动不在本页，已保留筛选条件。", exact=True)).to_be_visible()
+        assert fixture.reads_by_activity == ["/api/admin/v1/activities/fixture-activity",
+                                             "/api/admin/v1/activities/fixture-activity/positions"]
         assert not page.page_errors()
         browser.close()
     print("PASS: narrow title and action reachable; desktop fixed action retained")
