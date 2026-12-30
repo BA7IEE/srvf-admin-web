@@ -74,6 +74,7 @@ const {
   orgFailed,
   loadOrganizations,
   loadFailed,
+  missingRow,
   retryFailedLoad,
   submitName,
   clearFilters,
@@ -96,11 +97,30 @@ const {
   handleCancel,
   handleDelete
 } = workspace;
+const formal = view === "formal" && !pendingCompletion;
+const firstResult = computed(
+  () => (pagination.currentPage - 1) * pagination.pageSize + 1
+);
 const approvals = {
   path: "/srvf/workbench/approvals",
   query: { task: "publish" }
 };
 const root = ref<HTMLElement>();
+async function showResults(page?: number) {
+  const origin = document.activeElement;
+  const request = page == null ? retryFailedLoad() : handleCurrentChange(page);
+  if (!formal || !request) return;
+  await request;
+  await nextTick();
+  if (
+    document.activeElement !== origin &&
+    document.activeElement !== document.body
+  )
+    return;
+  root.value
+    ?.querySelector<HTMLElement>(".formal-results, .result-empty button")
+    ?.focus();
+}
 function reset() {
   clearFilters();
   void nextTick(() =>
@@ -357,7 +377,7 @@ onMounted(() => {
   <div
     ref="root"
     class="main activity-workspace"
-    :class="{ 'is-narrow': narrow }"
+    :class="{ 'is-narrow': narrow, 'formal-list': formal }"
     data-testid="activity-workspace"
   >
     <DefineState v-slot="{ row }">
@@ -522,6 +542,7 @@ onMounted(() => {
             }}<span class="result-count" aria-hidden="true">{{
               view === tab.name &&
               !submitted &&
+              !formal &&
               !loading &&
               !loadFailed &&
               !accessNote
@@ -608,7 +629,7 @@ onMounted(() => {
               v-if="view === 'formal' && !restricted && !pendingCompletion"
               v-model="statusCode"
               aria-label="活动状态"
-              placeholder="活动状态"
+              :placeholder="formal ? '全部状态' : '活动状态'"
               clearable
               @change="submitName"
             >
@@ -720,14 +741,33 @@ onMounted(() => {
             >
           </div>
         </form>
+        <p
+          v-if="formal && missingRow && !loading && !loadFailed"
+          class="return-note"
+          role="status"
+        >
+          原活动不在本页，已保留筛选条件。
+        </p>
         <span
           v-if="!submitted"
-          class="sr-only"
+          :class="
+            formal && !accessNote && !loadFailed && (loading || dataList.length)
+              ? 'formal-results'
+              : 'sr-only'
+          "
+          :tabindex="formal ? -1 : undefined"
           role="status"
           aria-live="polite"
         >
           <template v-if="loading">正在查询…</template>
           <template v-else-if="!loadFailed && !accessNote">
+            <span v-if="formal && dataList.length"
+              >第 {{ firstResult }}–{{
+                firstResult + dataList.length - 1
+              }}
+              场</span
+            >
+            <span v-if="formal">共</span>
             {{ pagination.total }}
             {{ reviews ? "份申请" : drafts ? "份草稿" : "场活动" }} {{ scope }}
           </template>
@@ -755,7 +795,7 @@ onMounted(() => {
         <div v-else-if="loadFailed" class="result-empty" role="alert">
           <h2>{{ reviews ? "暂时无法读取待处理的申请" : "未能读取列表" }}</h2>
           <p>已保留本次筛选条件。请检查网络和访问权限。</p>
-          <el-button @click="retryFailedLoad">重新加载</el-button>
+          <el-button @click="showResults()">重新加载</el-button>
         </div>
         <div
           v-else-if="!loading && !dataList.length"
@@ -763,7 +803,8 @@ onMounted(() => {
           role="status"
         >
           <h2>{{ empty }}</h2>
-          <p v-if="activeFilters">试试缩短活动名称，或清除筛选条件。</p>
+          <p v-if="formal && activeFilters">换一组条件，或清除筛选再查。</p>
+          <p v-else-if="activeFilters">试试缩短活动名称，或清除筛选条件。</p>
           <p v-else-if="drafts && hasMember">保存的新草稿会出现在这里。</p>
           <el-button v-if="activeFilters" @click="reset">清除条件</el-button>
         </div>
@@ -825,6 +866,9 @@ onMounted(() => {
                 </div>
               </div>
               <div v-if="narrow" class="mobile-facts">
+                <span v-if="formal" class="formal-time"
+                  >{{ schedule(row).day }}　{{ schedule(row).time }}</span
+                >
                 <span v-if="row.activity"
                   >{{ typeName(row.activity.activityTypeCode) }} ·
                   {{
@@ -834,7 +878,7 @@ onMounted(() => {
                   }}</span
                 >
                 <span v-if="department(row)">{{ department(row) }}</span>
-                <span class="workspace-date"
+                <span v-if="!formal" class="workspace-date"
                   >{{ schedule(row).day }} {{ schedule(row).time }}</span
                 >
                 <span v-if="row.activity && drafts"
@@ -878,7 +922,7 @@ onMounted(() => {
             "
             :pager-count="narrow ? 5 : 7"
             @size-change="handleSizeChange"
-            @current-change="handleCurrentChange"
+            @current-change="showResults"
           />
         </template>
       </template>

@@ -107,6 +107,7 @@ export function useWorkspace() {
       ? [day(stored.dateFrom), day(stored.dateTo)]
       : null
   );
+  const missingRow = ref(false);
   const appliedName = ref(word(stored.q));
   const nameDraft = ref(appliedName.value);
   const epoch = recentSessionEpoch.value;
@@ -156,6 +157,7 @@ export function useWorkspace() {
   }
   function invalidate() {
     generation++;
+    missingRow.value = false;
     invalid.value = true;
     userId.value = "";
     memberId.value = "";
@@ -338,8 +340,19 @@ export function useWorkspace() {
           const nodes = [
             ...document.querySelectorAll<HTMLElement>("[data-activity-row]")
           ];
+          const match = nodes.find(
+            node => node.dataset.activityRow === stored.focus
+          );
+          if (view === "formal") {
+            missingRow.value = !match;
+            if (document.activeElement === document.body)
+              (
+                match ?? document.querySelector<HTMLElement>("#activity-search")
+              )?.focus();
+            return;
+          }
           const row =
-            nodes.find(node => node.dataset.activityRow === stored.focus) ??
+            match ??
             nodes[
               Math.min(nodes.length - 1, listPageNumber(stored.position, 1) - 1)
             ];
@@ -385,6 +398,7 @@ export function useWorkspace() {
     };
   }
   function rememberList(focus?: string) {
+    missingRow.value = false;
     const state = {
       srvfActivityList: {
         ...listQuery(),
@@ -435,6 +449,7 @@ export function useWorkspace() {
     }
   }
   function submitName() {
+    if (view === "formal") restore = false;
     appliedName.value = nameDraft.value = word(nameDraft.value);
     pagination.currentPage = 1;
     rememberList();
@@ -463,7 +478,7 @@ export function useWorkspace() {
       return;
     pagination.currentPage = page;
     rememberList();
-    void loadPage();
+    return loadPage();
   }
   return {
     view,
@@ -481,6 +496,7 @@ export function useWorkspace() {
     dataList,
     loading,
     loadFailed,
+    missingRow,
     pagination,
     onSearch: loadPage,
     retryFailedLoad,

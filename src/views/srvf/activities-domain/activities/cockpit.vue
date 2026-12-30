@@ -2,14 +2,21 @@
 import EffectiveAction from "./components/EffectiveAction.vue";
 import RegistrationAttachmentsButton from "@/views/srvf/activities-domain/registrations/attachments-button.vue";
 import { bizErrorMessage } from "@/api/srvf-error";
-import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
+import {
+  nextTick,
+  ref,
+  computed,
+  onMounted,
+  onBeforeUnmount,
+  watch
+} from "vue";
 import {
   useRoute,
   useRouter,
   onBeforeRouteLeave,
   onBeforeRouteUpdate
 } from "vue-router";
-import { useMediaQuery } from "@vueuse/core";
+import { createReusableTemplate, useMediaQuery } from "@vueuse/core";
 import { ElMessageBox } from "element-plus";
 import {
   activityListPath,
@@ -44,6 +51,8 @@ import {
   registrationIsCancellable,
   registrationIsRejectable
 } from "../registrations/utils/row-actions";
+import type { ActivityPositionItem } from "@/api/srvf-activity-position";
+import { displayTime } from "./simple/state";
 import { useActivityPositions } from "./positions/utils/hook";
 import { useActivityFeedbacks } from "./feedbacks/utils/hook";
 import { useActivityReconciliation } from "./reconciliation/utils/hook";
@@ -376,12 +385,44 @@ const {
   loading: posLoading,
   loadFailed: posLoadFailed,
   columns: posColumns,
+  values: positionValues,
   dataList: posDataList,
   setActivityWindow: posSetActivityWindow,
   onSearch: posOnSearch,
   openDialog: posOpenDialog,
   handleDelete: posHandleDelete
 } = useActivityPositions(activityId);
+
+const [DefineJobActions, JobActions] = createReusableTemplate<{
+  row: ActivityPositionItem;
+  size?: "small" | "default" | "large";
+}>();
+const pageRoot = ref<HTMLElement>();
+const pageHeading = ref<HTMLElement>();
+const positions = ref<HTMLElement>();
+const formal = computed(
+  () => !!detail.value && detail.value.statusCode !== "draft"
+);
+const schedule = computed(() => {
+  if (!detail.value) return "";
+  const start = displayTime(detail.value.startAt);
+  const end = displayTime(detail.value.endAt);
+  return (
+    start +
+    " – " +
+    (start.slice(0, 10) === end.slice(0, 10) ? end.slice(11) : end)
+  );
+});
+function retryPositions() {
+  if (formal.value) positions.value?.focus({ preventScroll: true });
+  void posOnSearch();
+}
+async function showPositions() {
+  activeTab.value = "overview";
+  await nextTick();
+  positions.value?.focus({ preventScroll: true });
+  positions.value?.scrollIntoView({ block: "nearest" });
+}
 
 /* --------------- Tab：评价（只读；汇总卡 + 五星分布 + 实名列表） --------------- */
 const {
@@ -499,8 +540,17 @@ function countedLabel(label: string, total?: number) {
 
 onMounted(async () => {
   await Promise.all([fetchDetail(), ensureGlobalAccess()]);
-  if (!detail.value) return;
+  if (!detail.value) {
+    if (
+      route.query.view === "formal" &&
+      document.activeElement === document.body
+    )
+      pageRoot.value?.querySelector<HTMLElement>(".detail-back")?.focus();
+    return;
+  }
   activeTab.value = nextTab.value?.name ?? "overview";
+  if (formal.value && document.activeElement === document.body)
+    pageHeading.value?.focus();
   // 岗位时段的即时校验要拿活动时间窗做参照，故等详情到手后再喂给岗位 hook
   posSetActivityWindow(detail.value?.startAt, detail.value?.endAt);
   // onSearch 自带 canRead + activityId 守卫；activityId 已由路由注入，有读码即加载相应数据
@@ -515,7 +565,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="main">
+  <div ref="pageRoot" class="main" :class="{ 'formal-detail': formal }">
     <!-- 头部：活动信息 + 发布/取消 -->
     <SrvfDetailShell
       :loading="detailLoading"
@@ -533,7 +583,12 @@ onMounted(async () => {
       "
     >
       <template #title>
-        <h1 class="srvf-page-title cockpit-header__name" :title="detail.title">
+        <h1
+          ref="pageHeading"
+          :tabindex="formal ? -1 : undefined"
+          class="srvf-page-title cockpit-header__name"
+          :title="detail.title"
+        >
           {{ detail.title }}
         </h1>
         <el-tag
@@ -603,7 +658,45 @@ onMounted(async () => {
         </el-dropdown>
       </template>
       <template #overview>
+        <div v-if="formal" class="formal-overview" aria-label="活动摘要">
+          <div>
+            <span>活动时间（北京时间）</span>
+            <strong>{{ schedule }}</strong>
+          </div>
+          <div>
+            <span>{{ detail.isOnline ? "线上参与方式" : "地点" }}</span>
+            <strong>{{ detail.location || "未填写" }}</strong>
+            <p
+              v-if="
+                !detail.isOnline && detail.location && detail.locationSupplement
+              "
+            >
+              具体集合点 · {{ detail.locationSupplement }}
+            </p>
+          </div>
+          <el-button plain @click="showPositions">查看岗位</el-button>
+          <dl>
+            <div>
+              <dt>活动类型</dt>
+              <dd>
+                {{
+                  detail.activityTypeDisplayName ||
+                  activityTypeText(detail.activityTypeCode)
+                }}
+              </dd>
+            </div>
+            <div>
+              <dt>名额</dt>
+              <dd>{{ detail.capacity ?? "不限" }}</dd>
+            </div>
+            <div>
+              <dt>报名截止</dt>
+              <dd>{{ displayTime(detail.registrationDeadline) }}</dd>
+            </div>
+          </dl>
+        </div>
         <el-descriptions
+          v-else
           border
           :column="factColumns"
           :label-width="116"
@@ -834,74 +927,121 @@ onMounted(async () => {
                 :activity-id="activityId"
               />
             </section>
-            <PureTableBar
-              class="activity-table"
-              title="活动岗位"
-              :columns="posColumns"
-              @refresh="posOnSearch"
+            <DefineJobActions v-slot="{ row, size: btnSize }">
+              <el-button
+                v-if="posCanWrite"
+                class="reset-margin"
+                link
+                :size="btnSize"
+                :icon="useRenderIcon(EditPen)"
+                @click="posOpenDialog('编辑', row)"
+              >
+                编辑
+              </el-button>
+              <el-button
+                v-if="posCanWrite"
+                class="reset-margin"
+                link
+                type="danger"
+                :size="btnSize"
+                @click="posHandleDelete(row)"
+              >
+                删除
+              </el-button>
+            </DefineJobActions>
+            <section
+              ref="positions"
+              :aria-busy="posLoading"
+              aria-label="活动岗位"
+              tabindex="-1"
+              class="job-section"
             >
-              <template #buttons>
-                <el-button
-                  v-if="posCanWrite"
-                  type="primary"
-                  :icon="useRenderIcon(AddFill)"
-                  @click="posOpenDialog('新建')"
-                >
-                  新建岗位
-                </el-button>
-              </template>
-              <template v-slot="{ size, dynamicColumns }">
-                <pure-table
-                  row-key="activityPositionId"
-                  adaptive
-                  class="srvf-adaptive-table"
-                  :class="{ 'compact-empty': !posDataList.length }"
-                  :adaptiveConfig="{ offsetBottom: 108 }"
-                  align-whole="left"
-                  table-layout="auto"
-                  :loading="posLoading"
-                  :size="size"
-                  :data="posDataList"
-                  :columns="dynamicColumns"
-                  :header-cell-style="{
-                    background: 'var(--el-fill-color-light)',
-                    color: 'var(--el-text-color-primary)'
-                  }"
-                >
-                  <template #empty>
-                    <ActivityReadState
-                      :loading="posLoading"
-                      :failed="posLoadFailed"
-                      empty-text="还没有岗位"
-                      error-text="暂时无法读取活动岗位"
-                      @retry="posOnSearch"
-                    />
-                  </template>
-                  <template #operation="{ row, size: btnSize }">
-                    <el-button
-                      v-if="posCanWrite"
-                      class="reset-margin"
-                      link
-                      :size="btnSize"
-                      :icon="useRenderIcon(EditPen)"
-                      @click="posOpenDialog('编辑', row)"
-                    >
-                      编辑
-                    </el-button>
-                    <el-button
-                      v-if="posCanWrite"
-                      class="reset-margin"
-                      link
-                      type="danger"
-                      :size="btnSize"
-                      @click="posHandleDelete(row)"
-                    >
-                      删除
-                    </el-button>
-                  </template>
-                </pure-table>
-              </template>
-            </PureTableBar>
+              <PureTableBar
+                class="activity-table"
+                title="活动岗位"
+                :columns="posColumns"
+                @refresh="posOnSearch"
+              >
+                <template v-if="formal" #title>
+                  <h3 class="job-title">活动岗位</h3>
+                </template>
+                <template #buttons>
+                  <el-button
+                    v-if="posCanWrite"
+                    type="primary"
+                    :icon="useRenderIcon(AddFill)"
+                    @click="posOpenDialog('新建')"
+                  >
+                    新建岗位
+                  </el-button>
+                </template>
+                <template v-slot="{ size, dynamicColumns }">
+                  <pure-table
+                    row-key="activityPositionId"
+                    :adaptive="!formal"
+                    class="srvf-adaptive-table"
+                    :class="{ 'compact-empty': !posDataList.length }"
+                    :adaptiveConfig="{ offsetBottom: 108 }"
+                    align-whole="left"
+                    table-layout="auto"
+                    :loading="posLoading"
+                    :size="size"
+                    :data="posDataList"
+                    :show-header="!formal || !narrow"
+                    :columns="
+                      formal && narrow
+                        ? [{ slot: 'job', label: '活动岗位' }]
+                        : dynamicColumns
+                    "
+                    :header-cell-style="{
+                      background: 'var(--el-fill-color-light)',
+                      color: 'var(--el-text-color-primary)'
+                    }"
+                  >
+                    <template #job="{ row }">
+                      <dl class="job-fields">
+                        <template
+                          v-for="field in dynamicColumns"
+                          :key="field.prop || field.slot"
+                        >
+                          <div
+                            v-if="field.prop"
+                            :class="{
+                              'job-name': field.prop === 'name',
+                              'job-time': field.prop === 'startAt'
+                            }"
+                          >
+                            <dt>{{ field.label }}</dt>
+                            <dd>{{ positionValues[field.prop](row) }}</dd>
+                          </div>
+                          <div
+                            v-else-if="
+                              field.slot === 'operation' && posCanWrite
+                            "
+                            class="job-actions"
+                          >
+                            <dt class="sr-only">操作</dt>
+                            <dd><JobActions :row="row" :size="size" /></dd>
+                          </div>
+                        </template>
+                      </dl>
+                    </template>
+                    <template #empty>
+                      <ActivityReadState
+                        :loading="posLoading"
+                        :failed="posLoadFailed"
+                        empty-text="还没有岗位"
+                        error-text="暂时无法读取活动岗位"
+                        @retry="retryPositions"
+                      />
+                    </template>
+                    <template #operation="{ row, size: btnSize }"
+                      ><JobActions :row="row" :size="btnSize"
+                    /></template>
+                  </pure-table>
+                </template>
+              </PureTableBar>
+            </section>
           </el-tab-pane>
 
           <el-tab-pane
@@ -1751,6 +1891,149 @@ onMounted(async () => {
 
   .duration-summary__buckets {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.formal-detail .cockpit-header__name {
+  display: block;
+  overflow: visible;
+}
+
+.formal-overview {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(200px, 1.5fr) auto;
+  gap: 14px 28px;
+  align-items: center;
+  padding-block: 16px;
+  margin-top: 12px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  border-block: 1px solid var(--el-border-color-lighter);
+
+  @media (width <= 980px) {
+    grid-template-columns: 1fr;
+    gap: 12px;
+
+    dl {
+      grid-row: 3;
+    }
+
+    .el-button {
+      min-height: 44px;
+    }
+  }
+
+  span,
+  dt {
+    font-size: 13px;
+    color: var(--el-text-color-regular);
+  }
+
+  strong {
+    display: block;
+    margin-top: 4px;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--el-text-color-primary);
+  }
+
+  dl,
+  dl div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+
+  dl {
+    grid-column: 1 / -1;
+    column-gap: 28px;
+    align-items: baseline;
+  }
+
+  dl,
+  dd,
+  p {
+    margin: 0;
+  }
+}
+
+.job-section {
+  scroll-margin-top: 100px;
+}
+
+.job-title {
+  padding-inline: 6px;
+  margin: 0;
+  font-size: var(--srvf-text-section);
+  font-weight: 600;
+  line-height: 32px;
+}
+
+.formal-detail .job-section:focus {
+  outline: none;
+
+  // 表格会盖住外框，焦点标在当前区域标题上，避免与行操作混淆。
+  .job-title {
+    outline: 2px solid var(--el-color-primary);
+    outline-offset: -2px;
+    border-radius: 4px;
+  }
+}
+
+.formal-detail .cockpit-header__name:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.job-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
+  padding-block: 6px;
+  margin: 0;
+  font-size: 14px;
+  text-align: left;
+
+  div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 8px;
+  }
+
+  dt {
+    font-size: 13px;
+    color: var(--el-text-color-regular);
+  }
+
+  dd {
+    margin: 0;
+    color: var(--el-text-color-primary);
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .job-name,
+  .job-actions,
+  .job-time {
+    grid-column: 1 / -1;
+  }
+
+  .job-name dd {
+    font-weight: 600;
+  }
+
+  .job-actions {
+    justify-content: flex-end;
+  }
+}
+
+@media (width <= 760px) {
+  .formal-detail .job-section :deep(.el-button),
+  .formal-detail :deep(.detail-back) {
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 </style>

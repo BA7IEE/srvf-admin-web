@@ -52,44 +52,50 @@ export function useActivityPositions(externalActivityId: string) {
     activityEndAt.value = endAt ?? "";
   }
 
+  // 桌面表格和窄屏逐项阅读共用字段、顺序和显示规则。
+  const values: Record<string, (row: ActivityPositionItem) => string> = {
+    name: row => row.name,
+    attendanceRoleCode: row =>
+      optionLabel(dict, "attendance_role", row.attendanceRoleCode),
+    capacity: row => (row.capacity == null ? "不限" : `${row.capacity} 人`),
+    startAt: row =>
+      row.startAt && row.endAt
+        ? `${displayTime(row.startAt).slice(5)} ~ ${displayTime(row.endAt).slice(5)}`
+        : "随活动",
+    genderRequirementCode: row =>
+      row.genderRequirementCode
+        ? optionLabel(dict, "gender_requirement", row.genderRequirementCode)
+        : "不限",
+    sortOrder: row => String(row.sortOrder)
+  };
   const columns: TableColumnList = [
     { label: "岗位名称", prop: "name", minWidth: 150 },
     {
       label: "考勤角色",
       prop: "attendanceRoleCode",
-      minWidth: 130,
-      formatter: ({ attendanceRoleCode }) =>
-        optionLabel(dict, "attendance_role", attendanceRoleCode)
+      minWidth: 116,
+      formatter: values.attendanceRoleCode
     },
     {
-      // null 是「不限名额」这个明确语义,不能显示成「—」让人以为没配
       label: "名额",
       prop: "capacity",
       align: "right",
-      minWidth: 100,
-      formatter: ({ capacity }) =>
-        capacity === null || capacity === undefined ? "不限" : `${capacity} 人`
+      minWidth: 84,
+      formatter: values.capacity
     },
     {
-      // 同理:未单独配时段 = 沿用活动时间,不是缺数据
       label: "岗位时段",
       prop: "startAt",
-      minWidth: 200,
-      formatter: ({ startAt, endAt }) =>
-        startAt && endAt
-          ? `${displayTime(startAt).slice(5)} ~ ${displayTime(endAt).slice(5)}`
-          : "随活动"
+      minWidth: 210,
+      formatter: values.startAt
     },
     {
       label: "性别限制",
       prop: "genderRequirementCode",
-      minWidth: 110,
-      formatter: ({ genderRequirementCode }) =>
-        genderRequirementCode
-          ? optionLabel(dict, "gender_requirement", genderRequirementCode)
-          : "不限"
+      minWidth: 96,
+      formatter: values.genderRequirementCode
     },
-    { label: "排序", prop: "sortOrder", align: "right", minWidth: 80 },
+    { label: "排序", prop: "sortOrder", align: "right", minWidth: 70 },
     ...(canWrite
       ? [
           {
@@ -250,6 +256,7 @@ export function useActivityPositions(externalActivityId: string) {
     loading,
     loadFailed,
     columns,
+    values,
     dataList,
     dict,
     setActivityWindow,
