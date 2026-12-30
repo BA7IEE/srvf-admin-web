@@ -42,6 +42,7 @@ import {
   displayTime,
   submissionNotice,
   participationProblem,
+  publishRegistrationProblem,
   previewRegistration,
   timeProblem
 } from "./state";
@@ -415,7 +416,7 @@ async function perform(kind: "save" | "submit" | "position") {
       props.detail.publishReview.emergencyDraft
     )
       return;
-    error.value = participationProblem(activity.value);
+    error.value = publishRegistrationProblem(activity.value);
     if (error.value) return;
     busy.value = true;
     const confirmed = await ElMessageBox.confirm(
@@ -451,7 +452,7 @@ async function perform(kind: "save" | "submit" | "position") {
     if (mode === "metric" && !canEditMetric.value) return;
     sent = true;
     if (kind === "submit") {
-      const problem = participationProblem(state.activity);
+      const problem = publishRegistrationProblem(state.activity);
       if (problem) throw new DraftIssue(problem);
       const result = await submitManagedDraft(id);
       if (result.code !== 0 || result.data.activityId !== id)

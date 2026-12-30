@@ -174,6 +174,36 @@ def main():
         def pending_records():
             return page.evaluate("Object.keys(sessionStorage).filter(k=>k.startsWith('srvf:simple-review:')).map(k=>JSON.parse(sessionStorage.getItem(k)))")
         ready()
+        # A response for another activity must not turn into simple-only permission.
+        managed_url = BASE + f"/api/app/v1/my/managed-activities/{ID}"
+        details = []
+        def managed(route):
+            details.append(route.request.method)
+            wrong = len(details) == 1
+            if len(details) == 2:
+                return route.fulfill(status=403, json=dict(code=30100, message="拒绝读取", data=None))
+            activity = dict(id="foreign" if wrong else ID, organizationId=ORG, statusCode="draft",
+                            visibilityCode="department", registrationModeCode="open_apply",
+                            isPublicRegistration=wrong, content="异稿内容" if wrong else None)
+            route.fulfill(json=dict(code=0, message="ok", data=dict(
+                activity=activity, initiator=dict(id="foreign-member" if wrong else f.member),
+                counts=dict(sessions=1), publishReview=dict(status=None))))
+        f.draft["instance"]["registrationModeCode"] = "open_apply"
+        page.route(managed_url, managed)
+        page.reload()
+        for attempt in (1, 2):
+            expect(page.get_by_text("详情与当前草稿不一致", exact=False).first).to_be_visible()
+            expect(page.get_by_test_id("simple-draft")).not_to_contain_text("异稿内容")
+            expect(page.get_by_role("button",name="核对并提交审核")).to_have_count(0)
+            assert details == ["GET"] * attempt and not f.posts and not pending_records()
+            with page.expect_response(managed_url):
+                page.get_by_role("button",name="刷新状态",exact=True).press("Enter")
+        expect(page.get_by_text("申请入口已关闭", exact=False).first).to_be_visible()
+        expect(page.get_by_role("button",name="核对并提交审核")).to_have_count(0)
+        assert details == ["GET"] * 3 and not f.posts
+        page.unroute(managed_url, managed)
+        reset()
+        print("PASS mismatched details followed by 403 cannot bypass a closed application setting")
         # Ordinary USER has only create/update capabilities, never reviewer/publish permission.
         assert f.permissions == ['activity.create.record','activity.update.record']
         page.get_by_role('button',name='编辑活动',exact=True).click()
@@ -194,6 +224,7 @@ def main():
         expect(card.get_by_role('button',name='确认提交发布审核',exact=True)).to_be_disabled()
         card.locator('.el-checkbox').click()
         card.get_by_role('button',name='取消，返回草稿',exact=True).click()
+        expect(card.get_by_role('button',name='核对并提交审核',exact=True)).to_be_focused()
         start(); expect(card.get_by_role('checkbox')).not_to_be_checked(); assert not f.posts
         preview=page.get_by_test_id("review-confirmation")
         expect(preview).to_contain_text("保存草稿和送审时不会招募队员")

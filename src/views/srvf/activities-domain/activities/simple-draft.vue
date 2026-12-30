@@ -73,6 +73,7 @@ import {
   draftPoint,
   draftRegistration,
   participationProblem,
+  simpleReviewProblem,
   fieldsFromDraft,
   matchesTarget,
   recoveryStore,
@@ -125,6 +126,22 @@ const departmentDraft = ref<ActivityDetail>();
 const canSetDepartmentMetric = ref(false);
 const canSubmit = ref(false);
 const canPublish = ref(false);
+const registrationSource = ref<ManagedChangeState["activity"]>();
+// 详情错位与从未获权读取不同。刷新失败或随后拒读都不能解除本页的核对要求。
+const detailMismatch = ref(false);
+const registrationIssue = computed(() => {
+  if (detailMismatch.value)
+    return "活动详情与当前草稿不一致，请刷新状态重新核对后再提交。";
+  const current = draft.value;
+  if (
+    !current ||
+    current.statusCode !== "draft" ||
+    current.review?.status === "pending" ||
+    reviewState.value.pending
+  )
+    return "";
+  return simpleReviewProblem(current, registrationSource.value);
+});
 const departmentMetrics = ref<InstanceType<typeof DepartmentMetrics>>();
 const registrationQuestions =
   ref<InstanceType<typeof ActivityRegistrationQuestions>>();
@@ -248,6 +265,8 @@ const editHint = computed(() => {
   if (!canSave.value) return "当前账号无法保存，请核对组织权限和草稿状态。";
   if (saving.value) return "正在保存草稿…";
   if (checking.value) return "正在核对已保存版本…";
+  if (registrationIssue.value)
+    return "请核对「谁能申请」。保存其他修改不会自动开放报名。";
   const next = canSubmit.value
     ? "核对并提交审核"
     : canPublish.value
@@ -339,6 +358,7 @@ function showRegistrationFormSaved() {
 function updateReviewDraft(current: AdminSimpleDraftResponseDto) {
   notice.value = "";
   draft.value = current;
+  if (registrationIssue.value) focusSummary();
 }
 
 function returnToList() {
@@ -354,6 +374,7 @@ function returnToList() {
 
 async function load(edit = false, ownershipOnly = false) {
   canSubmit.value = canPublish.value = false;
+  registrationSource.value = undefined;
   canSetDepartmentMetric.value = false;
   const round = ++generation;
   loading.value = true;
@@ -425,6 +446,7 @@ async function load(edit = false, ownershipOnly = false) {
     // 错位的管理响应不能提供任何展示、修改条件或意见。另行读取的简单草稿仍须匹配本次活动。
     const detail =
       managed?.data?.activity?.id === id.value ? managed.data : undefined;
+    if (managed && !detail) detailMismatch.value = true;
     const mine = detail?.initiator?.id === me.data.memberId;
     if ((managed && managed.code !== 0) || (detail && !mine)) {
       unavailable.value = "当前账号无法打开此草稿，请返回列表核对账号。";
@@ -547,7 +569,20 @@ async function load(edit = false, ownershipOnly = false) {
     userId.value = me.data.userId;
     accountInvalid.value = false;
     if (result.code !== 0) throw new Error("未能读取有效草稿，请重试。");
-    draft.value = reviewDraft(result.data, id.value);
+    const current = reviewDraft(result.data, id.value);
+    if (detail && detail.activity.organizationId !== current.organizationId) {
+      detailMismatch.value = true;
+    } else if (typeof detail?.activity.isPublicRegistration === "boolean") {
+      detailMismatch.value = false;
+    }
+    if (detailMismatch.value) {
+      coverImageUrl.value = null;
+      visibleContent.value = null;
+      planningSource.value = undefined;
+    } else {
+      registrationSource.value = detail?.activity;
+    }
+    draft.value = current;
     // 组织选项已经由后端按当前成员的发起资格和创建权限过滤。
     // 仅用创建权保存时必须等核对完成，原有修改权不依赖组织名称加载。
     const checkCreationScope =
@@ -906,14 +941,22 @@ async function submit() {
           round !== generation ||
           accountInvalid.value ||
           code !== 0 ||
-          state?.activity?.id !== id.value
+          draft.value?.draftHash !== data.draftHash
         )
           return;
+        if (
+          state?.activity?.id !== id.value ||
+          state.activity.organizationId !== data.organizationId
+        ) {
+          detailMismatch.value = true;
+          return;
+        }
         if (state.initiator?.id !== memberId.value) {
           ownerChanged();
           return;
         }
         if (state.activity.statusCode !== "draft") return;
+        registrationSource.value = state.activity;
         coverImageUrl.value = state.activity.coverImageUrl ?? null;
         visibleContent.value = state.activity.content;
       })
@@ -979,6 +1022,7 @@ function invalidateAccount() {
   generation++;
   legacySessions.value = undefined;
   accountInvalid.value = true;
+  registrationSource.value = undefined;
   draft.value = null;
   departmentDraft.value = undefined;
   planningSource.value = undefined;
@@ -1019,6 +1063,7 @@ watch(
   id,
   () => {
     notice.value = "";
+    detailMismatch.value = false;
     void load(route.query.edit === "1");
   },
   { immediate: true }
@@ -1072,7 +1117,11 @@ onBeforeUnmount(() => {
       <template #actions
         ><el-button
           v-if="!editing && canSave && !reviewState.correcting"
-          :type="canPublish || canSubmit ? 'default' : 'primary'"
+          :type="
+            canPublish || (canSubmit && !registrationIssue)
+              ? 'default'
+              : 'primary'
+          "
           :disabled="loading || reviewState.locked || questionsPending"
           @click="beginEdit"
           >编辑活动</el-button
@@ -1091,15 +1140,21 @@ onBeforeUnmount(() => {
             !editing &&
             !ownDraft &&
             !departmentDraft &&
-            !(draft && (awaitingReview || reviewState.pending))
+            (detailMismatch ||
+              !(draft && (awaitingReview || reviewState.pending)))
           "
-          :disabled="loading || reviewState.locked || questionsPending"
-          @click="load()"
+          :disabled="
+            loading ||
+            (detailMismatch ? reviewState.busy : reviewState.locked) ||
+            questionsPending
+          "
+          @click="detailMismatch ? reloadSummary() : load()"
           >刷新状态</el-button
         >
         <EffectiveAction
           v-if="
             draft &&
+            !detailMismatch &&
             !accountInvalid &&
             !reviewState.pending &&
             draft.review?.status !== 'pending'
@@ -1146,16 +1201,28 @@ onBeforeUnmount(() => {
             }}</el-descriptions-item>
           </el-descriptions>
           <div v-show="!editing">
+            <el-alert
+              v-if="registrationIssue && (detailMismatch || canSubmit)"
+              type="warning"
+              class="mt-3"
+              :closable="false"
+              :title="registrationIssue"
+              show-icon
+            />
             <ReviewSubmission
               :key="`${id}:${userId}`"
               :draft="draft"
-              :can-submit="canSubmit"
+              :can-submit="canSubmit && !registrationIssue"
+              :verify-registration="
+                typeof registrationSource?.isPublicRegistration === 'boolean'
+              "
               :can-edit="canSave"
               :member-id="memberId"
               :user-id="userId"
               :organization-name="organizationName"
               :editing="editing"
               :disabled="
+                detailMismatch ||
                 loading ||
                 saving ||
                 checking ||
@@ -1164,6 +1231,7 @@ onBeforeUnmount(() => {
                 questionsPending
               "
               :account-invalid="accountInvalid"
+              @registration="registrationSource = $event"
               @updated="updateReviewDraft"
               @result="focusSummary"
               @edit="beginEdit"
@@ -1430,6 +1498,12 @@ onBeforeUnmount(() => {
             simple
             :organization="organizationName"
             :original-mode="draft.instance.registrationModeCode"
+            :registration-issue="
+              fields.registrationModeCode ===
+              draft.instance.registrationModeCode
+                ? registrationIssue
+                : ''
+            "
             :first-come="draft.allocationModeCode === 'first_come'"
             :initial-capacity="draft.instance.capacity"
             :lock-place="!canEditPrimaryPlace(draft)"
@@ -1601,7 +1675,7 @@ onBeforeUnmount(() => {
             border
           >
             <el-descriptions-item label="报名方式">{{
-              draftRegistration(draft)
+              registrationIssue ? "报名设置待核对" : draftRegistration(draft)
             }}</el-descriptions-item>
             <el-descriptions-item label="名额">{{
               draft.session.capacity ?? "不限人数"
@@ -1719,7 +1793,12 @@ onBeforeUnmount(() => {
         </el-card>
       </template>
       <el-alert
-        v-if="!editing && !awaitingReview && !reviewState.pending"
+        v-if="
+          !editing &&
+          !awaitingReview &&
+          !reviewState.pending &&
+          !registrationIssue
+        "
         type="info"
         :closable="false"
         show-icon

@@ -52,6 +52,15 @@ class Publisher(Fixture):
         def ok(data):
             route.fulfill(status=200, json=dict(code=0, message="ok", data=data))
 
+        if self.mode == "filtered":
+            if url.path == f"/api/app/v1/my/managed-activities/{ID}":
+                return ok(dict(activity=dict(self.draft["instance"], id=ID, organizationId=ORG, statusCode="draft",
+                                             allocationModeCode="first_come", isPublicRegistration=False),
+                               initiator=dict(id=self.member), counts=dict(sessions=1),
+                               publishReview=dict(status=None)))
+            if url.path == EFFECTIVE + "/target":
+                self.targets.append("filtered")
+                return ok(dict(items=[]))
         if url.path == EFFECTIVE + "/target":
             target = self.target()
             if self.mode == "same-name-other-org":
@@ -425,6 +434,24 @@ def main():
         expect(opener).to_be_focused()
         assert len(f.previews) == 2 and not f.confirms and not f.unexpected and not errors
         print("PASS closed application target or preview blocks confirmation, fresh matching settings recover")
+        # The server filters inconsistent drafts before offering a direct publish target.
+        f.mode = "filtered"
+        for scope, mode, message in (("department", "open_apply", "申请入口已关闭"),
+                                     ("invitation", None, "未设置报名方式")):
+            d = f.draft["instance"]
+            d["visibilityCode"] = scope
+            if mode:
+                d["registrationModeCode"] = mode
+            else:
+                d.pop("registrationModeCode")
+            page.reload()
+            expect(page.get_by_text(message, exact=False).first).to_be_visible()
+            expect(page.get_by_role("button", name="编辑活动", exact=True)).to_be_enabled()
+            expect(page.get_by_role("button", name="核对并提交审核")).to_have_count(0)
+            expect(opener).to_have_count(0)
+            assert f.targets[-1] == "filtered" and len(f.previews) == 2 and not f.confirms
+        assert not f.unexpected and not errors
+        print("PASS filtered inconsistent draft has edit access without fallback submission")
         browser.close()
 
 

@@ -10,6 +10,7 @@ const props = defineProps<{
   organization?: string;
   inheritable?: boolean;
   firstCome?: boolean;
+  registrationIssue?: string;
   originalMode?: RegistrationMode | null;
 }>();
 const visibility = defineModel<ActivityVisibility>("visibility");
@@ -72,7 +73,9 @@ const scope = computed(() => {
           >暂停报名</el-radio
         >
       </el-radio-group>
-      <p v-if="problem" role="alert">{{ problem }}</p>
+      <p v-if="problem || registrationIssue" role="alert">
+        {{ problem || registrationIssue }}
+      </p>
       <p v-else-if="registration === 'open_apply'">
         可见范围内符合条件的队员可申请。{{
           firstCome
@@ -96,9 +99,11 @@ const scope = computed(() => {
       <strong>招募通知</strong>
       <p>
         保存和送审不会招募。{{
-          registration === "open_apply"
-            ? "发布时可能通知可见范围内的队员。收到通知不代表被邀请或录取。"
-            : "发布时是否招募以最终设置为准。"
+          registrationIssue
+            ? "请先核对报名方式。"
+            : registration === "open_apply"
+              ? "发布时可能通知可见范围内的队员。收到通知不代表被邀请或录取。"
+              : "发布时是否招募以最终设置为准。"
         }}
       </p>
     </div>

@@ -257,6 +257,51 @@ export function participationProblem(settings: {
   return "";
 }
 
+// 旧稿可以原样保存其他内容。只有在准备生效或送审时才要求报名设置完整。
+export function publishRegistrationProblem(
+  settings: Parameters<typeof participationProblem>[0]
+) {
+  if (
+    settings.visibilityCode === "invitation" &&
+    !settings.registrationModeCode
+  )
+    return "仅受邀人可见，但未设置报名方式。请编辑活动，选择「仅限邀请」并保存。";
+  if (
+    settings.isPublicRegistration === true &&
+    (settings.registrationModeCode === "admin_only" ||
+      settings.registrationModeCode === "paused")
+  )
+    return "报名方式与公开报名设置不一致，请编辑活动并核对报名方式。";
+  return participationProblem(settings);
+}
+
+export function simpleReviewProblem(
+  draft: AdminSimpleDraftResponseDto,
+  activity?: ManagedChangeState["activity"]
+) {
+  const settings = draft.instance;
+  // 简表可独立获权。空候选既可能是没有直发权，也可能是旧设置冲突。
+  if (typeof activity?.isPublicRegistration !== "boolean")
+    return publishRegistrationProblem(settings);
+  if (
+    activity.id !== draft.activityId ||
+    activity.statusCode !== "draft" ||
+    activity.organizationId !== draft.organizationId ||
+    (activity.visibilityCode ?? "internal") !==
+      (settings.visibilityCode ?? "internal") ||
+    (activity.registrationModeCode ?? null) !==
+      (settings.registrationModeCode ?? null)
+  )
+    return "两次读取的草稿设置不一致，请刷新状态后重新核对。";
+  if (
+    settings.registrationModeCode === "open_apply" &&
+    settings.visibilityCode !== "invitation" &&
+    !activity.isPublicRegistration
+  )
+    return "申请入口已关闭。请先选择「仅限邀请」并保存。如需重新开放，再编辑并选择「开放申请」。";
+  return publishRegistrationProblem(activity);
+}
+
 // 预览只给报名方式和公开招募标记，不包含资格、录取顺序或送达结果。
 function registrationName(mode: string | null) {
   switch (mode) {
@@ -359,7 +404,7 @@ export function checkPublishAudience(
     throw new PublishAudienceMismatch("无法核实活动的可见范围");
   if (target.visibilityCode !== (settings.visibilityCode ?? "internal"))
     throw new PublishAudienceMismatch("活动可见范围与草稿不一致");
-  const problem = participationProblem(target);
+  const problem = publishRegistrationProblem(target);
   if (problem) throw new PublishAudienceMismatch(problem);
   if (
     typeof target.isPublicRegistration !== "boolean" ||
