@@ -1,6 +1,10 @@
 import { optionLabel } from "@/srvf-kit/utils/option-label";
 import { bizErrorMessage } from "@/api/srvf-error";
-import { ref, computed, onMounted } from "vue";
+import {
+  displayTime,
+  beijingIso
+} from "@/views/srvf/activities-domain/activities/simple/state";
+import { ref, computed, onMounted, onScopeDispose, watch } from "vue";
 import dayjs, { type Dayjs } from "dayjs";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
@@ -23,7 +27,23 @@ function tokenColor(varName: string) {
     .trim();
 }
 
-/** 本地周一起点（不依赖 dayjs 全局 locale/周起点配置，自算，避免隐式假设）。 */
+// 日历选择的是年月日。只有请求边界和服务端时间点才需要转换。
+function beijingDay(instant: string) {
+  return displayTime(instant, "").slice(0, 10);
+}
+
+function monthBounds(date: Dayjs) {
+  return {
+    dateFrom: beijingIso(
+      date.startOf("month").format("YYYY-MM-DD") + "T00:00:00"
+    ),
+    dateTo: beijingIso(
+      date.endOf("month").format("YYYY-MM-DD") + "T23:59:59.999"
+    )
+  };
+}
+
+/** 北京日期的周一起点（不依赖 dayjs 全局 locale/周起点配置，自算，避免隐式假设）。 */
 function mondayOf(d: Dayjs) {
   const day = d.day(); // 0=周日..6=周六
   const diffToMonday = day === 0 ? 6 : day - 1;
@@ -44,6 +64,8 @@ async function fetchAllActivities(dateFrom: string, dateTo: string) {
  * 与既有 utils/hook.ts（审批横扫队列）职责分开，互不改动。
  */
 export function useWorkbenchDashboard() {
+  const today = dayjs(beijingDay(new Date().toISOString()));
+  const calendarDate = ref(today.toDate());
   const canReadMembers = hasPerms("member.read.record");
   const dict = useSrvfDictStoreHook();
 
@@ -52,9 +74,6 @@ export function useWorkbenchDashboard() {
   const monthActivityTotal = ref<number | null>(null);
 
   async function loadExtraKpis() {
-    const now = dayjs();
-    const monthStart = now.startOf("month").toISOString();
-    const monthEnd = now.endOf("month").toISOString();
     const tasks: Promise<void>[] = [];
     if (canReadMembers) {
       tasks.push(
@@ -68,7 +87,7 @@ export function useWorkbenchDashboard() {
       );
     }
     tasks.push(
-      getActivities({ dateFrom: monthStart, dateTo: monthEnd, pageSize: 1 })
+      getActivities({ ...monthBounds(today), pageSize: 1 })
         .then(({ code, data }) => {
           if (code === 0) monthActivityTotal.value = data.total;
         })
@@ -89,10 +108,10 @@ export function useWorkbenchDashboard() {
     try {
       const mondays: Dayjs[] = [];
       for (let i = TREND_WEEKS - 1; i >= 0; i--) {
-        mondays.push(mondayOf(dayjs().subtract(i, "week")));
+        mondays.push(mondayOf(today.subtract(i, "week")));
       }
-      const from = mondays[0].toISOString();
-      const to = dayjs().endOf("day").toISOString();
+      const from = beijingIso(mondays[0].format("YYYY-MM-DD") + "T00:00:00");
+      const to = beijingIso(today.format("YYYY-MM-DD") + "T23:59:59.999");
 
       const [items] = await Promise.all([
         fetchAllActivities(from, to),
@@ -124,7 +143,9 @@ export function useWorkbenchDashboard() {
       if (hasOther) seriesMap.set(OTHER_KEY, new Array(TREND_WEEKS).fill(0));
 
       for (const item of items) {
-        const key = mondayOf(dayjs(item.startAt)).format("YYYY-MM-DD");
+        const key = mondayOf(dayjs(beijingDay(item.startAt))).format(
+          "YYYY-MM-DD"
+        );
         const idx = bucketIndex.get(key);
         if (idx === undefined) continue; // 防御：查询范围外的数据不计入
         const seriesKey = topTypes.includes(item.activityTypeCode)
@@ -171,15 +192,39 @@ export function useWorkbenchDashboard() {
   const calendarActivities = ref<ActivityItem[]>([]);
   const calendarLoading = ref(false);
 
-  async function loadCalendarMonth(monthStart: Date | string) {
+  // 组件接收的是日历上的年月日，不能直接把当前时间点交给设备时区解释。
+  const calendarToday = ref(today.format("YYYY-MM-DD"));
+  function selectToday() {
+    calendarToday.value = beijingDay(new Date().toISOString());
+    calendarDate.value = dayjs(calendarToday.value).toDate();
+  }
+
+  // 跨北京零点只更新当天标记，不改变手选日期或触发查询。
+  let midnightTimer: number;
+  function updateTodayMarker() {
+    const now = new Date();
+    calendarToday.value = beijingDay(now.toISOString());
+    const tomorrow = dayjs(calendarToday.value)
+      .add(1, "day")
+      .format("YYYY-MM-DD");
+    const midnight = Date.parse(beijingIso(tomorrow + "T00:00:00"));
+    midnightTimer = window.setTimeout(
+      updateTodayMarker,
+      midnight - now.getTime()
+    );
+  }
+  onScopeDispose(() => window.clearTimeout(midnightTimer));
+
+  watch(
+    () => dayjs(calendarDate.value).format("YYYY-MM"),
+    () => loadCalendarMonth(calendarDate.value)
+  );
+
+  async function loadCalendarMonth(monthStart: Date) {
     calendarLoading.value = true;
     try {
-      const start = dayjs(monthStart).startOf("month");
-      const end = start.endOf("month");
-      const items = await fetchAllActivities(
-        start.toISOString(),
-        end.toISOString()
-      );
+      const { dateFrom, dateTo } = monthBounds(dayjs(monthStart));
+      const items = await fetchAllActivities(dateFrom, dateTo);
       calendarActivities.value = items;
     } catch (error: any) {
       message(bizErrorMessage(error, "加载活动日历失败"), {
@@ -193,7 +238,7 @@ export function useWorkbenchDashboard() {
   const activitiesByDate = computed(() => {
     const map = new Map<string, ActivityItem[]>();
     for (const item of calendarActivities.value) {
-      const key = dayjs(item.startAt).format("YYYY-MM-DD");
+      const key = beijingDay(item.startAt);
       const arr = map.get(key) ?? [];
       arr.push(item);
       map.set(key, arr);
@@ -206,9 +251,10 @@ export function useWorkbenchDashboard() {
   }
 
   onMounted(() => {
+    updateTodayMarker();
     loadExtraKpis();
     loadTrend();
-    loadCalendarMonth(new Date());
+    loadCalendarMonth(calendarDate.value);
   });
 
   return {
@@ -218,8 +264,10 @@ export function useWorkbenchDashboard() {
     trendLoading,
     trendWeeks,
     trendSeries,
+    calendarDate,
     calendarLoading,
     activitiesOnDate,
-    loadCalendarMonth
+    calendarToday,
+    selectToday
   };
 }

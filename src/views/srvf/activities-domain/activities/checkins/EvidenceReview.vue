@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
-import dayjs from "dayjs";
+import { displayTime } from "@/views/srvf/activities-domain/activities/simple/state";
 import { getActivityCheckIns } from "@/api/srvf-activity-checkin";
 import { getMyGlobalPermissions } from "@/api/srvf-authz";
 import { recentSessionEpoch } from "@/utils/auth";
@@ -113,14 +113,12 @@ async function review() {
         >
         <el-table-column label="签到时间" min-width="160"
           ><template #default="{ row }">{{
-            dayjs(row.checkInAt).format("YYYY-MM-DD HH:mm")
+            displayTime(row.checkInAt, "—")
           }}</template></el-table-column
         >
         <el-table-column label="签退时间" min-width="160"
           ><template #default="{ row }">{{
-            row.checkOutAt
-              ? dayjs(row.checkOutAt).format("YYYY-MM-DD HH:mm")
-              : "未记录"
+            displayTime(row.checkOutAt, "未记录")
           }}</template></el-table-column
         >
         <el-table-column label="核对原因" min-width="170"

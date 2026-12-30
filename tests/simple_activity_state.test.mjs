@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { simpleChangeChildren } from "../src/views/srvf/activities-domain/activities/simple/published-layout.ts";
 import {
-  canReadAdminDraft, useLegacyDraftEditor, departmentFieldsChanged, departmentEditAllowed, activityFields, activityChanges, canKeepPreviousPlace, sameFields, templateSettings, templateHasOverrides, beijingInput, beijingIso, timeProblem, fieldsFromDraft, placeLabel, saveBody,
+  canReadAdminDraft, useLegacyDraftEditor, departmentFieldsChanged, departmentEditAllowed, activityFields, activityChanges, canKeepPreviousPlace, sameFields, templateSettings, templateHasOverrides, beijingInput, beijingIso, displayTime, timeProblem, fieldsFromDraft, placeLabel, saveBody,
   matchesTarget, recoveryStore, canEditPrimaryPlace, policyLine, reviewLabel, simpleDraftSaveAccess
 } from "../src/views/srvf/activities-domain/activities/simple/state.ts";
 
@@ -56,6 +56,19 @@ test("原有修改权限不依赖可发起组织，两条路径都尊重只读�
       assert.equal(simpleDraftSaveAccess(blocked, access), null);
     }
   }
+});
+
+test("活动时间按北京时间跨年，报名审核保留秒，纯日期不换日", () => {
+  assert.equal(displayTime("2026-12-31T17:30:00Z"), "2027-01-01 01:30");
+  assert.equal(displayTime("2027-01-01T01:30:00+08:00"), "2027-01-01 01:30");
+  assert.equal(displayTime("2026-12-31T15:59:59.999Z", "—", "second"), "2026-12-31 23:59:59");
+  assert.equal(displayTime("2026-12-31T16:00:00Z"), "2027-01-01 00:00");
+  assert.equal(displayTime("2026-12-31"), "2026-12-31");
+  assert.equal(displayTime("2027-01-01", "—", "second"), "2027-01-01");
+  assert.equal(displayTime(null), "未设置");
+  assert.equal(displayTime(undefined, "未签退"), "未签退");
+  assert.equal(displayTime("", "未记录"), "未记录");
+  assert.equal(displayTime("invalid", "—"), "—");
 });
 
 test("Beijing timestamps round-trip independently of machine timezone, retaining milliseconds", () => {

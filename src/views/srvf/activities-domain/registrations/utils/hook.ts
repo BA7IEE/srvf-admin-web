@@ -1,5 +1,5 @@
 import { bizErrorMessage, businessMessage } from "@/api/srvf-error";
-import dayjs from "dayjs";
+import { displayTime } from "@/views/srvf/activities-domain/activities/simple/state";
 import { h, ref, reactive, computed, watch, onBeforeUnmount } from "vue";
 import { useRoute } from "vue-router";
 import type { PaginationProps } from "@pureadmin/table";
@@ -144,22 +144,19 @@ export function useRegistrations(externalActivityId: string) {
       label: "报名时间",
       prop: "registeredAt",
       minWidth: 170,
-      formatter: ({ registeredAt }) =>
-        registeredAt ? dayjs(registeredAt).format("YYYY-MM-DD HH:mm:ss") : "—"
+      formatter: ({ registeredAt }) => displayTime(registeredAt, "—", "second")
     },
     {
       label: "审核时间",
       prop: "reviewedAt",
       minWidth: 170,
-      formatter: ({ reviewedAt }) =>
-        reviewedAt ? dayjs(reviewedAt).format("YYYY-MM-DD HH:mm:ss") : "—"
+      formatter: ({ reviewedAt }) => displayTime(reviewedAt, "—", "second")
     },
     {
       label: "取消时间",
       prop: "cancelledAt",
       minWidth: 170,
-      formatter: ({ cancelledAt }) =>
-        cancelledAt ? dayjs(cancelledAt).format("YYYY-MM-DD HH:mm:ss") : "—"
+      formatter: ({ cancelledAt }) => displayTime(cancelledAt, "—", "second")
     },
     ...(hasAnyRowAction
       ? [

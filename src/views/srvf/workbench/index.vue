@@ -11,7 +11,8 @@ import { preferredQueue } from "./utils/queue-selection";
 import { useApprovalTodos } from "./utils/todos";
 import { computed, ref, watch, onMounted } from "vue";
 import { useRouter } from "vue-router";
-import { dayjs } from "element-plus";
+import { dayjs, useLocale, type CalendarInstance } from "element-plus";
+import { displayTime } from "@/views/srvf/activities-domain/activities/simple/state";
 import { useMediaQuery } from "@vueuse/core";
 import { PureTableBar } from "@/components/RePureTableBar";
 import { hasPerms } from "@/utils/auth";
@@ -61,13 +62,15 @@ const {
   trendLoading,
   trendWeeks,
   trendSeries,
+  calendarDate,
   calendarLoading,
   activitiesOnDate,
-  loadCalendarMonth
+  calendarToday,
+  selectToday
 } = useWorkbenchDashboard();
 
-const calendarDate = ref(new Date());
-watch(calendarDate, val => loadCalendarMonth(val));
+const calendar = ref<CalendarInstance>();
+const { t } = useLocale();
 
 function calendarDayLabel(day: string) {
   return day.split("-").slice(2).join("");
@@ -473,7 +476,7 @@ onMounted(selectQueue);
                   {{ regStatusMeta(row.statusCode).text }}
                 </el-tag>
                 <time v-if="row.registeredAt" :datetime="row.registeredAt">
-                  {{ dayjs(row.registeredAt).format("YYYY-MM-DD HH:mm") }}
+                  {{ displayTime(row.registeredAt, "—") }}
                 </time>
               </div>
             </div>
@@ -666,10 +669,43 @@ onMounted(selectQueue);
         <template #header>
           <div class="summary-title">活动日历</div>
         </template>
-        <el-calendar v-model="calendarDate" v-loading="calendarLoading">
+        <el-calendar
+          ref="calendar"
+          v-model="calendarDate"
+          v-loading="calendarLoading"
+        >
+          <template #header="{ date }">
+            <div class="el-calendar__title">{{ date }}</div>
+            <el-button-group>
+              <el-button
+                size="small"
+                @click="calendar?.selectDate('prev-month')"
+              >
+                {{ t("el.datepicker.prevMonth") }}
+              </el-button>
+              <el-button size="small" @click="selectToday">
+                {{ t("el.datepicker.today") }}
+              </el-button>
+              <el-button
+                size="small"
+                @click="calendar?.selectDate('next-month')"
+              >
+                {{ t("el.datepicker.nextMonth") }}
+              </el-button>
+            </el-button-group>
+          </template>
           <template #date-cell="{ data }">
             <div class="cal-cell">
-              <div class="cal-day">{{ calendarDayLabel(data.day) }}</div>
+              <div
+                class="cal-day"
+                :aria-current="
+                  data.type === 'current-month' && data.day === calendarToday
+                    ? 'date'
+                    : undefined
+                "
+              >
+                {{ calendarDayLabel(data.day) }}
+              </div>
               <div
                 v-if="activitiesOnDate(data.day).length"
                 class="cal-dots"
@@ -930,8 +966,23 @@ onMounted(selectQueue);
   padding: 2px 0;
 }
 
+/* 组件默认按设备日期着色。仅本日历改用北京日期标记，选中背景仍归用户选中的日期。 */
+:deep(.el-calendar-table td.is-today) {
+  color: inherit;
+}
+
 .cal-day {
+  width: 22px;
   font-size: 12px;
+  line-height: 22px;
+  text-align: center;
+}
+
+.cal-day[aria-current="date"] {
+  font-weight: 600;
+  color: var(--el-color-primary);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px currentcolor;
 }
 
 .cal-dots {

@@ -2,7 +2,7 @@ import { optionLabel } from "@/srvf-kit/utils/option-label";
 import { recoverEmptyPage } from "@/srvf-kit/utils/page-reads";
 import { registrationMemberName } from "@/srvf-kit/utils/member-label";
 import { bizErrorMessage } from "@/api/srvf-error";
-import dayjs from "dayjs";
+import { displayTime } from "@/views/srvf/activities-domain/activities/simple/state";
 import { ref, reactive, computed } from "vue";
 import { useRouter } from "vue-router";
 import type { PaginationProps } from "@pureadmin/table";
@@ -125,8 +125,7 @@ export function useApprovalRegistrations(
       prop: "registeredAt",
       minWidth: 165,
       align: "left",
-      formatter: ({ registeredAt }) =>
-        registeredAt ? dayjs(registeredAt).format("YYYY-MM-DD HH:mm") : "—"
+      formatter: ({ registeredAt }) => displayTime(registeredAt, "—")
     },
     {
       label: "操作",

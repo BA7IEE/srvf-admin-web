@@ -1,6 +1,6 @@
 import { optionLabel } from "@/srvf-kit/utils/option-label";
 import { bizErrorMessage } from "@/api/srvf-error";
-import dayjs from "dayjs";
+import { displayTime } from "@/views/srvf/activities-domain/activities/simple/state";
 import { ref, reactive, computed } from "vue";
 import type { PaginationProps } from "@pureadmin/table";
 import { message } from "@/utils/message";
@@ -66,15 +66,13 @@ export function useMemberRegistrations(memberId: string) {
       label: "报名时间",
       prop: "registeredAt",
       minWidth: 165,
-      formatter: ({ registeredAt }) =>
-        registeredAt ? dayjs(registeredAt).format("YYYY-MM-DD HH:mm") : "—"
+      formatter: ({ registeredAt }) => displayTime(registeredAt, "—")
     },
     {
       label: "审核时间",
       prop: "reviewedAt",
       minWidth: 165,
-      formatter: ({ reviewedAt }) =>
-        reviewedAt ? dayjs(reviewedAt).format("YYYY-MM-DD HH:mm") : "—"
+      formatter: ({ reviewedAt }) => displayTime(reviewedAt, "—")
     }
   ];
 

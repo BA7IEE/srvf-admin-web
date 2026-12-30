@@ -1,4 +1,4 @@
-import dayjs from "dayjs";
+import { displayTime } from "@/views/srvf/activities-domain/activities/simple/state";
 import { ref, computed } from "vue";
 import { message } from "@/utils/message";
 import { hasPerms } from "@/utils/auth";
@@ -87,8 +87,7 @@ export function useActivityFeedbacks(externalActivityId: string) {
       label: "评价时间",
       prop: "createdAt",
       minWidth: 160,
-      formatter: ({ createdAt }) =>
-        createdAt ? dayjs(createdAt).format("YYYY-MM-DD HH:mm") : "—"
+      formatter: ({ createdAt }) => displayTime(createdAt, "—")
     }
   ];
 

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as vue from "vue";
+import { displayTime } from "../src/views/srvf/activities-domain/activities/simple/state.ts";
 import ts from "typescript";
 import { createAdminClient } from "../.generated/admin/client.ts";
 import { forEachVisible } from "../src/srvf-kit/utils/page-reads.ts";
@@ -101,7 +102,7 @@ function mount(stage, outcome, receiptOverrides = {}) {
     "@/utils/message": { message: () => {} },
     "../utils/todos": { useApprovalTodos: () => ({ refresh: () => {} }) },
     "@/srvf-kit/utils/page-reads": { forEachVisible },
-    "element-plus": {},
+    "@/views/srvf/activities-domain/activities/simple/state": { displayTime },
     "@/api/srvf-error": { bizErrorMessage: (_e, f) => f },
     "@/api/srvf-settlement-review": client,
     "@/utils/auth": { hasPerms: () => true },

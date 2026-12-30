@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import ts from "typescript";
 import * as vue from "vue";
+import { displayTime } from "../src/views/srvf/activities-domain/activities/simple/state.ts";
 import { createAdminClient } from "../.generated/admin/client.ts";
 import * as errors from "../src/api/srvf-error.ts";
 
@@ -49,7 +50,7 @@ function mount(t, canRead = true) {
   const modules = {
     vue: { ...vue, onBeforeUnmount: fn => (unmount = fn) },
     "vue-router": { useRoute: () => route },
-    dayjs: {},
+    "@/views/srvf/activities-domain/activities/simple/state": { displayTime },
     "element-plus": {},
     "@pureadmin/utils": { downloadByData: (...args) => files.push(args) },
     "@/utils/message": { message: (...args) => messages.push(args) },
