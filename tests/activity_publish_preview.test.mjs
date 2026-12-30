@@ -406,3 +406,75 @@ test("旧稿未知或特殊报名方式不猜开放，修改说明不重置授�
     );
   }
 });
+
+test("空候选不能代替送审校验，仅受邀旧稿须明确报名方式", () => {
+  const settings = {
+    visibilityCode: "invitation",
+    isPublicRegistration: false
+  };
+  for (const registrationModeCode of [null, undefined, ""]) {
+    const saved = { ...settings, registrationModeCode };
+    assert.match(state.publishRegistrationProblem(saved), /未设置.*仅限邀请/);
+    assert.equal(state.participationProblem(saved), "");
+    for (const visibilityCode of ["department", "internal"])
+      assert.equal(
+        state.publishRegistrationProblem({ ...saved, visibilityCode }),
+        ""
+      );
+  }
+  for (const registrationModeCode of [
+    "invitation_only",
+    "paused",
+    "admin_only"
+  ])
+    assert.equal(
+      state.publishRegistrationProblem({ ...settings, registrationModeCode }),
+      ""
+    );
+});
+
+test("送审比对本人管理详情与简表，不以空候选或简表缺字段推断关闭", () => {
+  const instance = {
+    visibilityCode: "department",
+    registrationModeCode: "open_apply"
+  };
+  const d = { activityId: "aid", organizationId: "org", instance };
+  const a = {
+    id: d.activityId,
+    organizationId: d.organizationId,
+    statusCode: "draft",
+    ...instance
+  };
+  assert.equal(state.simpleReviewProblem(d), "");
+  assert.equal(state.simpleReviewProblem(d, a), "");
+  assert.equal(
+    state.simpleReviewProblem(d, { ...a, isPublicRegistration: true }),
+    ""
+  );
+  assert.match(
+    state.simpleReviewProblem(d, { ...a, isPublicRegistration: false }),
+    /申请入口已关闭/
+  );
+  for (const change of [
+    { id: "other" },
+    { organizationId: "another" },
+    { visibilityCode: "internal" },
+    { registrationModeCode: "paused" },
+    { statusCode: "published" }
+  ])
+    assert.match(
+      state.simpleReviewProblem(d, {
+        ...a,
+        ...change,
+        isPublicRegistration: false
+      }),
+      /刷新/
+    );
+  assert.match(
+    state.simpleReviewProblem({
+      ...d,
+      instance: { visibilityCode: "invitation" }
+    }),
+    /仅限邀请/
+  );
+});

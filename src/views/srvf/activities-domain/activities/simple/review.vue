@@ -14,6 +14,10 @@ import {
   ref,
   watch
 } from "vue";
+import {
+  getManagedChangeState,
+  type ManagedChangeState
+} from "@/api/srvf-activity-publish-review";
 import { getAdminMe } from "@/api/user";
 import {
   bizErrorMessage as commonErrorMessage,
@@ -28,7 +32,7 @@ import {
   displayTime,
   draftPoint,
   draftRegistration,
-  participationProblem,
+  simpleReviewProblem,
   policyLine,
   reviewLabel,
   placeDetail,
@@ -55,6 +59,7 @@ const props = defineProps<{
   userId: string;
   memberId: string;
   canSubmit: boolean;
+  verifyRegistration: boolean;
   canEdit: boolean;
   organizationName: string;
   editing: boolean;
@@ -62,6 +67,7 @@ const props = defineProps<{
   accountInvalid: boolean;
 }>();
 const emit = defineEmits<{
+  registration: [activity: ManagedChangeState["activity"]];
   updated: [draft: AdminSimpleDraftResponseDto];
   result: [element: HTMLElement];
   edit: [];
@@ -225,6 +231,11 @@ async function readCurrent() {
     throw error;
   });
   ensureActive();
+  // 只在本人新送审时复核管理详情。待核操作与原回执沿用原版本。
+  const managed =
+    props.verifyRegistration && opened.value && !pending.value
+      ? await getManagedChangeState(activityId)
+      : undefined;
   await verifyIdentity();
   if (round !== readGeneration || activityId !== props.draft.activityId)
     throw new Error("活动上下文已变化，请重新打开草稿。");
@@ -236,6 +247,32 @@ async function readCurrent() {
       props.draft.review?.status !== data.review?.status)
   )
     notice.value = "";
+  if (
+    managed &&
+    !pending.value &&
+    opened.value &&
+    data.review?.status !== "pending"
+  ) {
+    const detail = managed.data;
+    if (
+      managed.code !== 0 ||
+      detail?.activity?.id !== activityId ||
+      detail.initiator?.id !== props.memberId
+    ) {
+      invalid.value = true;
+      preview.value = null;
+      emit("ownerChanged");
+      throw new Error("无法确认草稿归属");
+    }
+    if (typeof detail.activity.isPublicRegistration !== "boolean")
+      throw new Error("未能重新核对报名设置");
+    emit("registration", detail.activity);
+    if (simpleReviewProblem(data, detail.activity)) {
+      closePendingCheck();
+      emit("updated", data);
+      return data;
+    }
+  }
   emit("updated", data);
   reconcileProgress(data);
   return data;
@@ -327,7 +364,7 @@ async function refreshStatus() {
 }
 function submissionIssues(current: AdminSimpleDraftResponseDto) {
   const problems = reviewIssues(current, locationError);
-  const conflict = participationProblem(current.instance);
+  const conflict = simpleReviewProblem(current);
   if (conflict) problems.push(conflict);
   return problems;
 }

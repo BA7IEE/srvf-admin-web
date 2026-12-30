@@ -11,6 +11,7 @@ defineProps<{
   organization?: string;
   originalMode?: DraftFields["registrationModeCode"] | null;
   firstCome?: boolean;
+  registrationIssue?: string;
   simple?: boolean;
   disabled?: boolean;
   lockPlace?: boolean;
@@ -118,6 +119,7 @@ function selectLocation(value: LocationSelection) {
     v-model:visibility="fields.visibilityCode"
     :organization="organization"
     :original-mode="originalMode"
+    :registration-issue="registrationIssue"
     :first-come="firstCome"
   />
   <ActivityInstanceSettings
