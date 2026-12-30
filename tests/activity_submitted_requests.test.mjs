@@ -8,6 +8,7 @@ import {
   sameRequest,
   submissionLabel,
   withdrawalJournal,
+  withdrawalRejection,
   withdrawalFeedback
 } from "../src/views/srvf/activities-domain/activities/submitted/state.ts";
 
@@ -313,3 +314,46 @@ for (const [scenario, left, right, expected] of [
     }
   });
 }
+
+test("同一份申请再次被拒不能抹去上次待核，完整回执才可确认", () => {
+  for (const decision of ["expired", "denied", "old", "missing", "resolved"]) {
+    for (const rows of [[review], [newer], []]) {
+      const result = withdrawalFeedback(
+        decision,
+        review,
+        rows,
+        rows.length,
+        true
+      );
+      assert.equal(result.heading, "撤回结果待核对");
+      assert.match(result.text, /上次/);
+      assert.equal(
+        result.text.includes("登录状态已失效"),
+        decision === "expired"
+      );
+      assert.ok(!result.success);
+    }
+  }
+  assert.equal(withdrawalFeedback("ack", review, [], 0, true).success, true);
+  assert.match(
+    withdrawalFeedback("expired", review, [review], 1).heading,
+    /登录状态已失效/
+  );
+});
+
+test("只按撤回本身的 HTTP 状态和原始业务码同判，矛盾或不全保留待核", () => {
+  for (const [status, code, expected] of [
+    [401, 40100, "expired"],
+    [403, 30100, "denied"],
+    [409, 20033, "resolved"],
+    [404, 20004, "missing"],
+    [404, 40400, "old"]
+  ]) {
+    assert.equal(withdrawalRejection(status, code, false), expected);
+    assert.equal(withdrawalRejection(status, code, true), "unknown");
+    for (const invalid of [0, null, undefined, String(code), 99999])
+      assert.equal(withdrawalRejection(status, invalid, false), "unknown");
+    for (const wrong of [200, 204, 503, status === 401 ? 403 : 401])
+      assert.equal(withdrawalRejection(wrong, code, false), "unknown");
+  }
+});

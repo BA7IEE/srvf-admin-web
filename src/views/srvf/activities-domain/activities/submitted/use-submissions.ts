@@ -8,6 +8,7 @@ import { useEventListener } from "@vueuse/core";
 import { getAdminMe } from "@/api/user";
 import { bizErrorMessage } from "@/api/srvf-error";
 import {
+  WithdrawalResponseError,
   getMySubmittedRequests,
   withdrawMySubmittedRequest
 } from "@/api/srvf-my-activity-publish-review";
@@ -25,6 +26,7 @@ import {
   receiptMatches,
   sameRequest,
   withdrawalFeedback,
+  withdrawalRejection,
   type Feedback,
   type Decision,
   withdrawalJournal,
@@ -271,18 +273,11 @@ export function useSubmissions() {
           decision,
           item,
           data.items,
-          data.total
+          data.total,
+          previous
         );
         result.value = status;
         feedbackFor.value = item;
-        if (!previous && decision !== "unknown" && decision !== "ack") {
-          try {
-            journal().clear(item);
-            readAttempts();
-          } catch {
-            storageError.value = true;
-          }
-        }
       }
     } catch (error) {
       if (!valid()) return;
@@ -419,7 +414,6 @@ export function useSubmissions() {
       }
       sent = true;
       const reply = await withdrawMySubmittedRequest(item.id, item.activityId);
-      checkSession(reply?.code);
       if (current() && reply?.code === 0 && receiptMatches(item, reply.data)) {
         decision = "ack";
         const original = pending.value.find(row => sameRequest(row, item));
@@ -432,8 +426,14 @@ export function useSubmissions() {
         }
       }
     } catch (error) {
-      decision = errorKind(error);
+      if (error instanceof WithdrawalResponseError)
+        decision = withdrawalRejection(
+          error.status,
+          error.code,
+          error.hasResult
+        );
       if (!sent && current()) {
+        decision = errorKind(error);
         if (decision === "denied" || decision === "expired") reject(decision);
         else
           reject(
@@ -443,6 +443,15 @@ export function useSubmissions() {
       }
     } finally {
       if (current() && sent) {
+        // 明确拒绝只能结清这一笔。后续查单是否成功，不能改变撤回本身的结论。
+        if (!previous && decision !== "unknown" && decision !== "ack") {
+          try {
+            journal().clear(item);
+            readAttempts();
+          } catch {
+            storageError.value = true;
+          }
+        }
         if (decision === "old") unsupported.value = true;
         await read({ decision, item, previous });
       }

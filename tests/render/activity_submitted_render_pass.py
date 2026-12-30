@@ -48,6 +48,8 @@ class Submitted(Fixture):
                 self.pages.append(page)
             else:
                 self.comparisons.append(page)
+            if self.mode == "lost" and len(self.posts) == 2 and len(self.pages) == 3:
+                return route.fulfill(json={"code": 40100})
             if self.mode == "offline-list":
                 return route.fulfill(status=503, json={"code": 50300})
             data = dict(items=self.pending[(page-1)*size:page*size], total=len(self.pending),
@@ -55,6 +57,12 @@ class Submitted(Fixture):
             return route.fulfill(json={"code": 0, "data": data})
         assert req.method == "POST" and not url.query
         self.posts.append((url.path, req.post_data_json))
+        if self.mode == "lost":
+            return route.abort("connectionreset")
+        if self.mode == "wrong-code":
+            return route.fulfill(status=401, json={"code": 99999})
+        if self.mode == "wrong-status":
+            return route.fulfill(json={"code": 40100})
         if self.mode == "expired":
             return route.fulfill(status=401, json={"code": 40100})
         if self.mode == "moved":
@@ -312,6 +320,63 @@ def verify_across_pages(page, fixture):
     assert last in fixture.pending and not fixture.unexpected
 
 
+def verify_recovery(page, fixture):
+    enter(page)
+    rows = page.get_by_test_id("submitted-row")
+    panel = page.get_by_test_id("submitted-requests")
+    dialog = page.get_by_role("dialog", name="核对送审申请")
+    result = panel.locator(".submitted-result")
+    first, other = fixture.pending
+    shortcut = button(panel, "查看原申请")
+    original = button(rows.first, "查看")
+    second = button(rows.last, "查看")
+    fixture.mode = "lost"
+    for count in (1, 2):
+        original.press("Enter")
+        expect(dialog).to_contain_text(first["title"])
+        if count == 2:
+            expect(dialog).to_contain_text("上次撤回结果仍待核对")
+        button(dialog, "确认撤回").press("Enter")
+        expect(dialog).to_have_count(0)
+        expect(panel).to_contain_text("撤回结果待核对" if count == 1 else "登录状态已失效")
+        assert fixture.posts == [target(first)] * count
+    button(panel, "重新读取").click()
+    expect(result).to_contain_text("撤回结果待核对")
+    for link, row in [(shortcut, first), (original, first), (second, other)]:
+        for mouse in (True, False):
+            if mouse:
+                link.click()
+            else:
+                link.press("Enter")
+            expect(dialog).to_contain_text(row["title"])
+            back = button(dialog, "返回列表")
+            expect(back).to_be_focused()
+            if mouse:
+                back.click()
+            else:
+                page.keyboard.press("Escape")
+            expect(dialog).to_have_count(0)
+            expect(link).to_be_focused()
+    assert fixture.pages == [1] * 4 and fixture.posts == [target(first)] * 2
+    assert not fixture.effects
+    for count, mode in enumerate(("expired", "wrong-code", "wrong-status"), 3):
+        fixture.mode = mode
+        link = shortcut if mode == "expired" else second
+        link.press("Enter")
+        button(dialog, "确认撤回").press("Enter")
+        expect(dialog).to_have_count(0)
+        expect(result).to_contain_text("撤回结果待核对")
+        if mode == "expired":
+            expect(result).to_contain_text("登录状态已失效")
+        else:
+            expect(result).not_to_contain_text("登录状态已失效")
+        page.reload()
+        expect(result).to_contain_text("撤回结果待核对")
+        expect(shortcut).to_have_count(1 if mode == "expired" else 2)
+        assert fixture.posts == [target(first)] * 3 + [target(other)] * (count-3)
+        assert not fixture.effects and not fixture.unexpected
+
+
 def main():
     fixture = Submitted()
     with sync_playwright() as p:
@@ -345,6 +410,18 @@ def main():
             assert not errors, errors
             print("PASS across pages", receipt.pages, receipt.comparisons, len(receipt.posts),
                   len(receipt.effects))
+            context.close()
+            recovery = Submitted()
+            context = browser.new_context(viewport={"width": 1280, "height": 800},
+                                          service_workers="block")
+            context.route("**/*", recovery.route)
+            page = context.new_page()
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.on("console", lambda msg: errors.append(msg.text)
+                    if msg.type == "error" and not msg.text.startswith("Failed to load resource") else None)
+            verify_recovery(page, recovery)
+            assert not errors, errors
+            print("PASS recovery", recovery.pages, len(recovery.posts), len(recovery.effects))
         finally:
             browser.close()
 

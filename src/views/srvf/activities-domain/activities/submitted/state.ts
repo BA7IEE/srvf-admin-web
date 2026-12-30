@@ -190,11 +190,27 @@ export type Decision =
   | "old";
 export type Feedback = { heading: string; text: string; success?: boolean };
 
+// 单有 HTTP 状态、单有业务码或拒绝同时带有结果，都不足以清除待核记录。
+export function withdrawalRejection(
+  status: number,
+  code: unknown,
+  hasResult: boolean
+): Decision {
+  if (hasResult) return "unknown";
+  if (status === 401 && code === 40100) return "expired";
+  if (status === 403 && code === 30100) return "denied";
+  if (status === 409 && code === 20033) return "resolved";
+  if (status === 404 && code === 20004) return "missing";
+  if (status === 404 && code === 40400) return "old";
+  return "unknown";
+}
+
 export function withdrawalFeedback(
   decision: Decision,
   item: Attempt,
   rows: Submission[],
-  total: number
+  total: number,
+  previous = false
 ): Feedback {
   const name = submissionLabel(item);
   const active = rows.some(row => sameRequest(row, item));
@@ -217,6 +233,26 @@ export function withdrawalFeedback(
         name +
         "。已收到撤回回执，清单仍显示审核中。请刷新清单核对，无需再次撤回。"
     };
+  if (previous && decision !== "unknown") {
+    const reason = {
+      expired: "本次撤回时登录状态已失效，未自动重发。",
+      denied: "本次没有撤回资格，请核对登录身份和队员资格。",
+      old: "当前服务暂不支持撤回，请联系管理员。",
+      missing: "本次未找到原申请。",
+      resolved: "本次无法撤回这一版。"
+    }[decision];
+    return {
+      heading: "撤回结果待核对",
+      text:
+        reason +
+        "上次撤回的结果仍未确认。" +
+        (active
+          ? "清单仍显示这份申请正在审核。"
+          : total > rows.length
+            ? "请翻页查找或刷新列表。"
+            : "请向审核人核实。")
+    };
+  }
   if (decision === "old")
     return {
       heading: "当前服务暂不支持撤回",

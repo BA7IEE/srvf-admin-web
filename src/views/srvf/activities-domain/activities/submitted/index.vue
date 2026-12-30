@@ -197,11 +197,12 @@ async function confirmWithdrawal() {
   returnToRow = false;
   safeFocus();
   await withdraw(item);
-  if (current()) closing.value = true;
+  if (current() && selected.value === item) closing.value = true;
 }
 
 watch(problem, value => {
-  if (value && selected.value) {
+  // 撤回和随后的查单由同一次确认负责关窗，避免失效提示先还焦再锁住下次打开。
+  if (value && selected.value && !writing.value) {
     returnToRow = false;
     closing.value = true;
   }
@@ -408,7 +409,7 @@ async function restore() {
     >
       <div class="withdraw-summary">
         <p v-if="concealed || problem" role="status">正在核对当前身份…</p>
-        <template v-else>
+        <template v-else-if="selected">
           <h3>{{ title(selected) }}</h3>
           <strong>{{ submissionLabel(selected) }}</strong>
           <p>提交于 {{ time(selected.submittedAt) }}（北京时间）</p>
