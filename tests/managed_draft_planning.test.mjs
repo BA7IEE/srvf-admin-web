@@ -109,7 +109,8 @@ async function fixture({
     },
     "element-plus": {
       ElMessageBox: {
-        confirm: async () => {
+        confirm: async (content, title, options) => {
+          ctx.dialogOptions = options;
           calls.push(["confirm"]);
           ctx.onConfirm?.();
           return !ctx.cancel;
@@ -508,4 +509,40 @@ test("整稿迟回离开原活动、错活动和确认后撤权均不发请求",
     assert.deepEqual(calls, kind === "revoked" ? [["confirm"]] : []);
     if (kind !== "leave") assert.equal(events.at(-1)[0], "invalidate");
   }
+});
+
+test("送审初始焦点避开确认按钮，取消后回到入口且没有提交", async () => {
+  const { editor, ctx } = await fixture();
+  ctx.cancel = true;
+  let returned = 0;
+  await editor.perform("submit", {
+    currentTarget: {
+      isConnected: true,
+      focus() {
+        returned++;
+      }
+    }
+  });
+  assert.equal(ctx.dialogOptions.autofocus, false);
+  assert.equal(ctx.dialogOptions.customClass, "managed-review-dialog");
+  assert.equal(returned, 1);
+  assert.equal(ctx.requests.length, 0);
+});
+test("弹窗内按住回车不能连续激活，松开后单次回车和滚动键仍可用", () => {
+  const dialog = new EventTarget();
+  const body = { closest: () => dialog, focus() {} };
+  const detach = proofLogic.protectReviewKeys(body);
+  const press = (key, repeat) => {
+    const event = Object.assign(new Event("keydown", { cancelable: true }), {
+      key,
+      repeat
+    });
+    return dialog.dispatchEvent(event);
+  };
+  assert.equal(press("Enter", true), false);
+  assert.equal(press("Enter", false), true);
+  assert.equal(press("PageDown", true), true);
+  assert.equal(press("Escape", false), true);
+  detach();
+  assert.equal(press("Enter", true), true);
 });

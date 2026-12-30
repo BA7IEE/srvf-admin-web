@@ -411,7 +411,8 @@ async function saveLocation() {
   if (result.code !== 0 || result.data.sessionId !== row.sessionId)
     throw new DraftIssue("请刷新核对场次地点。");
 }
-async function confirmPublication() {
+async function confirmPublication(trigger?: HTMLElement) {
+  let restoreFocus = false;
   busy.value = true;
   error.value = notice.value = "";
   let sent = false;
@@ -453,11 +454,15 @@ async function confirmPublication() {
       h(ManagedReviewContents, { draft, proof }),
       attempt.retry ? "核对上次送审内容" : "提交发布审核",
       {
+        autofocus: false,
+        showClose: false,
+        customClass: "managed-review-dialog",
         confirmButtonText: attempt.retry ? "按原操作重试" : "确认提交",
         cancelButtonText: "再检查一下",
         closeOnClickModal: false
       }
     ).catch(() => false);
+    restoreFocus = !confirmed;
     if (!confirmed || !active || !editable.value) return;
     const [latest] = await Promise.all([current(), checkCreationScope()]);
     if (!active || !editable.value) return;
@@ -553,9 +558,16 @@ async function confirmPublication() {
     }
   } finally {
     busy.value = false;
+    if (restoreFocus && trigger) {
+      await nextTick();
+      if (active && trigger.isConnected) trigger.focus();
+    }
   }
 }
-async function perform(kind: "save" | "submit" | "position") {
+async function perform(
+  kind: "save" | "submit" | "position",
+  event?: MouseEvent
+) {
   if (busy.value || !editable.value) return;
   if (kind === "submit") {
     if (
@@ -568,7 +580,7 @@ async function perform(kind: "save" | "submit" | "position") {
       return;
     error.value = publishRegistrationProblem(activity.value);
     if (error.value) return;
-    return confirmPublication();
+    return confirmPublication(event?.currentTarget as HTMLElement | undefined);
   }
   busy.value = true;
   error.value = notice.value = "";
@@ -1054,7 +1066,8 @@ async function refresh() {
         "
         :disabled="needsProtection || !total || !ready"
         type="primary"
-        @click="perform('submit')"
+        @keydown.enter="$event.repeat && $event.preventDefault()"
+        @click="perform('submit', $event)"
         >提交发布审核</el-button
       >
       <el-button :disabled="busy" @click="refresh">刷新状态</el-button>

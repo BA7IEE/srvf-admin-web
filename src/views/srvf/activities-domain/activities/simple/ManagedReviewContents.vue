@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from "vue";
+import { protectReviewKeys } from "./managed-confirmation";
 import type {
   ManagedChangeState,
   ManagedReviewProof
@@ -18,6 +20,12 @@ const props = defineProps<{
   draft: ManagedChangeState;
   proof: ManagedReviewProof;
 }>();
+const bodyRef = ref<HTMLElement>();
+let detach: (() => void) | undefined;
+onMounted(() => {
+  if (bodyRef.value) detach = protectReviewKeys(bodyRef.value);
+});
+onBeforeUnmount(() => detach?.());
 const a = props.draft.activity;
 const ruleNames = {
   grade: "等级",
@@ -43,7 +51,12 @@ const limit = (value?: number | null) =>
   value == null ? "不限名额" : value + " 人";
 </script>
 <template>
-  <section tabindex="0" aria-label="本次送审内容" class="review-body">
+  <section
+    ref="bodyRef"
+    tabindex="0"
+    aria-label="本次送审内容"
+    class="review-body"
+  >
     <h3>{{ a.title }}</h3>
     <p>
       {{ displayTime(a.startAt) }} 至 {{ displayTime(a.endAt) }} ·
@@ -133,11 +146,15 @@ const limit = (value?: number | null) =>
 </template>
 <style scoped>
 .review-body {
-  max-height: 55vh;
+  max-height: min(55vh, calc(100dvh - 180px));
   padding-right: 6px;
   overflow: auto;
   line-height: 1.65;
   overflow-wrap: anywhere;
+}
+
+:global(.managed-review-dialog .el-message-box__btns .el-button) {
+  min-height: 44px;
 }
 
 h3 {

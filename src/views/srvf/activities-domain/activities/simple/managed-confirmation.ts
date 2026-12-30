@@ -97,3 +97,25 @@ export function reviewAttempt(
     }
   };
 }
+
+// 仅作用于这次核对弹窗。按住入口回车时，重复事件可能落到刚挂载的确认按钮。
+export function protectReviewKeys(body: HTMLElement) {
+  const dialog = body.closest<HTMLElement>(".managed-review-dialog");
+  const readFirst = () => {
+    queueMicrotask(() => {
+      if (dialog && document.activeElement === dialog) body.focus();
+    });
+  };
+  const blockRepeat = (event: KeyboardEvent) => {
+    if (event.key === "Enter" && event.repeat) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+  dialog?.addEventListener("focus", readFirst, { once: true });
+  dialog?.addEventListener("keydown", blockRepeat, { capture: true });
+  return () => {
+    dialog?.removeEventListener("focus", readFirst);
+    dialog?.removeEventListener("keydown", blockRepeat, { capture: true });
+  };
+}
