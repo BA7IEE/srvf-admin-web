@@ -23,7 +23,6 @@ import {
   activityListQuery,
   activityListState
 } from "./utils/list-context";
-import dayjs from "dayjs";
 import { message } from "@/utils/message";
 import { hasPerms, recentSessionEpoch } from "@/utils/auth";
 import { PureTableBar } from "@/components/RePureTableBar";
@@ -201,7 +200,7 @@ const draftState = ref<"pending" | "editable" | "unknown">("unknown");
 const detailFailure = ref("");
 
 function formatTime(value?: string | null) {
-  return value ? dayjs(value).format("YYYY-MM-DD HH:mm") : "—";
+  return displayTime(value, "—");
 }
 
 function allocationText(code: string) {

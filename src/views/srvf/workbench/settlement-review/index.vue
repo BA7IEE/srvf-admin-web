@@ -13,7 +13,7 @@ import { message } from "@/utils/message";
 import { useApprovalTodos } from "../utils/todos";
 import { forEachVisible } from "@/srvf-kit/utils/page-reads";
 import type { AxiosError } from "axios";
-import { dayjs } from "element-plus";
+import { displayTime } from "@/views/srvf/activities-domain/activities/simple/state";
 import { bizErrorMessage, businessMessage } from "@/api/srvf-error";
 import {
   canEditContribution,
@@ -193,8 +193,7 @@ const dialogOpen = computed({
 
 const stageName = (value: SettlementStage) =>
   value === "first" ? "首审" : "终审";
-const formatDate = (value?: string | null) =>
-  value ? dayjs(value).format("YYYY-MM-DD HH:mm") : "—";
+const formatDate = (value?: string | null) => displayTime(value, "—");
 const timeLabels: Record<string, string> = {
   volunteer_service: "志愿服务",
   training: "培训",

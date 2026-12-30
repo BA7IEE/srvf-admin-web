@@ -1,4 +1,4 @@
-import dayjs from "dayjs";
+import { displayTime } from "@/views/srvf/activities-domain/activities/simple/state";
 import { hasPerms } from "@/utils/auth";
 import { useSrvfList } from "@/srvf-kit";
 import {
@@ -43,15 +43,13 @@ export function useActivityCheckIns(externalActivityId: string) {
       label: "签到时间",
       prop: "checkInAt",
       minWidth: 160,
-      formatter: ({ checkInAt }) =>
-        checkInAt ? dayjs(checkInAt).format("YYYY-MM-DD HH:mm") : "—"
+      formatter: ({ checkInAt }) => displayTime(checkInAt, "—")
     },
     {
       label: "签退时间",
       prop: "checkOutAt",
       minWidth: 160,
-      formatter: ({ checkOutAt }) =>
-        checkOutAt ? dayjs(checkOutAt).format("YYYY-MM-DD HH:mm") : "未签退"
+      formatter: ({ checkOutAt }) => displayTime(checkOutAt, "未签退")
     },
     {
       // 只给距离不给坐标是后端的安全设计,页头已说明

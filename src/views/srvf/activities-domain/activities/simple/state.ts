@@ -127,8 +127,16 @@ export function beijingInput(iso: string | null) {
 export function beijingIso(input: string) {
   return new Date(`${input}+08:00`).toISOString();
 }
-export function displayTime(iso: string | null) {
-  return iso ? beijingInput(iso).slice(0, 16).replace("T", " ") : "未设置";
+export function displayTime(
+  iso: string | null | undefined,
+  empty = "未设置",
+  precision: "minute" | "second" = "minute"
+) {
+  if (!iso || !Number.isFinite(Date.parse(iso))) return empty;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  return beijingInput(iso)
+    .slice(0, precision === "second" ? 19 : 16)
+    .replace("T", " ");
 }
 
 export function timeProblem(start: string, end: string, deadline = "") {

@@ -12,6 +12,7 @@ import { useApprovalTodos } from "./utils/todos";
 import { computed, ref, watch, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { dayjs } from "element-plus";
+import { displayTime } from "@/views/srvf/activities-domain/activities/simple/state";
 import { useMediaQuery } from "@vueuse/core";
 import { PureTableBar } from "@/components/RePureTableBar";
 import { hasPerms } from "@/utils/auth";
@@ -61,12 +62,12 @@ const {
   trendLoading,
   trendWeeks,
   trendSeries,
+  calendarDate,
   calendarLoading,
   activitiesOnDate,
   loadCalendarMonth
 } = useWorkbenchDashboard();
 
-const calendarDate = ref(new Date());
 watch(calendarDate, val => loadCalendarMonth(val));
 
 function calendarDayLabel(day: string) {
@@ -473,7 +474,7 @@ onMounted(selectQueue);
                   {{ regStatusMeta(row.statusCode).text }}
                 </el-tag>
                 <time v-if="row.registeredAt" :datetime="row.registeredAt">
-                  {{ dayjs(row.registeredAt).format("YYYY-MM-DD HH:mm") }}
+                  {{ displayTime(row.registeredAt, "—") }}
                 </time>
               </div>
             </div>

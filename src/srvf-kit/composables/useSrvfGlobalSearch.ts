@@ -1,6 +1,6 @@
 import { ref, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
-import dayjs from "dayjs";
+import { displayTime } from "@/views/srvf/activities-domain/activities/simple/state";
 import { useDebounceFn } from "@vueuse/core";
 import { loadSearchGroup } from "./global-search-request";
 import { getRecentAccountId, hasPerms, recentSessionEpoch } from "@/utils/auth";
@@ -176,7 +176,7 @@ export function useSrvfGlobalSearch() {
           type: "activity",
           id: a.id,
           title: a.title,
-          subtitle: dayjs(a.startAt).format("YYYY-MM-DD HH:mm"),
+          subtitle: displayTime(a.startAt, "—"),
           statusValue: a.statusCode,
           routeName: "SrvfActivityCockpit",
           routeParams: { id: a.id },
