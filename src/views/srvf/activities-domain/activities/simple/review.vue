@@ -28,6 +28,7 @@ import {
   displayTime,
   draftPoint,
   draftRegistration,
+  participationProblem,
   policyLine,
   reviewLabel,
   placeDetail,
@@ -324,6 +325,12 @@ async function refreshStatus() {
   busy.value = false;
   showResult();
 }
+function submissionIssues(current: AdminSimpleDraftResponseDto) {
+  const problems = reviewIssues(current, locationError);
+  const conflict = participationProblem(current.instance);
+  if (conflict) problems.push(conflict);
+  return problems;
+}
 async function prepare() {
   if (busy.value || unavailable.value || !canPrepare.value) return;
   if (pending.value?.receipt || pending.value?.keyConflict)
@@ -340,7 +347,7 @@ async function prepare() {
     const current = await readCurrent();
     if (!opened.value) return;
     preview.value = current;
-    issues.value = pending.value ? [] : reviewIssues(current, locationError);
+    issues.value = pending.value ? [] : submissionIssues(current);
   } catch (e) {
     preview.value = null;
     if (alive && !inactive.value)
@@ -387,12 +394,12 @@ async function submitReview() {
       if (current.draftHash !== confirmedDraft.draftHash) {
         preview.value = current;
         confirmed.value = false;
-        issues.value = reviewIssues(current, locationError);
+        issues.value = submissionIssues(current);
         notice.value =
           "已保存内容或审核状态发生变化，下面已更新。请重新核对并确认。";
         return;
       }
-      issues.value = reviewIssues(current, locationError);
+      issues.value = submissionIssues(current);
       if (issues.value.length) {
         confirmed.value = false;
         return;
@@ -911,6 +918,13 @@ onBeforeUnmount(() => {
           </p>
           <p class="mb-3">
             {{ submissionNotice(pending ? undefined : preview.instance) }}
+            <template v-if="!pending">
+              {{
+                preview.instance.registrationModeCode === "invitation_only"
+                  ? "只接受邀请参与，本次不会发出邀请。"
+                  : "收到通知不代表被邀请或录取。"
+              }}
+            </template>
           </p>
         </template>
         <el-checkbox

@@ -41,6 +41,8 @@ import {
   beijingIso,
   displayTime,
   submissionNotice,
+  participationProblem,
+  previewRegistration,
   timeProblem
 } from "./state";
 import {
@@ -326,6 +328,7 @@ async function saveDetails() {
   const a = activity.value;
   if (!form.title.trim()) throw new DraftIssue("请填写活动标题");
   const problem =
+    participationProblem(form) ||
     timeProblem(form.startAt, form.endAt, form.registrationDeadline) ||
     (!canKeepPreviousPlace(form, activityFields(a)) &&
       locationError(form.isOnline, form.location, form.coordinate));
@@ -412,9 +415,11 @@ async function perform(kind: "save" | "submit" | "position") {
       props.detail.publishReview.emergencyDraft
     )
       return;
+    error.value = participationProblem(activity.value);
+    if (error.value) return;
     busy.value = true;
     const confirmed = await ElMessageBox.confirm(
-      `提交「${activity.value.title}」的 ${total.value} 个场次？审核通过后，活动范围为「${activityVisibilityLabel(activity.value.visibilityCode) ?? "无法识别"}」。${submissionNotice(activity.value)}`,
+      `提交「${activity.value.title}」的 ${total.value} 个场次？审核通过后，活动范围为「${activityVisibilityLabel(activity.value.visibilityCode) ?? "无法识别"}」。报名方式为「${previewRegistration(activity.value.registrationModeCode ?? "")}」。${submissionNotice(activity.value)}`,
       "提交发布审核",
       { confirmButtonText: "确认提交", cancelButtonText: "再检查一下" }
     ).then(
@@ -446,6 +451,8 @@ async function perform(kind: "save" | "submit" | "position") {
     if (mode === "metric" && !canEditMetric.value) return;
     sent = true;
     if (kind === "submit") {
+      const problem = participationProblem(state.activity);
+      if (problem) throw new DraftIssue(problem);
       const result = await submitManagedDraft(id);
       if (result.code !== 0 || result.data.activityId !== id)
         throw new DraftIssue("请刷新确认审核状态。");
@@ -569,6 +576,7 @@ async function refresh() {
             managed
             :disabled="busy || stale"
             :fixed-mode="total > 0"
+            :original-mode="activity.registrationModeCode"
             :initial-capacity="activity.capacity"
           />
           <p v-if="total" class="mb-3 text-sm">
@@ -718,10 +726,7 @@ async function refresh() {
             {{
               registrationModeOptions.find(
                 opt => opt.value === activity.registrationModeCode
-              )?.label ??
-              (activity.isPublicRegistration === false
-                ? "非公开报名"
-                : "公开报名")
+              )?.label ?? "原稿未列明报名方式"
             }}
           </el-descriptions-item>
           <el-descriptions-item label="名额">{{

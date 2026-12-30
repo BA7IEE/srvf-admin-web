@@ -606,6 +606,20 @@ def main():
         print("PASS create: validation, options recovery, pagination, double-click guard, same-key replay after refresh, current GET overrides historical receipt, own draft route")
 
         page.get_by_role("button", name="编辑活动").click()
+        participation = page.get_by_role("region", name="发布范围与报名")
+        expect(participation.get_by_role("radio", name="本部门")).to_be_checked()
+        expect(participation.get_by_role("radio", name="开放申请")).not_to_be_checked()
+        expect(participation).to_contain_text("原稿未列明报名方式")
+        participation.get_by_text("仅受邀人", exact=True).click()
+        expect(participation.get_by_role("radio", name="开放申请")).to_be_disabled()
+        expect(participation.get_by_role("radio", name="仅限邀请")).to_be_checked()
+        participation.get_by_role("radio", name="仅受邀人").press("ArrowLeft")
+        expect(participation.get_by_role("radio", name="本部门")).to_be_checked()
+        expect(participation.get_by_role("radio", name="开放申请")).to_be_enabled()
+        expect(participation.get_by_role("radio", name="仅限邀请")).to_be_checked()
+        participation.get_by_text("开放申请", exact=True).click()
+        expect(participation.get_by_role("radio", name="开放申请")).to_be_checked()
+        expect(participation).to_contain_text("可能通知可见范围内的队员")
         field(page, "活动标题").fill("修改后取消")
         for label, key in [("取消编辑并重新读取", "Enter"), ("返回活动列表", "Escape")]:
             page.get_by_role("button", name=label, exact=True).first.click()
@@ -626,6 +640,8 @@ def main():
         page.get_by_role("button", name="保存草稿", exact=True).evaluate("b => { b.click(); b.click(); }")
         expect(page.get_by_text("草稿已保存，请核对活动安排。", exact=True)).to_be_visible()
         assert len(f.saves) == 1 and f.draft["session"]["capacity"] == 8
+        assert "registrationModeCode" not in f.saves[0]["instance"]
+        assert "visibilityCode" not in f.saves[0]["instance"]
         page.get_by_role("button", name="编辑活动").click()
         field(page, "活动标题").fill("本次尚未覆盖的修改")
         f.save_mode = "stale"

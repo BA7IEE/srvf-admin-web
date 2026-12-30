@@ -27,6 +27,7 @@ import {
   watch
 } from "vue";
 import type { FormInstance, FormRules } from "element-plus";
+import ActivityParticipation from "../components/ActivityParticipation.vue";
 import ActivityInstanceSettings from "../components/ActivityInstanceSettings.vue";
 import ActivityLocationField from "../components/ActivityLocationField.vue";
 import {
@@ -65,6 +66,8 @@ import {
 import {
   asMarkdownContent,
   templateSettings,
+  templateParticipation,
+  participationProblem,
   templateHasOverrides,
   beijingIso,
   beijingInput,
@@ -309,14 +312,33 @@ function clearTemplateOptions() {
   templateError.value = "";
   total.value = 0;
 }
+function keepRestrictions() {
+  const source = useTemplate.value ? directSettings : fields;
+  const target = useTemplate.value ? fields : directSettings;
+  if (
+    source.visibilityCode === "invitation" ||
+    target.visibilityCode === "invitation"
+  ) {
+    target.visibilityCode = "invitation";
+    target.registrationModeCode = "invitation_only";
+  } else {
+    if (source.visibilityCode === "department")
+      target.visibilityCode = "department";
+    if (source.registrationModeCode === "invitation_only")
+      target.registrationModeCode = "invitation_only";
+  }
+}
 function changeOrganization() {
+  const wasTemplate = useTemplate.value;
   useTemplate.value = false;
+  if (wasTemplate) keepRestrictions();
   clearTemplateOptions();
   page.value = 1;
   fields.templateVersionId = "";
   resetTemplateSettings();
 }
 function changeCreationMethod() {
+  keepRestrictions();
   if (useTemplate.value)
     void loadTemplates(page.value, !!fields.templateVersionId);
   else clearTemplateOptions();
@@ -338,7 +360,11 @@ const chosen = computed(() =>
 );
 function resetTemplateSettings() {
   if (mode.value === "editing")
-    Object.assign(fields, templateSettings(chosen.value?.visibilityCode));
+    Object.assign(
+      fields,
+      templateSettings(chosen.value?.visibilityCode),
+      templateParticipation(chosen.value?.visibilityCode, fields)
+    );
 }
 const templateOverrides = computed(() =>
   templateHasOverrides(fields, chosen.value?.visibilityCode)
@@ -600,11 +626,9 @@ async function validate() {
   if (!(await formRef.value?.validate().catch(() => false))) {
     return false;
   }
-  const problem = timeProblem(
-    fields.startAt,
-    fields.endAt,
-    fields.registrationDeadline
-  );
+  const problem =
+    participationProblem(settings.value) ||
+    timeProblem(fields.startAt, fields.endAt, fields.registrationDeadline);
   if (problem) {
     error.value = problem;
     if (fields.registrationDeadline) more.value = true;
@@ -866,6 +890,11 @@ async function write(round: number, retry: boolean) {
   const latest = journal.read();
   if (latest?.kind !== original?.kind || latest?.key !== key) {
     await open();
+    return;
+  }
+  if (body.instance && participationProblem(body.instance)) {
+    error.value =
+      "上次的可见范围与报名方式冲突，未重新提交。请先查看我的草稿。";
     return;
   }
   if (!retry) attemptedAt.value = journal.start(body);
@@ -1442,31 +1471,34 @@ const picturesVisible = computed(
           placeholder="一两句话说明活动内容与目的"
         />
       </el-form-item>
+      <ActivityParticipation
+        v-if="!useTemplate || chosen"
+        v-model:registration-mode="settings.registrationModeCode"
+        v-model:visibility="settings.visibilityCode"
+        :organization="
+          organizations.find(
+            org => org.organizationId === fields.organizationId
+          )?.pathLabel
+        "
+        :inheritable="useTemplate"
+        :first-come="!useTemplate"
+      />
       <el-button
         link
         type="primary"
-        class="mb-4"
+        class="more-settings"
         :aria-expanded="more"
         aria-controls="activity-create-options"
         @click="more = !more"
       >
         {{ more ? "收起更多设置" : "更多设置（选填）" }}
       </el-button>
-      <span v-if="!more" class="ml-2 text-sm text-(--el-text-color-secondary)">
-        {{
-          useTemplate
-            ? templateOverrides
-              ? "本次另有设置，展开可核对"
-              : "沿用模板设置"
-            : "录取方式：先到先得，满额可候补"
-        }}
-      </span>
-      <p
-        v-if="!useTemplate"
-        class="my-2 text-sm text-(--el-text-color-secondary)"
+      <span
+        v-if="!more && useTemplate && chosen"
+        class="ml-2 text-sm text-(--el-text-color-secondary)"
       >
-        发布审核决定活动能否公开。符合报名资格后，本场有名额可直接录取，满额可能候补。请以报名结果为准。
-      </p>
+        {{ templateOverrides ? "本次另有设置，展开可核对" : "沿用模板设置" }}
+      </span>
       <div v-show="more" id="activity-create-options">
         <el-row :gutter="16">
           <re-col v-if="!useTemplate" :value="12" :xs="24">
@@ -1505,8 +1537,6 @@ const picturesVisible = computed(
             v-model:gender="settings.genderRequirementCode"
             v-model:grades="settings.gradeCodes"
             v-model:insurance="settings.requiresInsurance"
-            v-model:registration-mode="settings.registrationModeCode"
-            v-model:visibility="settings.visibilityCode"
             v-model:location-required="settings.defaultLocationRequired"
             v-model:radius="settings.defaultCheckInRadiusMeters"
             :online="fields.isOnline"
@@ -1702,6 +1732,12 @@ const picturesVisible = computed(
   .el-button {
     margin: 0;
   }
+}
+
+/* 收起时这是最后一个控件，给焦点框留出滚动到固定底栏上方的空间。 */
+.simple-create .more-settings {
+  min-height: 44px;
+  margin-bottom: 12px;
 }
 
 .simple-create .create-footer {

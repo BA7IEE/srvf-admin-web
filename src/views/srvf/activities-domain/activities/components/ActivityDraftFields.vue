@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import type { DraftFields } from "../simple/state";
 import type { LocationSelection } from "./participation-settings";
+import ActivityParticipation from "./ActivityParticipation.vue";
 import ActivityInstanceSettings from "./ActivityInstanceSettings.vue";
 import ActivityLocationField from "./ActivityLocationField.vue";
 import ActivityMarkdownEditor from "./ActivityMarkdownEditor.vue";
 
 defineProps<{
   activityId: string;
+  organization?: string;
+  originalMode?: DraftFields["registrationModeCode"] | null;
+  firstCome?: boolean;
   simple?: boolean;
   disabled?: boolean;
   lockPlace?: boolean;
@@ -109,12 +113,17 @@ function selectLocation(value: LocationSelection) {
       />
     </el-form-item>
   </div>
+  <ActivityParticipation
+    v-model:registration-mode="fields.registrationModeCode"
+    v-model:visibility="fields.visibilityCode"
+    :organization="organization"
+    :original-mode="originalMode"
+    :first-come="firstCome"
+  />
   <ActivityInstanceSettings
     v-model:gender="fields.genderRequirementCode"
     v-model:grades="fields.gradeCodes"
     v-model:insurance="fields.requiresInsurance"
-    v-model:registration-mode="fields.registrationModeCode"
-    v-model:visibility="fields.visibilityCode"
     v-model:location-required="fields.defaultLocationRequired"
     v-model:radius="fields.defaultCheckInRadiusMeters"
     :online="fields.isOnline"

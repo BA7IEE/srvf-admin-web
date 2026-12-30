@@ -21,7 +21,7 @@ const scope = computed(() => {
   const [visibility] = audience(data);
   return {
     visibility,
-    notice: recruitmentNotice(data),
+    notice: recruitmentNotice(data, "current"),
     registration:
       previewRegistration(data.registrationModeCode) +
       (data.registrationModeCode === "open_apply" ? "，报名不保证录取" : "")
@@ -86,7 +86,12 @@ function period(startAt: string, endAt: string) {
       <dt>谁能看到</dt>
       <dd>{{ scope.visibility }}</dd>
       <dt>报名方式</dt>
-      <dd>{{ scope.registration }}</dd>
+      <dd>
+        {{ scope.registration
+        }}<template v-if="preview.registrationModeCode === 'invitation_only'"
+          >，本次不会发出邀请</template
+        >
+      </dd>
       <template
         v-if="draftFirstCome && preview.registrationModeCode === 'open_apply'"
       >
