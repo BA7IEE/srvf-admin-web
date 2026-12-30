@@ -112,7 +112,8 @@ export function useWorkspace() {
   const reviewFailed = ref(false);
   const reviewReadVerified = ref(false);
   const userId = ref("");
-  const hasMember = ref(false);
+  const memberId = ref("");
+  const hasMember = computed(() => !!memberId.value);
   const organizations = ref<OrgTreeOptionItem[]>([]);
   const orgFailed = ref(false);
   const recent = ref<string[]>([]);
@@ -154,6 +155,7 @@ export function useWorkspace() {
     generation++;
     invalid.value = true;
     userId.value = "";
+    memberId.value = "";
     organizations.value = [];
     recent.value = [];
     dataList.value = [];
@@ -244,13 +246,15 @@ export function useWorkspace() {
       }
       if (
         (account && me.data.userId !== account) ||
-        (userId.value && userId.value !== me.data.userId)
+        (userId.value &&
+          (userId.value !== me.data.userId ||
+            memberId.value !== (me.data.memberId?.trim() || "")))
       ) {
         invalidate();
         throw Error("登录账号已变化");
       }
       userId.value = me.data.userId;
-      hasMember.value = !!me.data.memberId?.trim();
+      memberId.value = me.data.memberId?.trim() || "";
       if (personal.value && !hasMember.value) {
         accessNote.value =
           "当前账号未绑定队员，无法核对发起人。请联系管理员核对账号。";
@@ -491,6 +495,7 @@ export function useWorkspace() {
     activityTypeCode,
     dates,
     userId,
+    memberId,
     hasMember,
     recent,
     forget,

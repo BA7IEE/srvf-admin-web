@@ -18,7 +18,10 @@ const props = defineProps<{
   editable?: boolean;
   managed?: boolean;
 }>();
-const emit = defineEmits<{ changed: [] }>();
+const emit = defineEmits<{
+  changed: [];
+  "update:coverUrl": [url: string | null];
+}>();
 const image = ref(props.coverUrl ?? null);
 const busy = ref(false);
 const problem = ref("");
@@ -44,6 +47,7 @@ async function setCover(id: string, attachmentId: string | null) {
   }
   if (id !== props.activityId) return;
   image.value = url;
+  emit("update:coverUrl", url);
   emit("changed");
 }
 async function upload(event: Event) {

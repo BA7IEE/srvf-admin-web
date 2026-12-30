@@ -45,6 +45,7 @@ import ManagedPlanning from "./simple/managed-planning.vue";
 import type { ManagedChangeState } from "@/api/srvf-activity-publish-review";
 import PublishedBodyChange from "./components/PublishedBodyChange.vue";
 import ReviewSubmission from "./simple/review.vue";
+import { creationJournal } from "./simple/create-recovery";
 import ReturnedReview from "./simple/returned-review.vue";
 import { needsHistoryCheck, reviewDraft } from "./simple/review-state";
 import { activityListQuery, activityListState } from "./utils/list-context";
@@ -313,6 +314,17 @@ function rememberOpenedDraft() {
       location.origin,
       userId.value
     ).remember(id.value);
+    if (memberId.value) {
+      for (const second of [false, true]) {
+        creationJournal(
+          localStorage,
+          sessionStorage,
+          userId.value,
+          memberId.value,
+          second
+        ).opened(id.value);
+      }
+    }
   } catch {
     storageWarning.value = "本设备未能保存找回记录，请收藏此详情链接后再离开。";
   }
@@ -328,10 +340,13 @@ function updateReviewDraft(current: AdminSimpleDraftResponseDto) {
 }
 
 function returnToList() {
+  const state = activityListState(route.query);
   return router.push({
     path: activityListPath,
     query: { ...activityListQuery(route.query), view: "drafts" },
-    state: activityListState(route.query)
+    state: state.srvfActivityList?.focus
+      ? state
+      : { ...state, focusActivityView: true }
   });
 }
 
@@ -569,11 +584,14 @@ async function load(edit = false, ownershipOnly = false) {
     }
     rememberOpenedDraft();
   } catch (e) {
-    if (round === generation)
-      error.value = bizErrorMessage(
-        e,
-        "暂时无法打开本人草稿，请重试或联系管理员"
-      );
+    if (round === generation) {
+      const status = (e as { response?: { status?: number } })?.response
+        ?.status;
+      error.value =
+        status === 400 || status === 403 || status === 404
+          ? "暂时无法读取这份草稿。请返回我的草稿，核对当前可查看的活动。"
+          : bizErrorMessage(e, "暂时无法打开本人草稿，请重试或联系管理员");
+    }
   } finally {
     if (round === generation) loading.value = false;
   }
@@ -1548,7 +1566,7 @@ onBeforeUnmount(() => {
           </el-descriptions>
         </el-card>
         <el-card
-          v-if="coverImageUrl || canManageDraft"
+          v-if="coverImageUrl || (canManageDraft && !reviewState.locked)"
           shadow="never"
           class="srvf-panel mb-3"
         >
@@ -1556,8 +1574,8 @@ onBeforeUnmount(() => {
             ><h2 class="srvf-section-title">活动封面</h2></template
           >
           <ActivityCover
+            v-model:cover-url="coverImageUrl"
             :activity-id="id"
-            :cover-url="coverImageUrl"
             :editable="canManageDraft && !reviewState.locked"
             managed
           />

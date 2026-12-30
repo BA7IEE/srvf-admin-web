@@ -156,7 +156,7 @@ function invalidateDraft(round: number) {
 }
 
 // 只有在发起人已核实的详情页才读取单条候选。预览和生效前重读本人及版本，
-// 既有确认请求结果未知时只允许同账号以原操作号取回结果。
+// 结果未知时仅本人可按原操作重试。没有既有回执时仍可能首次生效。
 async function verifyDraft(
   round: number,
   proposal: EffectiveTargetDto
@@ -469,7 +469,9 @@ async function proceed() {
         : "活动或名单有变化，输入已保留，请重新核对最新差异。";
     } else
       error.value = unknown.value
-        ? "结果未确认，请用原操作重试，系统会先查回执。"
+        ? initial.value
+          ? "发布结果未确认。重试会再次提交原操作，若上次未生效，这次可能直接发布。"
+          : "变更结果未确认。重试会再次提交原操作，仍可能让变更生效。"
         : e instanceof Error && !response && !("request" in e)
           ? e.message
           : bizErrorMessage(e, "无法完成操作，请检查内容和权限。");
