@@ -61,6 +61,7 @@ const {
   departments,
   orgNames,
   userId,
+  memberId,
   hasMember,
   recent,
   forget,
@@ -318,6 +319,17 @@ function command(action: string, row: WorkspaceRow) {
   if (action === "settlement" && isPendingCompletion(a) && canReadSettlement())
     void router.push(settlementRoute(a.id));
 }
+function showDrafts() {
+  if (invalid.value) return;
+  if (!drafts) {
+    void switchView("drafts");
+    return;
+  }
+  reload();
+  void nextTick(() =>
+    root.value?.querySelector<HTMLElement>("[aria-current=page]")?.focus()
+  );
+}
 function reload() {
   if (invalid.value) return;
   void loadOrganizations();
@@ -521,10 +533,11 @@ onMounted(() => {
           <SimpleEntry
             v-if="!reviews && !pendingCompletion"
             :user-id="userId"
-            :has-member="hasMember"
+            :member-id="memberId"
             :quick-create="quickCreate"
             :drafts="drafts"
             :compact="width < 420"
+            @drafts="showDrafts"
           />
           <el-button
             text

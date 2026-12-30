@@ -57,6 +57,7 @@ class Fixture:
         self.permissions = ["activity.create.record", "activity.update.record"]
         self.org_mode = "ok"
         self.template_mode = "ok"
+        self.held_template = None
         self.create_mode = "ok"
         self.save_mode = "ok"
         self.draft = None
@@ -92,11 +93,16 @@ class Fixture:
             return ok([{"code": "training", "label": "培训活动"}])
         if path.endswith("/organization-options"):
             if self.org_mode == "denied": return fail(20019, "当前身份不是有效正式成员")
+            if self.org_mode == "other":
+                return ok([{"organizationId":"other-organization","name":"第二组织","pathLabel":"测试队 / 第二组织","source":"membership","membershipType":"PRIMARY"}])
             return ok([] if self.org_mode == "empty" else [{"organizationId": ORG, "name": "测试组织", "pathLabel": "测试队 / 测试组织", "source": "membership", "membershipType": "PRIMARY"}])
         if path.endswith("/template-version-options"):
             if self.template_mode == "error": return fail(50300, "模板服务暂不可用", 503)
             query = parse_qs(urlsplit(request.url).query)
             assert query["organizationId"] == [ORG]
+            if self.template_mode == "held":
+                self.held_template = route
+                return
             page = int(query.get("page", [1])[0])
             template = {"id": TEMPLATE if page == 1 else "template-version-fixture-0002", "code": "basic", "name": "常规培训", "version": page,
                         "schemaVersion": 5, "definitionHash": "b" * 64, "statusCode": "active", "activityTypeCode": "training", "visibilityCode": "department",
@@ -216,6 +222,46 @@ def shot(page, name):
     page.screenshot(path=str(SHOTS / f"{name}.png"), full_page=True)
 
 
+def check_immediate_resume(page, entry, form, fixture):
+    # A is already written with a lost reply. B is still local. The first action
+    # after focus returns must mount one fresh form, never match the outgoing DOM.
+    title = "联合训练和应急通信保障跨区域协同实战演练" * 4
+    field(page, "活动标题").fill(title)
+    resume = entry.get_by_role("button", name="继续上次创建", exact=True)
+    for action in ("Enter", "Space", "mouse", "repeat"):
+        reads = sum(path.endswith("/organization-options") for _, path in fixture.reads)
+        previous = form.element_handle()
+        # Check at focus return, before a later poll could miss a hidden editor containing the old input.
+        closed = resume.evaluate_handle("""(entry, previous) => {
+          const result = {}
+          entry.addEventListener('focus', () => queueMicrotask(() => {
+            result.detached = !previous.isConnected
+          }), { once: true })
+          return result
+        }""", previous)
+        form.get_by_role("button", name="稍后再填", exact=True).click()
+        expect(resume).to_be_focused()
+        if action == "mouse":
+            point = resume.bounding_box()
+            page.mouse.click(point["x"] + point["width"] / 2, point["y"] + point["height"] / 2)
+        elif action == "repeat":
+            page.keyboard.down("Enter")
+            page.keyboard.down("Enter")
+            page.keyboard.up("Enter")
+        else:
+            page.keyboard.press(action)
+        expect(form.get_by_text("原记录已保留", exact=False)).to_be_focused()
+        assert closed.evaluate("result => result.detached")
+        assert not previous.evaluate("el => el.isConnected")
+        expect(form).to_have_count(1)
+        expect(field(page, "活动标题")).to_have_value(title)
+        expect(form).to_contain_text("测试队 / 第二组织")
+        expect(form).to_contain_text("仅本机保存")
+        assert sum(path.endswith("/organization-options") for _, path in fixture.reads) == reads + 1
+        assert len(fixture.creates) == 1 and not fixture.saves
+        print("PASS first resume with one fresh identity check", page.viewport_size["width"], action)
+
+
 def main():
     SHOTS.mkdir(parents=True, exist_ok=True)
     f = Fixture()
@@ -237,6 +283,33 @@ def main():
         page.wait_for_url("**" + LIST)
         entry = page.get_by_test_id("simple-entry")
         expect(entry.get_by_role("button", name="新建活动", exact=True)).to_be_enabled()
+        # The workbench shortcut leaves no original button in the new route.
+        for postpone in (False, True):
+            page.get_by_role("link", name="审批工作台", exact=True).click()
+            page.get_by_role("button", name="新建活动", exact=True).click()
+            page.wait_for_url("**" + LIST + "?create=1")
+            expect(field(page, "活动标题")).to_be_editable()
+            if postpone:
+                field(page, "活动标题").fill("快捷入口暂存")
+                page.get_by_role("button", name="稍后再填", exact=True).click()
+                expect(entry.get_by_role("button", name="继续上次创建", exact=True)).to_be_focused()
+                page.keyboard.press("Enter")
+                expect(field(page, "活动标题")).to_have_value("快捷入口暂存")
+                page.get_by_role("button", name="放弃填写", exact=True).click()
+                expect(page.get_by_role("button", name="继续编辑", exact=True)).to_be_focused()
+                page.get_by_role("button", name="确认放弃", exact=True).click()
+            else:
+                page.keyboard.press("Escape")
+                expect(entry.get_by_role("button", name="新建活动", exact=True)).to_be_focused()
+            expect(page.get_by_test_id("simple-create")).to_have_count(0)
+            assert not f.creates
+        menu = page.get_by_role("menubar")
+        menu.get_by_role("link", name="审批工作台", exact=True).click()
+        expect(page.get_by_role("heading", name="工作台待办列表")).to_be_visible()
+        expect(entry).to_have_count(0)
+        menu.get_by_role("link", name="活动列表", exact=True).click()
+        page.wait_for_url("**" + LIST)
+        expect(entry.get_by_role("button", name="新建活动", exact=True)).to_be_enabled()
         f.org_mode = "empty"
         entry.get_by_role("button", name="新建活动", exact=True).evaluate("b => { b.click(); b.click(); }")
         expect(page.get_by_test_id("simple-create")).to_have_count(1)
@@ -248,21 +321,52 @@ def main():
         expect(page.get_by_text("当前账号不能发起活动", exact=False)).to_be_visible()
         f.org_mode = "ok"
         f.template_mode = "error"
-        page.get_by_role("button", name="重试组织加载").click()
+        page.get_by_role("button", name="重新核对资格").click()
         expect(page.get_by_text("当前账号不能发起活动", exact=False)).not_to_be_visible()
         expect(page.get_by_test_id("simple-create")).to_contain_text("测试队 / 测试组织")
+        form = page.get_by_test_id("simple-create")
+        page.wait_for_load_state("networkidle")
+        assert not any(path.endswith("/template-version-options") for _, path in f.reads)
+        expect(form.get_by_text("承办组织", exact=True)).to_have_count(1)
+        expect(page.get_by_role("dialog", name="新建活动", exact=True)).to_be_visible()
+        expect(form.get_by_role("radio", name="直接创建")).to_be_focused()
+        expect(page.get_by_role("radio", name="直接创建")).to_be_checked()
+        expect(form).not_to_contain_text("没有可用模板")
+        expect(form).not_to_contain_text("模板暂时读不到")
+        page.get_by_text("使用模板", exact=True).click()
         expect(page.get_by_text("服务暂时不可用，请稍后再试", exact=True)).to_be_visible()
         expect(page.get_by_text("模板暂时读不到，可以直接创建。", exact=True)).to_be_visible()
         f.template_mode = "empty"
         page.get_by_role("button", name="重试模板加载").click()
         expect(page.get_by_text("还没有可用模板", exact=False)).to_be_visible()
+        expect(page.get_by_text("还没有可用模板", exact=False)).to_be_focused()
+        assert sum(path.endswith("/template-version-options") for _, path in f.reads) == 2
+        page.get_by_text("直接创建", exact=True).click()
         expect(page.get_by_role("radio", name="直接创建")).to_be_checked()
+        expect(form).not_to_contain_text("还没有可用模板")
+        expect(form.get_by_text("活动类型", exact=True)).to_be_visible()
+        expect(form.get_by_role("button", name="创建草稿")).to_be_enabled()
+        f.template_mode = "error"
+        page.get_by_text("使用模板", exact=True).click()
+        retry_templates = form.get_by_role("button", name="重试模板加载")
+        retry_templates.click()
+        expect(retry_templates).to_be_focused()
+        f.template_mode = "ok"
+        retry_templates.press("Enter")
+        template_picker = form.locator(".el-form-item").filter(has=page.locator("label", has_text="常用模板")).get_by_role("combobox")
+        expect(template_picker).to_be_focused()
+        expect(template_picker).to_have_attribute("aria-expanded", "false")
+        assert not f.creates
+        page.get_by_text("直接创建", exact=True).click()
         more = page.get_by_role("button", name="更多设置（选填）", exact=True)
         expect(page.get_by_text("队员等级限制", exact=True)).not_to_be_visible()
         more.click()
         expect(page.get_by_text("当前选择：不限", exact=True)).to_be_visible()
         expect(page.get_by_test_id("simple-create")).to_contain_text("全队可见")
         page.get_by_role("button", name="取消", exact=True).click()
+        expect(form).not_to_be_visible()
+        # A closed editor must not leave input controls behind in the outgoing dialog.
+        assert not form.locator("input, textarea, [contenteditable]").count()
         f.template_mode = "ok"
         expect(entry.get_by_role("button", name="新建活动", exact=True)).to_be_enabled()
         entry.get_by_role("button", name="新建活动", exact=True).click()
@@ -271,13 +375,55 @@ def main():
         expect(page.get_by_text("请选择活动类型", exact=True).last).to_be_visible()
         assert not f.creates
         expect(page.get_by_test_id("simple-create")).to_contain_text("测试队 / 测试组织")
+        # A response from a previous template selection cannot replace a later result.
+        f.template_mode = "held"
+        with page.expect_request("**/template-version-options?*"):
+            page.get_by_text("使用模板", exact=True).click()
+        expect(form).to_contain_text("正在查询常用模板")
+        page.get_by_text("直接创建", exact=True).click()
+        expect(form).not_to_contain_text("正在查询常用模板")
+        f.template_mode = "ok"
         page.get_by_text("使用模板", exact=True).click()
+        expect(form.locator(".el-pagination .btn-next")).to_be_enabled()
+        assert f.held_template is not None
+        with page.expect_response("**/template-version-options?*"):
+            f.held_template.fulfill(status=200, json={"code":0,"data":{"items":[],"total":0,"page":1,"pageSize":20}})
+        page.wait_for_load_state("networkidle")
+        expect(form).not_to_contain_text("还没有可用模板")
+        expect(page.get_by_role("radio", name="使用模板")).to_be_checked()
         page.get_by_test_id("simple-create").locator(".el-pagination .btn-next").click()
         choose(page, "常用模板", "第 21 项 · 培训活动 · 常规培训（第 2 版）")
         page.get_by_test_id("simple-create").locator(".el-pagination .btn-prev").click()
         choose(page, "常用模板", "第 1 项 · 培训活动 · 常规培训（第 1 版）")
         assert "URE-0001" not in page.locator("body").inner_text()
         field(page, "活动标题").fill("周末急救培训")
+        for key in ("Enter", "Escape"):
+            expect(page.get_by_role("button", name="取消", exact=True)).to_have_count(0)
+            page.get_by_role("button", name="放弃填写", exact=True).click()
+            keep = page.get_by_role("button", name="继续编辑", exact=True)
+            expect(keep).to_be_focused()
+            page.keyboard.press(key)
+            expect(keep).not_to_be_visible()
+            expect(field(page, "活动标题")).to_have_value("周末急救培训")
+            assert not f.creates
+        for close in ("button", "escape"):
+            if close == "button":
+                page.get_by_test_id("simple-create").locator("xpath=ancestor::*[@role='dialog']").locator(".el-dialog__headerbtn").click()
+            else:
+                page.keyboard.press("Escape")
+            expect(keep).to_be_focused()
+            page.keyboard.press("Escape")
+            expect(keep).not_to_be_visible()
+            expect(field(page, "活动标题")).to_have_value("周末急救培训")
+            assert not f.creates
+        page.get_by_role("button", name="稍后再填", exact=True).click()
+        entry.get_by_role("button", name="继续上次创建", exact=True).click()
+        expect(field(page, "活动标题")).to_have_value("周末急救培训")
+        expect(page.get_by_test_id("simple-create")).to_contain_text("仅本机")
+        expect(page.get_by_role("radio", name="使用模板")).to_be_checked()
+        expect(page.get_by_role("dialog", name="新建活动", exact=True)).to_be_visible()
+        expect(page.get_by_role("radio", name="使用模板")).to_be_focused()
+        assert not f.creates
         date_field(page, "开始时间", "2026-12-01 09:00")
         date_field(page, "结束时间", "2026-12-02 11:00")
         more.click()
@@ -296,18 +442,142 @@ def main():
         shot(page, "01-create")
         f.create_mode = "lost"
         submit.evaluate("b => { b.click(); b.click(); }")
-        expect(page.get_by_text("有一笔创建需要继续确认", exact=True)).to_be_visible()
-        expect(page.get_by_role("button", name="继续确认创建结果")).to_be_enabled()
+        expect(page.get_by_text("还不能确定草稿是否创建成功", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name="用原操作重试")).to_be_enabled()
         assert len(f.creates) == 1
         assert f.creates[0]["startAt"] == NOW
         assert f.creates[0]["endAt"] == "2026-12-02T03:00:00.000Z"
         page.get_by_role("button", name="暂时关闭，稍后确认").click()
         page.reload()
         entry.get_by_role("button", name="继续上次创建", exact=True).click()
-        expect(field(page, "活动标题")).to_be_disabled()
+        recovery = page.get_by_test_id("simple-create")
+        expect(recovery).to_contain_text("还不能确定草稿是否创建成功")
+        expect(recovery).not_to_contain_text("操作号")
+        expect(recovery).not_to_contain_text("周末急救培训")
+        expect(recovery).not_to_contain_text("演练线上会议")
+        expect(field(page, "活动标题")).to_have_count(0)
+        expect(recovery.locator("input, textarea, [contenteditable]")).to_have_count(0)
+        drafts_action = recovery.get_by_role("button", name="查看我的草稿")
+        expect(drafts_action).to_be_focused()
+        # The list shortcut and immediate re-open must not let a prior dialog close the current one.
+        drafts_action.click()
+        expect(page.get_by_role("button", name="我的草稿", exact=True)).to_be_focused()
+        expect(page.get_by_role("link", name="周末急救培训", exact=True)).to_be_visible()
+        entry.get_by_role("button", name="继续上次创建", exact=True).click()
+        expect(drafts_action).to_be_focused()
+        page.wait_for_load_state("networkidle")
+        expect(drafts_action).to_be_focused()
+        expect(field(page, "活动标题")).to_have_count(0)
+        assert len(f.creates) == 1 and f.creates[0]["templateVersionId"] == TEMPLATE
+        # An outstanding A and a local B share one dialog, never the body or the request.
+        f.org_mode = "other"
+        page.reload()
+        entry.get_by_role("button", name="继续上次创建", exact=True).click()
+        expect(recovery).to_contain_text("不能在原承办组织发起活动")
+        expect(recovery.get_by_role("button", name="用原操作重试")).to_have_count(0)
+        expect(recovery.get_by_role("button", name="移除本机记录")).to_have_count(0)
+        template_reads = sum(path.endswith("/template-version-options") for _, path in f.reads)
+        another = recovery.get_by_role("button", name="另建活动", exact=True)
+        another.scroll_into_view_if_needed()
+        point = another.bounding_box()
+        assert point
+        page.mouse.dblclick(point["x"] + point["width"] / 2, point["y"] + point["height"] / 2, delay=100)
+        expect(field(page, "活动标题")).to_have_value("")
+        expect(recovery.get_by_text("原记录已保留", exact=False)).to_be_focused()
+        expect(recovery.locator('[role=combobox][aria-expanded=true]')).to_have_count(0)
+        page.keyboard.press("Enter")
+        expect(recovery).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(recovery).not_to_be_visible()
+        assert len(f.creates) == 1
+        entry.get_by_role("button", name="继续上次创建", exact=True).click()
+        expect(recovery).to_contain_text("不能在原承办组织发起活动")
+        recovery.get_by_role("button", name="另建活动", exact=True).click()
+        expect(field(page, "活动标题")).to_have_value("")
+        expect(recovery).to_contain_text("原记录已保留")
+        expect(recovery).to_contain_text("测试队 / 第二组织")
+        expect(recovery.get_by_role("radio", name="直接创建")).to_be_checked()
+        expect(recovery).not_to_contain_text("周末急救培训")
+        # Traverse the new form with a real keyboard. A button behind the fixed action bar
+        # may still report to_be_visible(), so verify its actual bounds before advancing.
+        original_size = page.viewport_size
+        page.set_viewport_size({"width": 390, "height": 844})
+        field(page, "活动标题").click()
+        for _ in range(20):
+            page.keyboard.press("Tab")
+            focused = page.locator("button:focus")
+            if not focused.count():
+                continue
+            assert focused.evaluate("""async el => {
+              await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+              const body = el.closest('.el-dialog__body')
+              const footer = body.querySelector('.create-footer')
+              const box = el.getBoundingClientRect()
+              return box.top >= body.getBoundingClientRect().top && box.bottom <= footer.getBoundingClientRect().top
+            }"""), focused.inner_text()
+            if more.evaluate("el => document.activeElement === el"):
+                break
+        expect(more).to_be_focused()
+        assert len(f.creates) == 1
+        check_immediate_resume(page, entry, recovery, f)
+        page.set_viewport_size(original_size)
+        check_immediate_resume(page, entry, recovery, f)
+        field(page, "活动标题").fill("第二组织新建")
+        recovery.get_by_role("button", name="稍后再填", exact=True).click()
+        expect(recovery).not_to_be_visible()
+        page.reload()
+        entry.get_by_role("button", name="继续上次创建", exact=True).click()
+        expect(field(page, "活动标题")).to_have_value("第二组织新建")
+        recovery.get_by_role("button", name="查看记录一").click()
+        expect(recovery).to_contain_text("不能在原承办组织发起活动")
+        expect(recovery.locator("input, textarea, [contenteditable]")).to_have_count(0)
+        recovery.get_by_role("button", name="查看记录二").click()
+        expect(field(page, "活动标题")).to_have_value("第二组织新建")
+        recovery.get_by_role("button", name="放弃填写").click()
+        expect(keep).to_be_focused()
+        checks_before_discard = sum(path.endswith("/organization-options") for _, path in f.reads)
+        page.get_by_role("button", name="确认放弃").click()
+        expect(recovery).not_to_be_visible()
+        expect(recovery).to_have_count(0)
+        assert len(f.creates) == 1
+        assert template_reads == sum(path.endswith("/template-version-options") for _, path in f.reads)
+        f.org_mode = "ok"
+        entry.get_by_role("button", name="继续上次创建", exact=True).click()
+        expect(drafts_action).to_be_focused()
+        # Only the explicit return to A checks eligibility. Closing B cannot remount A in the old dialog.
+        assert sum(path.endswith("/organization-options") for _, path in f.reads) == checks_before_discard + 1
+        # A changed binding at the final click cannot resend the old template or show its fields.
+        recovery.get_by_role("button", name="用原操作重试").click()
+        original_member = f.member
+        f.member = "member-rebound-0002"
+        recovery.get_by_role("button", name="确认重试", exact=True).click()
+        expect(recovery).to_contain_text("登录信息已改变")
+        expect(recovery).not_to_contain_text("周末急救培训")
+        expect(recovery.locator("input, textarea, [contenteditable]")).to_have_count(0)
+        expect(recovery.get_by_role("button", name="确认重试")).to_have_count(0)
+        assert len(f.creates) == 1
+        f.member = original_member
+        page.reload()
+        entry.get_by_role("button", name="继续上次创建", exact=True).click()
+        expect(drafts_action).to_be_focused()
         # A creation receipt remains historical even if the current activity is published.
         f.draft.update(statusCode="published", editable=False, review={"id": "review-fixture-0001", "status": "approved", "requestType": "initial"})
-        page.get_by_role("button", name="继续确认创建结果").click()
+        retry = recovery.get_by_role("button", name="用原操作重试")
+        for key in ("Enter", "Escape"):
+            box = retry.bounding_box()
+            point = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            page.mouse.click(*point)
+            expect(recovery.get_by_role("button", name="返回", exact=True)).to_be_focused()
+            expect(page.get_by_role("dialog")).to_have_count(1)
+            expect(recovery).to_contain_text("如果上次没建成，这次会用上次填写的内容创建一份草稿")
+            expect(recovery).not_to_contain_text("操作号")
+            expect(page.get_by_role("button", name="确认重试")).to_be_enabled()
+            assert not page.evaluate("([x,y])=>document.elementFromPoint(x,y)?.closest('button')?.innerText.includes('确认重试')",point)
+            page.keyboard.press(key)
+            expect(retry).to_be_enabled()
+            assert len(f.creates) == 1
+        retry.click()
+        page.get_by_role("button", name="确认重试", exact=True).click()
         page.wait_for_url("**/simple-draft?view=drafts&edit=1")
         expect(page.get_by_role("heading", name="周末急救培训", exact=True)).to_be_visible()
         assert len(f.creates) == 2 and f.creates[0] == f.creates[1]
@@ -559,6 +829,47 @@ def main():
         page.go_back()
         expect(title).to_be_focused()
         assert 1 in f.draft_pages and 2 in f.draft_pages
+        # The previous format has no member binding. It is never an editable form or a retry.
+        page.evaluate("""owner => {
+            const storageKey = "srvf:simple:v1:" + encodeURIComponent(location.origin) +
+                ":admin-v1:" + encodeURIComponent(owner) + ":pending";
+            sessionStorage.setItem(storageKey, JSON.stringify({body:{
+                operationKey:"legacy-fixture",organizationId:"organization-fixture-0001",
+                title:"不能展示的旧输入",location:"不能展示的旧地址",activityTypeCode:"training"
+            }}));
+        }""", f.user)
+        page.reload()
+        resume = page.get_by_test_id("simple-entry").get_by_role("button", name="继续上次创建", exact=True)
+        recovery = page.get_by_test_id("simple-create")
+        expect(resume).to_be_enabled()
+        previous = len(f.creates)
+        original_member = f.member
+        f.member = "rebound-fixture"
+        resume.click()
+        expect(recovery).to_contain_text("登录信息已改变")
+        expect(recovery).not_to_contain_text("不能展示")
+        expect(recovery.get_by_role("button", name="移除本机记录")).to_have_count(0)
+        expect(recovery.get_by_role("button", name="用原操作重试")).to_have_count(0)
+        f.member = original_member
+        page.reload()
+        resume.click()
+        expect(recovery).to_contain_text("无法核对原来的发起人")
+        expect(recovery).not_to_contain_text("不能展示")
+        expect(recovery.get_by_role("button", name="用原操作重试")).to_have_count(0)
+        expect(recovery.get_by_role("button", name="移除本机记录")).to_have_count(0)
+        expect(recovery.locator("input, textarea, [contenteditable]")).to_have_count(0)
+        # The legacy record also has no proof if the rebind happened BEFORE this login.
+        f.member = "rebound-fixture"
+        page.reload()
+        resume.click()
+        expect(recovery).to_contain_text("无法核对原来的发起人")
+        expect(recovery).not_to_contain_text("不能展示")
+        expect(recovery.get_by_role("button", name="用原操作重试")).to_have_count(0)
+        expect(recovery.get_by_role("button", name="移除本机记录")).to_have_count(0)
+        expect(recovery.get_by_role("button", name="查看我的草稿")).to_be_focused()
+        expect(recovery.get_by_role("button", name="另建活动")).to_be_enabled()
+        f.member = original_member
+        assert len(f.creates) == previous
         assert not f.unexpected, f.unexpected
         assert not page_errors, page_errors
         print("PASS multi-session draft: verified returned status on detail, owner edit, page 2 and focus restored without duplicates")

@@ -323,6 +323,8 @@ def main():
         confirm.evaluate("b => { b.click(); b.click() }")
         retry = button("用原操作重试")
         expect(retry).to_be_enabled()
+        expect(dialog).to_contain_text("这次可能直接发布")
+        expect(dialog).not_to_contain_text("系统会先查回执")
         expect(dialog).to_contain_text(notice)
         expect(dialog).not_to_contain_text("已发送")
         expect(dialog).to_contain_text("开放申请，报名不保证录取")

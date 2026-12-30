@@ -19,6 +19,7 @@ import { openTemplateManager } from "../templates/open";
 import ActivityMarkdownEditor from "../components/ActivityMarkdownEditor.vue";
 import {
   computed,
+  nextTick,
   onMounted,
   onBeforeUnmount,
   reactive,
@@ -42,12 +43,21 @@ import type {
   ActivityRegistrationMode,
   ActivityVisibility
 } from "@/api/srvf-activity";
-import { hasPerms } from "@/utils/auth";
-import { getAdminMe } from "@/api/user";
-import { bizErrorMessage, friendlyText } from "@/api/srvf-error";
+import { hasPerms, recentSessionEpoch } from "@/utils/auth";
+import { creationAccess, CreationAccessError } from "./create-access";
+import {
+  type RecoveryMode,
+  creationJournal,
+  mayRemoveCreation,
+  definitelyRejected,
+  newCreationKey,
+  verifiedReceipt
+} from "./create-recovery";
+import RecoveryPanel from "./recovery-panel.vue";
+import { bizErrorMessage } from "@/api/srvf-error";
 import {
   createSimpleActivity,
-  getSimpleOrganizations,
+  getManagedActivityReviewContext,
   getSimpleTemplates,
   type AdminSimpleOrganizationOptionDto,
   type AdminSimpleTemplateVersionOptionDto
@@ -56,17 +66,30 @@ import {
   asMarkdownContent,
   templateSettings,
   templateHasOverrides,
-  beijingInput,
   beijingIso,
+  beijingInput,
   recoveryStore,
   timeProblem,
   type PendingCreate
 } from "./state";
 
-const props = defineProps<{ userId: string }>();
+const props = defineProps<{
+  userId: string;
+  memberId: string;
+  second: boolean;
+}>();
 const ownerId = props.userId;
+const memberId = props.memberId;
 const organizationKey = `srvf:activity-org:${ownerId}`;
-const emit = defineEmits<{ created: [id: string]; cancel: [] }>();
+const emit = defineEmits<{
+  created: [id: string];
+  cancel: [];
+  drafts: [];
+  switchRecord: [event: MouseEvent];
+  later: [];
+  layout: [compact: boolean];
+}>();
+const access = creationAccess(ownerId, memberId, recentSessionEpoch.value);
 const store = recoveryStore(
   localStorage,
   sessionStorage,
@@ -74,17 +97,57 @@ const store = recoveryStore(
   ownerId
 );
 const formRef = ref<FormInstance>();
+const createRoot = ref<HTMLElement>();
 const busy = ref(false);
-const loadingOrganizations = ref(false);
 const loadingTemplates = ref(false);
 const organizations = ref<AdminSimpleOrganizationOptionDto[]>([]);
 const templates = ref<AdminSimpleTemplateVersionOptionDto[]>([]);
-const organizationError = ref("");
 const templateError = ref("");
 const error = ref("");
-const blocked = ref(false);
 const accountInvalid = ref(false);
-const pending = ref<PendingCreate | null>(null);
+const mode = ref<"editing" | RecoveryMode>("checking");
+const panel = ref<InstanceType<typeof RecoveryPanel>>();
+const interrupted = ref(false);
+const localInput = ref(false);
+const checkedAccess = ref(false);
+const hasRecord = ref(false);
+const hasOther = ref(false);
+const attemptedAt = ref<number>();
+const alternate = computed(() => {
+  if (
+    !checkedAccess.value ||
+    accountInvalid.value ||
+    busy.value ||
+    mode.value === "invalid" ||
+    mode.value === "checking"
+  )
+    return "";
+  if (hasOther.value) return props.second ? "查看记录一" : "查看记录二";
+  return hasRecord.value ? "另建活动" : "";
+});
+const recordName = computed(() => {
+  if (!hasOther.value || !alternate.value) return "";
+  const label = props.second ? "记录二" : "记录一";
+  if (!attemptedAt.value || !interrupted.value) return label;
+  const time = beijingInput(new Date(attemptedAt.value).toISOString())
+    .slice(5, 19)
+    .replace("T", " ");
+  return label + " · " + time + " 尝试创建（北京时间）";
+});
+const outcome = ref<HTMLElement>();
+const recordIntro = ref<HTMLElement>();
+const compact = computed(() => mode.value !== "editing");
+const dirty = ref(false);
+const inputProblem = ref(false);
+const hasPictures = computed(
+  () => !!coverFile.value || gallery.value.length > 0
+);
+const picturesMissing = ref(false);
+const canResumePictures = ref(false);
+let key = newCreationKey();
+let generation = 0;
+let initialized = false;
+
 const saveGallery = draftGallery();
 const gallery = ref<{ file: File; url: string }[]>([]);
 const galleryError = ref("");
@@ -230,16 +293,36 @@ function changeMode(online: boolean) {
 const settings = computed(() => (useTemplate.value ? fields : directSettings));
 function manageTemplates() {
   openTemplateManager(ownerId, () => {
-    if (!accountInvalid.value && !pending.value && fields.organizationId)
+    if (
+      !accountInvalid.value &&
+      mode.value === "editing" &&
+      useTemplate.value &&
+      fields.organizationId
+    )
       void loadTemplates(1);
   });
 }
+function clearTemplateOptions() {
+  templateRequest++;
+  templates.value = [];
+  loadingTemplates.value = false;
+  templateError.value = "";
+  total.value = 0;
+}
 function changeOrganization() {
   useTemplate.value = false;
-  void loadTemplates(1);
+  clearTemplateOptions();
+  page.value = 1;
+  fields.templateVersionId = "";
+  resetTemplateSettings();
+}
+function changeCreationMethod() {
+  if (useTemplate.value)
+    void loadTemplates(page.value, !!fields.templateVersionId);
+  else clearTemplateOptions();
 }
 function selectLocation(value: LocationSelection) {
-  if (fields.isOnline || pending.value) return;
+  if (fields.isOnline || mode.value !== "editing") return;
   formRef.value?.clearValidate("location");
   fields.location = value.address;
   fields.coordinate = {
@@ -254,7 +337,7 @@ const chosen = computed(() =>
   templates.value.find(t => t.id === fields.templateVersionId)
 );
 function resetTemplateSettings() {
-  if (!pending.value)
+  if (mode.value === "editing")
     Object.assign(fields, templateSettings(chosen.value?.visibilityCode));
 }
 const templateOverrides = computed(() =>
@@ -293,57 +376,38 @@ const rules: FormRules = {
   ]
 };
 
-async function loadOrganizations() {
-  loadingOrganizations.value = true;
-  organizationError.value = "";
-  try {
-    organizations.value = (await getSimpleOrganizations()).data;
-    if (!pending.value && !blocked.value) {
-      const id = resolveOrganization(
-        organizations.value,
-        fields.organizationId,
-        lastOrganization(organizationKey)
-      );
-      if (id !== fields.organizationId) {
-        fields.organizationId = id;
-        await loadTemplates(1);
-      }
-    }
-  } catch (e) {
-    const status = (e as { response?: { status?: number } })?.response?.status;
-    // 403 是后端的既定行为：这个接口只返回「本人可发起」的组织，要求正式成员身份 + 对应组织的发起资格，
-    // 纯后台管理员账号没有这份资格。把原因写出来，免得只看到一个空下拉框。
-    organizationError.value =
-      status === 403
-        ? "当前账号不能发起活动：需要正式成员身份和对应组织的发起资格。请联系管理员核实。"
-        : bizErrorMessage(e, "无法读取本人可发起的组织");
-  } finally {
-    loadingOrganizations.value = false;
-  }
-}
-
 let templateRequest = 0;
-async function loadTemplates(nextPage = 1) {
+async function loadTemplates(nextPage = 1, preserve = false) {
   const request = ++templateRequest;
   templates.value = [];
-  fields.templateVersionId = "";
-  resetTemplateSettings();
+  if (!preserve) {
+    fields.templateVersionId = "";
+    resetTemplateSettings();
+  }
   total.value = 0;
   page.value = nextPage;
   templateError.value = "";
   loadingTemplates.value = false;
-  if (!fields.organizationId) return;
+  if (!fields.organizationId || !useTemplate.value) return;
   loadingTemplates.value = true;
   try {
     const { data } = await getSimpleTemplates(fields.organizationId, nextPage);
     if (request !== templateRequest) return;
     templates.value = data.items;
     total.value = data.total;
-    if (!data.items.length && nextPage > 1) return loadTemplates(1);
-    if (!data.items.length) useTemplate.value = false;
+    if (!preserve && !data.items.length && nextPage > 1)
+      return loadTemplates(1);
+    if (
+      preserve &&
+      useTemplate.value &&
+      fields.templateVersionId &&
+      !chosen.value
+    ) {
+      fields.templateVersionId = "";
+      error.value = "上次选择的模板版本不在当前列表中，请重新选择。";
+    }
   } catch (e) {
     if (request === templateRequest) {
-      useTemplate.value = false;
       templateError.value = bizErrorMessage(
         e,
         "暂时无法读取模板，仍可直接创建活动"
@@ -354,476 +418,837 @@ async function loadTemplates(nextPage = 1) {
   }
 }
 
-function restore() {
+async function retryTemplates(event: MouseEvent) {
+  const field = (event.currentTarget as HTMLElement).closest<HTMLElement>(
+    ".template-field"
+  );
+  // 重试按钮随加载状态卸载。先把焦点留在模板栏，只有用户还在此处时才移交给结果。
+  field?.focus({ preventScroll: true });
+  const loading = loadTemplates(page.value, !!fields.templateVersionId);
+  const request = templateRequest;
+  await loading;
+  await nextTick();
+  if (
+    request === templateRequest &&
+    field?.isConnected &&
+    document.activeElement === field
+  )
+    field
+      .querySelector<HTMLElement>(
+        '[role="combobox"], button:not(:disabled), [role="status"]'
+      )
+      ?.focus();
+}
+
+function snapshot() {
+  return {
+    fields: { ...fields },
+    directSettings: { ...directSettings },
+    useTemplate: useTemplate.value,
+    page: page.value,
+    more: more.value,
+    pictures: hasPictures.value || picturesMissing.value
+  };
+}
+const journal = creationJournal<ReturnType<typeof snapshot>>(
+  localStorage,
+  sessionStorage,
+  ownerId,
+  memberId,
+  props.second
+);
+function persist() {
   try {
-    pending.value = store.pending();
-    if (pending.value) {
-      const b = pending.value.body;
-      useTemplate.value = "templateVersionId" in b;
-      const primary = b.places?.find(p => p.roleCode === "primary")?.inline;
-      Object.assign(fields, {
-        ...b,
-        ...b.instance,
-        isOnline: b.isOnline ?? false,
-        locationSupplement: primary?.instruction ?? "",
-        coordinate: primary?.coordinate,
-        registrationDeadline: beijingInput(
-          b.instance?.registrationDeadline ?? null
-        ),
-        content: b.instance?.content?.body ?? "",
-        startAt: beijingInput(b.startAt),
-        endAt: beijingInput(b.endAt)
-      });
-      if (!useTemplate.value) Object.assign(directSettings, b.instance);
-      more.value = true;
+    journal.writeInput(key, snapshot());
+    inputProblem.value = false;
+    return true;
+  } catch {
+    inputProblem.value = true;
+    return false;
+  }
+}
+let baseline = "";
+const values = () => JSON.stringify([fields, directSettings]);
+watch(
+  [fields, directSettings, useTemplate, hasPictures],
+  () => {
+    if (mode.value !== "editing" || busy.value || !active) return;
+    error.value = "";
+    if (!dirty.value && !hasPictures.value && values() === baseline) return;
+    dirty.value = true;
+    persist();
+  },
+  { deep: true, flush: "sync" }
+);
+
+function current(round: number) {
+  if (!active || round !== generation || accountInvalid.value) return false;
+  if (!access.current()) {
+    invalidate();
+    return false;
+  }
+  return true;
+}
+function invalidate() {
+  generation++;
+  accountInvalid.value = true;
+  mode.value = "invalid";
+  error.value = "登录信息已改变。请关闭窗口并刷新页面，按当前身份继续。";
+  releasePictures();
+}
+function failAccess(reason: unknown) {
+  checkedAccess.value =
+    reason instanceof CreationAccessError && reason.otherOrganizations;
+  if (reason instanceof CreationAccessError && reason.changed) {
+    invalidate();
+    return;
+  }
+  const status = (reason as { response?: { status?: number } })?.response
+    ?.status;
+  mode.value = "failed";
+  error.value =
+    reason instanceof CreationAccessError
+      ? reason.message
+      : status === 403
+        ? "当前账号不能发起活动。请联系管理员核对队员身份和组织权限。"
+        : "暂时无法核对你的身份和可发起的组织。请检查网络后重试，本次核对不会创建活动。";
+}
+
+async function open() {
+  if (accountInvalid.value || !active) return;
+  const round = ++generation;
+  mode.value = "checking";
+  checkedAccess.value = false;
+  error.value = "";
+  let record;
+  try {
+    record = journal.read();
+    interrupted.value = record?.kind === "pending";
+    localInput.value = record?.kind === "input";
+    attemptedAt.value =
+      record?.kind === "pending" ? record.attemptedAt : undefined;
+    hasRecord.value = !!record;
+    hasOther.value = journal.hasOther() || (props.second && !!store.pending());
+  } catch {
+    mode.value = "invalid";
+    error.value =
+      "无法读取本标签页的创建记录。请先到我的草稿核对，保留此标签页。";
+    return;
+  }
+  try {
+    const org =
+      record?.kind === "input"
+        ? record.input.fields.organizationId
+        : record?.kind === "pending"
+          ? record.body.organizationId
+          : undefined;
+    const allowed = await access.verify(org);
+    if (!current(round)) return;
+    organizations.value = allowed;
+    checkedAccess.value = true;
+    // 跨标签页的发送或回执可能早于这次身份核对完成。
+    record = journal.read();
+    if (!record && !props.second && store.pending()) {
+      hasRecord.value = true;
+      // 旧版只有账号，没有提交时的队员绑定。不要补认或重放。
+      mode.value = "legacy";
+      return;
     }
-  } catch (e) {
-    blocked.value = true;
-    error.value = friendlyText(
-      e instanceof Error ? e.message : undefined,
-      "无法恢复创建记录"
-    );
+    if (record && record.kind !== "input") {
+      key = record.key;
+      interrupted.value = record.kind === "pending";
+      if (record.kind === "elsewhere" && record.uncertain)
+        error.value =
+          "无法核实这个标签页的旧副本是否已提交。请到我的草稿核对。";
+      mode.value = record.kind;
+      return;
+    }
+    if (!initialized) {
+      if (record) {
+        key = record.key;
+        const saved = record.input;
+        Object.assign(fields, saved.fields);
+        Object.assign(directSettings, saved.directSettings);
+        useTemplate.value = saved.useTemplate;
+        more.value = saved.more;
+        picturesMissing.value = saved.pictures;
+        dirty.value = true;
+      } else {
+        fields.organizationId = resolveOrganization(
+          allowed,
+          "",
+          hasOther.value ? "" : lastOrganization(organizationKey)
+        );
+      }
+      baseline = values();
+      initialized = true;
+      if (useTemplate.value)
+        void loadTemplates(record?.input.page ?? 1, !!record);
+      void loadTypes();
+    }
+    void checkCoverAccess().then(allowed => {
+      if (current(round)) coverAllowed.value = allowed;
+    });
+    mode.value = "editing";
+    void focusStatus();
+  } catch (cause) {
+    if (current(round)) failAccess(cause);
   }
 }
 
-async function submit() {
-  if (busy.value || blocked.value || !canCreate.value) return;
+async function validate() {
+  if (!(await formRef.value?.validate().catch(() => false))) {
+    return false;
+  }
+  const problem = timeProblem(
+    fields.startAt,
+    fields.endAt,
+    fields.registrationDeadline
+  );
+  if (problem) {
+    error.value = problem;
+    if (fields.registrationDeadline) more.value = true;
+    return false;
+  }
+  if (
+    useTemplate.value
+      ? !chosen.value
+      : !activityTypes.value.some(t => t.code === fields.activityTypeCode)
+  ) {
+    error.value = useTemplate.value
+      ? "请重新选择可用的模板"
+      : "请选择可用的活动类型";
+    return false;
+  }
+  if (
+    !organizations.value.some(o => o.organizationId === fields.organizationId)
+  ) {
+    error.value = "请重新选择可发起活动的组织";
+    return false;
+  }
+
+  return true;
+}
+function command() {
+  const defaults = settings.value;
+  const instance = {
+    ...(!useTemplate.value ? { capacity: fields.capacity ?? null } : {}),
+    ...(fields.registrationDeadline
+      ? {
+          registrationDeadline: beijingIso(fields.registrationDeadline)
+        }
+      : {}),
+    ...(fields.description ? { description: fields.description } : {}),
+    ...(fields.registrationNotes
+      ? { registrationNotes: fields.registrationNotes }
+      : {}),
+    ...(fields.content ? { content: asMarkdownContent(fields.content) } : {}),
+    genderRequirementCode: defaults.genderRequirementCode,
+    gradeCodes: defaults.gradeCodes,
+    requiresInsurance: defaults.requiresInsurance,
+    registrationModeCode: defaults.registrationModeCode,
+    visibilityCode: defaults.visibilityCode,
+    defaultLocationRequired: fields.isOnline
+      ? false
+      : defaults.defaultLocationRequired,
+    defaultCheckInRadiusMeters:
+      fields.isOnline || defaults.defaultLocationRequired === false
+        ? undefined
+        : defaults.defaultCheckInRadiusMeters
+  };
+  const record: PendingCreate = {
+    body: {
+      title: fields.title.trim(),
+      organizationId: fields.organizationId,
+      ...(useTemplate.value
+        ? { templateVersionId: fields.templateVersionId }
+        : { activityTypeCode: fields.activityTypeCode }),
+      operationKey: key,
+      startAt: beijingIso(fields.startAt),
+      endAt: beijingIso(fields.endAt),
+      location: fields.location.trim(),
+      isOnline: fields.isOnline,
+      defaultPlaceVisibilityCode: "public" as const,
+      ...(Object.values(instance).some(value => value !== undefined)
+        ? { instance }
+        : {}),
+      ...(!fields.isOnline && fields.coordinate
+        ? {
+            places: [
+              {
+                roleCode: "primary",
+                visibilityCode: "public" as const,
+                inline: {
+                  name: fields.location.trim(),
+                  addressText: fields.location.trim(),
+                  instruction: fields.locationSupplement.trim() || undefined,
+                  coordinate: fields.coordinate,
+                  checkInEligible: defaults.defaultLocationRequired === true,
+                  ...(defaults.defaultLocationRequired === true &&
+                  typeof defaults.defaultCheckInRadiusMeters === "number"
+                    ? { radiusMeters: defaults.defaultCheckInRadiusMeters }
+                    : {})
+                }
+              }
+            ]
+          }
+        : {})
+    }
+  };
+  return record.body;
+}
+
+function releasePictures() {
+  gallery.value.forEach(photo => URL.revokeObjectURL(photo.url));
+  gallery.value = [];
+  selectCover();
+  canResumePictures.value = false;
+}
+async function savePictures(id: string, round: number) {
+  const stillHere = () => current(round) && mode.value === "saved";
+  const verifyPictures = async () => {
+    canResumePictures.value = false;
+    if (!stillHere()) throw Error();
+    const { code, data } = await getManagedActivityReviewContext(id);
+    if (
+      code !== 0 ||
+      data?.activity?.id !== id ||
+      data.activity.statusCode !== "draft" ||
+      data.initiator?.id !== memberId ||
+      data.publishReview?.status === "pending" ||
+      !(await checkCoverAccess())
+    )
+      throw Error();
+    await access.verify(data.activity.organizationId);
+    if (!stillHere()) throw Error();
+    canResumePictures.value = true;
+  };
+  async function pictureFailure(
+    reason: unknown,
+    name: string,
+    message: string
+  ) {
+    canResumePictures.value = false;
+    if (!stillHere()) return false;
+    const status = (reason as { response?: { status?: number } })?.response
+      ?.status;
+    if (status !== 401 && status !== 403 && status !== 404 && !bindingUnknown) {
+      try {
+        await verifyPictures();
+        error.value = message;
+        return false;
+      } catch {
+        // 未核实当前发起人及图片权限，不能把原图重新挂载到页面。
+      }
+    }
+    if (stillHere())
+      error.value =
+        name + "保存未确认。请打开活动核对，未保存的图片需重新选择。";
+    return false;
+  }
+  const upload = async (activity: string, file: File) => {
+    await verifyPictures();
+    return uploadAttachment("activity", activity, file);
+  };
+  if (gallery.value.length) {
+    const owner = id;
+
+    galleryCount.value = 0;
+    try {
+      await verifyPictures();
+      const verifyEmpty = async () => {
+        const { code, data } = await getActivity(owner);
+        // An empty signed URL list alone is inconclusive when signing fails.
+        return stillHere() &&
+          !bindingUnknown &&
+          owner === createdHere &&
+          code === 0 &&
+          data.id === owner &&
+          data.statusCode === "draft" &&
+          Array.isArray(data.galleryImageUrls) &&
+          !data.galleryImageUrls.length &&
+          Number.isFinite(Date.parse(data.createdAt)) &&
+          data.updatedAt === data.createdAt
+          ? data.updatedAt
+          : undefined;
+      };
+      if (bindingUnknown || !(await verifyEmpty())) {
+        canResumePictures.value = false;
+        error.value =
+          "相册状态无法确认。为避免覆盖，请先核对原草稿，不要重复创建。";
+        return false;
+      }
+      await saveGallery(
+        owner,
+        gallery.value.map(item => item.file),
+        upload,
+        async (activity, ids) => {
+          await verifyPictures();
+          const expectedUpdatedAt = await verifyEmpty();
+          if (!expectedUpdatedAt || !stillHere()) throw Error();
+          bindingUnknown = true;
+          const result = await setActivityGallery(
+            activity,
+            ids,
+            expectedUpdatedAt
+          );
+          if (result.code !== 0 || result.data.id !== owner || !stillHere())
+            throw Error();
+          bindingUnknown = false;
+          return result;
+        },
+        stillHere,
+        count => {
+          galleryCount.value = count;
+        }
+      );
+      gallery.value.forEach(photo => URL.revokeObjectURL(photo.url));
+      gallery.value = [];
+    } catch (cause) {
+      return pictureFailure(
+        cause,
+        "相册",
+        `相册有 ${galleryCount.value} 张附件已确认，相册保存未确认。请核对后重试，不用重新创建。`
+      );
+    }
+  }
+  if (coverFile.value) {
+    try {
+      await cover.save(
+        id,
+        coverFile.value,
+        upload,
+        async (owner, attachment) => {
+          await verifyPictures();
+          return setActivityCover(owner, attachment);
+        },
+        stillHere
+      );
+      selectCover();
+    } catch (cause) {
+      return pictureFailure(
+        cause,
+        "封面",
+        "封面未确认。可重试、更换图片，或移除选择后进入原草稿。"
+      );
+    }
+  }
+
+  return true;
+}
+
+async function enterSaved(id: string, round: number, photos: boolean) {
+  if (!current(round)) return;
+  mode.value = "saved";
+  if (photos && hasPictures.value && !(await savePictures(id, round))) return;
+  if (current(round)) emit("created", id);
+}
+
+async function write(round: number, retry: boolean) {
+  const original = journal.read();
+  if (original?.kind === "saved") {
+    await access.verify();
+    return enterSaved(original.activityId, round, canResumePictures.value);
+  }
+  if (retry ? original?.kind !== "pending" : original?.kind !== "input") {
+    await open();
+    return;
+  }
+  const body = original?.kind === "pending" ? original.body : command();
+  try {
+    await access.verify(body.organizationId);
+  } catch (cause) {
+    if (current(round)) failAccess(cause);
+    return;
+  }
+  if (!current(round)) return;
+  // 验权期间别的标签页可能已收到回执。不得重放已确认的操作。
+  const latest = journal.read();
+  if (latest?.kind !== original?.kind || latest?.key !== key) {
+    await open();
+    return;
+  }
+  if (!retry) attemptedAt.value = journal.start(body);
+  hasRecord.value = true;
+  interrupted.value = true;
+  localInput.value = false;
+  mode.value = "pending";
+  let result;
+  try {
+    result =
+      "templateVersionId" in body
+        ? await createSimpleActivity(body)
+        : await createDirectActivity(body);
+    if (result.code !== 0) throw Error();
+    verifiedReceipt(result.data, key);
+  } catch (cause) {
+    if (!current(round)) return;
+    const response = (
+      cause as { response?: { status: number; data?: { code?: number } } }
+    )?.response;
+    if (definitelyRejected(response, retry)) {
+      key = journal.rejected(key, snapshot());
+      localInput.value = true;
+      interrupted.value = false;
+      try {
+        await access.verify(body.organizationId);
+        if (!current(round)) return;
+        mode.value = "editing";
+        dirty.value = true;
+        error.value =
+          "草稿未创建。输入已保留。" +
+          bizErrorMessage(cause, "请修改后再创建。");
+      } catch (verification) {
+        if (current(round)) failAccess(verification);
+      }
+    } else if (response?.status === 403 || response?.status === 404) {
+      try {
+        await access.verify();
+        if (!current(round)) return;
+        mode.value = "failed";
+        error.value = "暂时无法核实原操作的权限和创建结果。请先查看我的草稿。";
+      } catch (verification) {
+        if (current(round)) failAccess(verification);
+      }
+    } else if (response && response.status >= 400 && response.status < 500) {
+      error.value =
+        "本次请求未获确认，仍无法判断上次是否已建稿。请先核对我的草稿。";
+    }
+    return;
+  }
+  if (!current(round)) return;
+  try {
+    await access.verify(body.organizationId);
+  } catch (cause) {
+    if (current(round)) failAccess(cause);
+    return;
+  }
+  if (!current(round)) return;
+  const id = result.data.activityId;
+  journal.saved(key, id);
+  interrupted.value = false;
+  rememberOrganization(organizationKey, body.organizationId);
+  if (!result.data.replayed) createdHere = id;
+  if (result.data.replayed && hasPictures.value) {
+    mode.value = "saved";
+    error.value =
+      "已找到原创建记录。为避免覆盖已有图片，请打开当前活动核对后再添加。";
+    return;
+  }
+  await enterSaved(id, round, true);
+}
+
+async function submit(retry = false) {
+  if (busy.value || !canCreate.value || accountInvalid.value) return;
+  if (
+    retry
+      ? mode.value !== "pending"
+      : !["editing", "saved"].includes(mode.value)
+  )
+    return;
+  if (
+    mode.value === "saved" &&
+    hasPictures.value &&
+    !canResumePictures.value &&
+    !(await allowPictureLoss())
+  )
+    return;
+  const round = generation;
   busy.value = true;
   error.value = "";
-  if (!pending.value) {
-    if (!(await formRef.value?.validate().catch(() => false))) {
-      busy.value = false;
-      return;
-    }
-    const problem = timeProblem(
-      fields.startAt,
-      fields.endAt,
-      fields.registrationDeadline
-    );
-    if (problem) {
-      error.value = problem;
-      if (fields.registrationDeadline) more.value = true;
-      busy.value = false;
-      return;
-    }
-    if (
-      useTemplate.value
-        ? !chosen.value
-        : !activityTypes.value.some(t => t.code === fields.activityTypeCode)
-    ) {
-      error.value = useTemplate.value
-        ? "请重新选择可用的模板"
-        : "请选择可用的活动类型";
-      busy.value = false;
-      return;
-    }
-    if (
-      !organizations.value.some(o => o.organizationId === fields.organizationId)
-    ) {
-      error.value = "请重新选择可发起活动的组织";
-      busy.value = false;
-      return;
-    }
-  }
-  const recovering = !!pending.value;
-  let sent = false;
   try {
-    if ((await getAdminMe()).data.userId !== ownerId || accountInvalid.value) {
-      accountInvalid.value = true;
-      blocked.value = true;
-      error.value = "登录账号已改变，请关闭窗口并刷新页面";
-      return;
-    }
-    if (!pending.value) {
-      const defaults = settings.value;
-      const instance = {
-        ...(!useTemplate.value ? { capacity: fields.capacity ?? null } : {}),
-        ...(fields.registrationDeadline
-          ? {
-              registrationDeadline: beijingIso(fields.registrationDeadline)
-            }
-          : {}),
-        ...(fields.description ? { description: fields.description } : {}),
-        ...(fields.registrationNotes
-          ? { registrationNotes: fields.registrationNotes }
-          : {}),
-        ...(fields.content
-          ? { content: asMarkdownContent(fields.content) }
-          : {}),
-        genderRequirementCode: defaults.genderRequirementCode,
-        gradeCodes: defaults.gradeCodes,
-        requiresInsurance: defaults.requiresInsurance,
-        registrationModeCode: defaults.registrationModeCode,
-        visibilityCode: defaults.visibilityCode,
-        defaultLocationRequired: fields.isOnline
-          ? false
-          : defaults.defaultLocationRequired,
-        defaultCheckInRadiusMeters:
-          fields.isOnline || defaults.defaultLocationRequired === false
-            ? undefined
-            : defaults.defaultCheckInRadiusMeters
-      };
-      const record: PendingCreate = {
-        body: {
-          title: fields.title.trim(),
-          organizationId: fields.organizationId,
-          ...(useTemplate.value
-            ? { templateVersionId: fields.templateVersionId }
-            : { activityTypeCode: fields.activityTypeCode }),
-          operationKey: Array.from(
-            crypto.getRandomValues(new Uint8Array(16)),
-            byte => byte.toString(16).padStart(2, "0")
-          ).join(""),
-          startAt: beijingIso(fields.startAt),
-          endAt: beijingIso(fields.endAt),
-          location: fields.location.trim(),
-          isOnline: fields.isOnline,
-          defaultPlaceVisibilityCode: "public" as const,
-          ...(Object.values(instance).some(value => value !== undefined)
-            ? { instance }
-            : {}),
-          ...(!fields.isOnline && fields.coordinate
-            ? {
-                places: [
-                  {
-                    roleCode: "primary",
-                    visibilityCode: "public" as const,
-                    inline: {
-                      name: fields.location.trim(),
-                      addressText: fields.location.trim(),
-                      instruction:
-                        fields.locationSupplement.trim() || undefined,
-                      coordinate: fields.coordinate,
-                      checkInEligible:
-                        defaults.defaultLocationRequired === true,
-                      ...(defaults.defaultLocationRequired === true &&
-                      typeof defaults.defaultCheckInRadiusMeters === "number"
-                        ? { radiusMeters: defaults.defaultCheckInRadiusMeters }
-                        : {})
-                    }
-                  }
-                ]
-              }
-            : {})
+    if (mode.value === "editing" && (!(await validate()) || !persist())) return;
+    if (!current(round)) return;
+    if (navigator.locks) {
+      await navigator.locks.request(
+        journal.lock,
+        { ifAvailable: true },
+        async lock => {
+          if (!current(round)) return;
+          if (lock) await write(round, retry);
+          else error.value = "另一个窗口正在创建活动。请先核对我的草稿。";
         }
-      };
-      // Persist before dispatch. If storage fails, no creation request is made.
-      store.putPending(record);
-      pending.value = record;
-    }
-    let id = pending.value.activityId;
-    if (!id) {
-      sent = true;
-      const body = pending.value.body;
-      const { data } =
-        "templateVersionId" in body
-          ? await createSimpleActivity(body)
-          : await createDirectActivity(body);
-      id = data.activityId;
-      if (data.createdStatusCode === "draft" && data.replayed === false)
-        createdHere = id;
-      pending.value = { ...pending.value, activityId: id };
-      store.putPending(pending.value);
-    }
-    // 已确认活动 ID 后，任何图片错误都不能触发创建失败的清理分支。
-    sent = false;
-    if (gallery.value.length) {
-      const owner = id;
-      const current = () =>
-        active && !accountInvalid.value && pending.value?.activityId === owner;
-      galleryCount.value = 0;
-      try {
-        if (!current() || !(await checkCoverAccess())) throw Error();
-        const verifyEmpty = async () => {
-          const { code, data } = await getActivity(owner);
-          // An empty signed URL list alone is inconclusive when signing fails.
-          return current() &&
-            !bindingUnknown &&
-            owner === createdHere &&
-            code === 0 &&
-            data.id === owner &&
-            data.statusCode === "draft" &&
-            Array.isArray(data.galleryImageUrls) &&
-            !data.galleryImageUrls.length &&
-            Number.isFinite(Date.parse(data.createdAt)) &&
-            data.updatedAt === data.createdAt
-            ? data.updatedAt
-            : undefined;
-        };
-        if (bindingUnknown || !(await verifyEmpty())) {
-          error.value =
-            "相册状态无法确认。为避免覆盖，请先核对原草稿，不要重复创建。";
-          return;
-        }
-        await saveGallery(
-          owner,
-          gallery.value.map(item => item.file),
-          (activity, file) => uploadAttachment("activity", activity, file),
-          async (activity, ids) => {
-            const expectedUpdatedAt = await verifyEmpty();
-            if (!expectedUpdatedAt || !current()) throw Error();
-            bindingUnknown = true;
-            const result = await setActivityGallery(
-              activity,
-              ids,
-              expectedUpdatedAt
-            );
-            if (result.code !== 0 || result.data.id !== owner || !current())
-              throw Error();
-            bindingUnknown = false;
-            return result;
-          },
-          current,
-          count => {
-            galleryCount.value = count;
-          }
-        );
-        gallery.value.forEach(photo => URL.revokeObjectURL(photo.url));
-        gallery.value = [];
-      } catch {
-        error.value = bindingUnknown
-          ? "保存结果未知，请先核对原草稿。为避免覆盖，已停止重复保存相册。"
-          : `草稿已保存。相册有 ${galleryCount.value} 张附件已确认，相册保存未确认。请核对后重试，不用重新创建。`;
-        return;
-      }
-    }
-    if (coverFile.value) {
-      try {
-        if (!(await checkCoverAccess())) throw Error();
-        await cover.save(
-          id,
-          coverFile.value,
-          (owner, file) => uploadAttachment("activity", owner, file),
-          setActivityCover,
-          () =>
-            active && !accountInvalid.value && pending.value?.activityId === id
-        );
-        selectCover();
-      } catch {
-        error.value =
-          "草稿已保存，封面未确认。可重试、更换图片，或移除选择后进入原草稿。";
-        return;
-      }
-    }
-    rememberOrganization(organizationKey, pending.value.body.organizationId);
-    store.remember(id);
-    store.clearPending();
-    if (!accountInvalid.value) emit("created", id);
-  } catch (e) {
-    const response = (
-      e as { response?: { status: number; data?: { code?: number } } }
-    )?.response;
-    if (
-      sent &&
-      !recovering &&
-      response &&
-      response.status >= 400 &&
-      response.status < 500 &&
-      response.status !== 408 &&
-      response.data?.code !== 20162
-    ) {
-      // A definite rejection can be corrected; an uncertain result retains its exact command.
-      try {
-        store.clearPending();
-        pending.value = null;
-      } catch {
-        blocked.value = true;
-      }
-    }
-    error.value =
-      e instanceof DOMException
-        ? "浏览器无法保存恢复记录，请保留此窗口并检查浏览器存储设置"
-        : bizErrorMessage(e, "创建未能确认");
+      );
+    } else await write(round, retry);
+  } catch (cause) {
+    if (!current(round)) return;
+    if (cause instanceof CreationAccessError) failAccess(cause);
+    else if (mode.value === "editing") inputProblem.value = true;
+    else error.value = "无法核对本标签页的创建记录。请先查看我的草稿。";
   } finally {
-    busy.value = false;
+    finishAction(round);
   }
 }
-
-const dirty = ref(false);
-const baseline = JSON.stringify(
-  [fields, directSettings, useTemplate.value],
-  (key, value) => (key === "organizationId" ? undefined : value)
-);
-watch(
-  [fields, directSettings, useTemplate],
-  () => {
-    dirty.value =
-      JSON.stringify(
-        [fields, directSettings, useTemplate.value],
-        (key, value) => (key === "organizationId" ? undefined : value)
-      ) !== baseline;
-  },
-  { deep: true }
-);
-let confirming = false;
-async function confirmClose() {
-  if (busy.value || confirming) return false;
-  if (
-    (!dirty.value && !coverFile.value && !gallery.value.length) ||
-    accountInvalid.value
+function finishAction(round: number) {
+  busy.value = false;
+  if (current(round)) void focusStatus();
+  else if (
+    active &&
+    mode.value === "checking" &&
+    !accountInvalid.value &&
+    !document.hidden
   )
-    return true;
+    void open();
+}
+
+let confirming = false;
+// Element Plus 聚焦确认键。回车、Esc 和关闭按钮始终保留输入，不触发写入。
+async function explicitlyChoose(
+  title: string,
+  detail: string,
+  keep: string,
+  proceed: string
+) {
+  if (confirming || busy.value) return false;
+  const round = generation;
   confirming = true;
   try {
-    await ElMessageBox.confirm(
-      pending.value
-        ? "已提交的记录会保留。离开后未保存的修改将丢失。"
-        : "离开后，本次未保存的内容将丢失。",
-      "放弃未保存的修改？",
-      {
-        confirmButtonText: "放弃修改",
-        cancelButtonText: "继续编辑",
-        type: "warning"
-      }
-    );
-    return !busy.value;
-  } catch {
+    await ElMessageBox.confirm(detail, title, {
+      confirmButtonText: keep,
+      cancelButtonText: proceed,
+      distinguishCancelAndClose: true,
+      closeOnClickModal: false
+    });
     return false;
+  } catch (action) {
+    return action === "cancel" && current(round);
   } finally {
     confirming = false;
+  }
+}
+async function confirmClose() {
+  if (busy.value || confirming) return false;
+  if (accountInvalid.value) return true;
+  if (panel.value?.back()) return false;
+  if (mode.value === "editing" && (dirty.value || hasPictures.value)) {
+    if (
+      !(await explicitlyChoose(
+        "放弃本次填写？",
+        inputProblem.value
+          ? "本机暂存失败。放弃后将丢失当前输入和所选图片。"
+          : "放弃后会清除本标签页的输入和已选图片。要保留文字和设置，请继续编辑后选择“稍后再填”。",
+        "继续编辑",
+        "确认放弃"
+      ))
+    )
+      return false;
+    try {
+      journal.discardInput(key);
+      dirty.value = false;
+    } catch {
+      inputProblem.value = true;
+      return false;
+    }
+  } else if (hasPictures.value && !(await allowPictureLoss())) return false;
+  return true;
+}
+function allowPictureLoss() {
+  return explicitlyChoose(
+    "离开后需要重新选图",
+    "本次选择的图片只在当前窗口保留。离开不会取消已发出的创建请求。",
+    "留在此页",
+    "放弃选图并离开"
+  );
+}
+async function later(drafts = false) {
+  if (busy.value || confirming || (mode.value === "editing" && !persist()))
+    return;
+  if (hasPictures.value && !(await allowPictureLoss())) return;
+  if (drafts) emit("drafts");
+  else emit("later");
+}
+async function switchRecord(event: MouseEvent) {
+  if (!alternate.value || confirming || !current(generation)) return;
+  if (mode.value === "editing" && dirty.value && !persist()) return;
+  if (hasPictures.value && !(await allowPictureLoss())) return;
+  // 卸载当前表单后另开一份，始终在新实例内先读取当前账号、队员、权限和组织。
+  if (alternate.value && current(generation)) emit("switchRecord", event);
+}
+async function endRecovery() {
+  const expected = mode.value;
+  const round = generation;
+  if (!current(round) || busy.value || !mayRemoveCreation(expected)) return;
+  busy.value = true;
+  mode.value = "checking";
+  try {
+    // 确认期间可能已换绑或从另一窗口收到回执。旧确认不能清除新状态。
+    const record = journal.read();
+    if (record?.key !== key || record.kind !== expected) return await open();
+    try {
+      await access.verify(
+        record.kind === "pending" ? record.body.organizationId : undefined
+      );
+    } catch (cause) {
+      if (current(round)) failAccess(cause);
+      return;
+    }
+    if (!current(round)) return;
+    if (journal.finish(key, expected)) emit("later");
+    else await open();
+  } catch {
+    if (!current(round)) return;
+    mode.value = "invalid";
+    error.value = "无法移除本机记录。请保留此标签页，先到我的草稿核对。";
+  } finally {
+    finishAction(round);
   }
 }
 function preventClose(e: BeforeUnloadEvent) {
   if (
     busy.value ||
-    pending.value ||
+    mode.value === "pending" ||
     dirty.value ||
-    coverFile.value ||
-    gallery.value.length
+    hasPictures.value
   ) {
     e.preventDefault();
     e.returnValue = "";
   }
 }
 function accountChanged(e: StorageEvent) {
-  if (e.key === "user-info" || e.key === null) {
-    blocked.value = true;
-    accountInvalid.value = true;
-    error.value =
-      "登录信息已改变，请关闭窗口并刷新。已发出的创建记录仍按原账号保留。";
-  }
+  if (e.key === "user-info" || e.key === null) invalidate();
+  else if (e.key === journal.marker && !busy.value) void open();
 }
-watch(fields, () => {
-  if (!pending.value && !blocked.value) error.value = "";
+function visibility() {
+  if (accountInvalid.value) return;
+  if (document.hidden) {
+    generation++;
+    mode.value = "checking";
+    canResumePictures.value = false;
+  } else if (!busy.value) void open();
+}
+// 固定操作栏占用的高度会随提示和换行变化。只滚动本表单，避免键盘焦点落在栏后。
+function keepFieldVisible({ target }: FocusEvent) {
+  if (!(target instanceof HTMLElement)) return;
+  const body = target.closest<HTMLElement>(
+    ".srvf-form-dialog > .el-dialog__body"
+  );
+  const footer = body?.querySelector(".create-footer");
+  if (!body || !footer || footer.contains(target)) return;
+  requestAnimationFrame(() => {
+    if (
+      document.activeElement !== target ||
+      !footer.isConnected ||
+      !target.matches(":focus-visible")
+    )
+      return;
+    const control =
+      target.closest(
+        ".el-radio, .el-radio-button, .el-checkbox, .el-switch, .el-input__wrapper, .el-select__wrapper"
+      ) ?? target;
+    const field = control.getBoundingClientRect();
+    const top = body.getBoundingClientRect().top + 4;
+    const bottom = footer.getBoundingClientRect().top - 8;
+    if (field.height > bottom - top) return;
+    if (field.bottom > bottom) body.scrollTop += field.bottom - bottom;
+    else if (field.top < top) body.scrollTop -= top - field.top;
+  });
+}
+
+async function focusStatus(opened = false) {
+  await nextTick();
+  if (!active || busy.value || !createRoot.value) return;
+  // 弹窗的打开动画可能在资格核对之后才结束，不从已经选中的控件抢回焦点。
+  if (opened && createRoot.value.contains(document.activeElement)) return;
+  if (compact.value) void panel.value?.focus();
+  else if (error.value || inputProblem.value) outcome.value?.focus();
+  else if (hasOther.value) recordIntro.value?.focus();
+  else
+    createRoot.value
+      .querySelector<HTMLInputElement>(".creation-method input:checked")
+      ?.focus({ preventScroll: true });
+}
+watch(recentSessionEpoch, invalidate, { flush: "sync" });
+watch(mode, () => {
+  emit("layout", compact.value);
+  if (compact.value) void focusStatus();
 });
 onMounted(() => {
-  restore();
-  void checkCoverAccess().then(allowed => {
-    coverAllowed.value = allowed;
-  });
-  loadOrganizations();
-  if (!pending.value) void loadTypes();
+  void open();
   window.addEventListener("beforeunload", preventClose);
   window.addEventListener("storage", accountChanged);
+  document.addEventListener("visibilitychange", visibility);
 });
 onBeforeUnmount(() => {
   active = false;
-  gallery.value.forEach(photo => URL.revokeObjectURL(photo.url));
-  selectCover();
+  releasePictures();
   templateRequest++;
   window.removeEventListener("beforeunload", preventClose);
   window.removeEventListener("storage", accountChanged);
+  document.removeEventListener("visibilitychange", visibility);
 });
-defineExpose({ busy, confirmClose });
+defineExpose({ busy, confirmClose, focusStatus });
+const picturesVisible = computed(
+  () =>
+    (mode.value === "editing" && coverAllowed.value) ||
+    (!busy.value &&
+      mode.value === "saved" &&
+      canResumePictures.value &&
+      hasPictures.value)
+);
 </script>
 
 <template>
-  <div data-testid="simple-create" class="simple-create">
-    <el-alert
-      v-if="pending && !pending.activityId"
-      class="mb-4"
-      type="warning"
-      :closable="false"
-      show-icon
-      title="有一笔创建需要继续确认"
-    >
-      请保持本标签页打开。继续确认会复用原来的内容，不会另建一场活动；关闭窗口后可从活动入口恢复，关闭标签页或清除浏览器数据可能丢失恢复记录。
-    </el-alert>
-    <el-alert
-      v-if="error"
-      class="mb-4"
-      type="error"
-      :closable="false"
-      show-icon
-      :title="error"
-      role="alert"
+  <div
+    ref="createRoot"
+    data-testid="simple-create"
+    class="simple-create"
+    @focusin="keepFieldVisible"
+  >
+    <RecoveryPanel
+      v-if="mode !== 'editing'"
+      ref="panel"
+      :mode="mode"
+      :busy="busy"
+      :invalid="accountInvalid"
+      :pictures="picturesVisible"
+      :has-selection="hasPictures"
+      :error="error"
+      :interrupted="interrupted"
+      :alternate="alternate"
+      :record-name="recordName"
+      :second="second"
+      :local-input="localInput && checkedAccess"
+      @switch-record="switchRecord"
+      @retry="submit(true)"
+      @open="submit()"
+      @verify="open"
+      @drafts="later(true)"
+      @later="later()"
+      @finish="endRecovery"
     />
-    <el-alert
-      v-if="!canCreate"
-      class="mb-4"
-      type="warning"
-      :closable="false"
-      show-icon
-      title="当前账号没有创建活动权限，请联系管理员。"
-    />
-    <el-alert
-      v-if="organizationError"
-      class="mb-4"
-      type="error"
-      :closable="false"
-      show-icon
-      :title="organizationError"
-    >
-      <el-button link type="primary" :disabled="busy" @click="loadOrganizations"
-        >重试组织加载</el-button
-      >
-    </el-alert>
-    <el-alert
-      v-if="templateError"
-      class="mb-4"
-      type="error"
-      :closable="false"
-      show-icon
-      :title="templateError"
-    >
+    <div v-if="!compact && alternate" class="record-switch">
+      <span ref="recordIntro" tabindex="-1">{{
+        recordName ? recordName + " · 原记录已保留" : "这份填写会保留"
+      }}</span>
       <el-button
         link
         type="primary"
-        :disabled="busy"
-        @click="loadTemplates(page)"
-        >重试模板加载</el-button
+        :disabled="inputProblem"
+        @click="switchRecord"
+        >{{ alternate }}</el-button
       >
-    </el-alert>
+    </div>
+    <p v-if="!compact && picturesMissing" class="input-note">
+      上次选择的图片未保存在本机，请重新选择。
+    </p>
     <el-form
-      v-if="!accountInvalid"
+      v-if="!compact"
       ref="formRef"
       :model="fields"
       :rules="rules"
       label-position="top"
-      :disabled="busy || !!pending || blocked"
+      :disabled="busy"
     >
       <section class="form-section">
-        <header class="form-section__head">
-          <h3 class="srvf-subtitle">承办组织</h3>
-          <el-button
-            v-if="hasPerms('activity-template.read.catalog')"
-            link
-            type="primary"
-            :disabled="busy || !!pending"
-            @click="manageTemplates"
-            >管理常用模板</el-button
-          >
-        </header>
         <el-row :gutter="16">
           <re-col :value="12" :xs="24">
             <el-form-item label="承办组织" prop="organizationId">
               <el-select
                 v-model="fields.organizationId"
                 class="w-full"
-                :loading="loadingOrganizations"
                 placeholder="选择本人可发起的组织"
                 @change="changeOrganization"
               >
-                <el-option
-                  v-if="
-                    pending &&
-                    !organizations.some(
-                      o => o.organizationId === fields.organizationId
-                    )
-                  "
-                  :value="fields.organizationId"
-                  label="原已选承办组织（继续确认原请求）"
-                />
                 <el-option
                   v-for="org in organizations"
                   :key="org.organizationId"
@@ -831,56 +1256,35 @@ defineExpose({ busy, confirmClose });
                   :label="org.pathLabel"
                 />
               </el-select>
-              <p
-                v-if="
-                  !loadingOrganizations &&
-                  !organizationError &&
-                  !organizations.length
-                "
-                class="form-hint is-warning"
-              >
-                当前没有可发起的组织。需要有效正式成员身份及对应组织的发起资格，请联系管理员核实。
-              </p>
             </el-form-item>
           </re-col>
           <re-col :value="12" :xs="24">
             <el-form-item label="创建方式">
-              <el-radio-group v-model="useTemplate" aria-label="创建方式">
-                <el-radio-button :value="false">直接创建</el-radio-button>
-                <el-radio-button
-                  :value="true"
-                  :disabled="
-                    !pending &&
-                    (!fields.organizationId ||
-                      loadingTemplates ||
-                      !!templateError ||
-                      !templates.length)
-                  "
-                  >使用模板</el-radio-button
+              <div class="creation-method">
+                <el-radio-group
+                  v-model="useTemplate"
+                  aria-label="创建方式"
+                  @change="changeCreationMethod"
                 >
-              </el-radio-group>
-              <template v-if="!pending && fields.organizationId">
-                <el-empty
-                  v-if="
-                    !loadingTemplates && !templateError && !templates.length
-                  "
-                  class="srvf-empty-compact w-full"
-                  role="status"
-                  description="还没有可用模板。选好活动类型就能继续。"
-                />
-                <p v-else class="form-hint" role="status">
-                  {{
-                    loadingTemplates
-                      ? "正在查询常用模板…"
-                      : templateError
-                        ? "模板暂时读不到，可以直接创建。"
-                        : "选模板可带入常用设置，只改这次活动也可以。"
-                  }}
-                </p>
-              </template>
+                  <el-radio-button :value="false">直接创建</el-radio-button>
+                  <el-radio-button
+                    :value="true"
+                    :disabled="!fields.organizationId"
+                    >使用模板</el-radio-button
+                  >
+                </el-radio-group>
+                <el-button
+                  v-if="hasPerms('activity-template.read.catalog')"
+                  link
+                  type="primary"
+                  :disabled="busy"
+                  @click="manageTemplates"
+                  >管理常用模板</el-button
+                >
+              </div>
             </el-form-item>
           </re-col>
-          <re-col v-if="!useTemplate" :value="12" :xs="24">
+          <re-col v-if="!useTemplate" :value="8" :xs="24">
             <el-form-item label="活动类型" prop="activityTypeCode">
               <el-select
                 v-model="fields.activityTypeCode"
@@ -889,11 +1293,6 @@ defineExpose({ busy, confirmClose });
                 :loading="loadingTypes"
                 class="w-full"
               >
-                <el-option
-                  v-if="pending"
-                  :value="fields.activityTypeCode"
-                  label="原已选活动类型（继续确认原请求）"
-                />
                 <el-option
                   v-for="item in activityTypes"
                   :key="item.code"
@@ -909,8 +1308,42 @@ defineExpose({ busy, confirmClose });
               </div>
             </el-form-item>
           </re-col>
-          <re-col v-else :value="24">
-            <el-form-item label="常用模板" prop="templateVersionId">
+          <re-col
+            v-else
+            :value="12"
+            :xs="24"
+            class="template-field"
+            role="group"
+            aria-label="常用模板"
+            tabindex="-1"
+          >
+            <el-form-item
+              v-if="loadingTemplates || templateError || !templates.length"
+              label="常用模板"
+            >
+              <span v-if="loadingTemplates" role="status"
+                >正在查询常用模板…</span
+              >
+              <div
+                v-else-if="templateError"
+                class="template-error"
+                role="alert"
+              >
+                <strong>{{ templateError }}</strong>
+                <span>模板暂时读不到，可以直接创建。</span>
+                <el-button
+                  link
+                  type="primary"
+                  :disabled="busy"
+                  @click="retryTemplates"
+                  >重试模板加载</el-button
+                >
+              </div>
+              <span v-else role="status" tabindex="-1"
+                >还没有可用模板。可切换到直接创建。</span
+              >
+            </el-form-item>
+            <el-form-item v-else label="常用模板" prop="templateVersionId">
               <el-select
                 v-model="fields.templateVersionId"
                 class="w-full"
@@ -919,11 +1352,6 @@ defineExpose({ busy, confirmClose });
                 placeholder="选择适用于本次活动的模板版本"
                 @change="resetTemplateSettings"
               >
-                <el-option
-                  v-if="pending"
-                  :value="fields.templateVersionId"
-                  label="沿用上次选择的模板版本"
-                />
                 <el-option
                   v-for="t in templates"
                   :key="t.id"
@@ -948,22 +1376,17 @@ defineExpose({ busy, confirmClose });
               </p>
             </el-form-item>
           </re-col>
+          <re-col :value="useTemplate ? 12 : 16" :xs="24">
+            <el-form-item label="活动标题" prop="title">
+              <el-input
+                v-model="fields.title"
+                maxlength="100"
+                show-word-limit
+                placeholder="例如：周末急救技能培训"
+              />
+            </el-form-item>
+          </re-col>
         </el-row>
-      </section>
-
-      <section class="form-section">
-        <header class="form-section__head">
-          <h3 class="srvf-subtitle">基本信息</h3>
-          <span>时间均按北京时间填写</span>
-        </header>
-        <el-form-item label="活动标题" prop="title">
-          <el-input
-            v-model="fields.title"
-            maxlength="100"
-            show-word-limit
-            placeholder="例如：周末急救技能培训"
-          />
-        </el-form-item>
         <el-row :gutter="16">
           <re-col :value="12" :xs="24">
             <el-form-item label="开始时间（北京时间）" prop="startAt">
@@ -993,7 +1416,7 @@ defineExpose({ busy, confirmClose });
             <el-form-item label="活动地点" prop="location">
               <ActivityLocationField
                 :online="fields.isOnline"
-                :disabled="busy || !!pending || blocked"
+                :disabled="busy"
                 :address="fields.location"
                 :supplement="fields.locationSupplement"
                 :longitude="fields.coordinate?.longitude"
@@ -1111,7 +1534,7 @@ defineExpose({ busy, confirmClose });
         </el-form-item>
       </div>
     </el-form>
-    <section v-if="coverAllowed && !accountInvalid && !blocked" class="mb-4">
+    <section v-if="picturesVisible" class="mb-4">
       <h3 class="srvf-subtitle">活动封面</h3>
       <p>可先选图预览。保存草稿后上传到该活动，图片只在当前窗口保留。</p>
       <img
@@ -1137,12 +1560,7 @@ defineExpose({ busy, confirmClose });
       >
     </section>
     <section
-      v-if="
-        coverAllowed &&
-        !accountInvalid &&
-        !blocked &&
-        (!pending || gallery.length)
-      "
+      v-if="picturesVisible && (!compact || gallery.length)"
       class="mb-4"
     >
       <h3 class="srvf-subtitle">活动相册</h3>
@@ -1191,35 +1609,162 @@ defineExpose({ busy, confirmClose });
       </div>
       <p v-if="galleryError" role="alert">{{ galleryError }}</p>
     </section>
-    <p v-if="!pending" class="mb-2 text-sm text-(--el-text-color-secondary)">
-      保存后只有你能打开草稿。补齐信息后可提交审核，有发布权限时由你确认发布。
-    </p>
-    <div class="srvf-dialog-actions flex flex-wrap justify-end gap-2">
-      <el-button :disabled="busy" @click="emit('cancel')">{{
-        pending ? "暂时关闭，稍后确认" : "取消"
-      }}</el-button>
-      <el-button
-        type="primary"
-        :loading="busy"
-        :disabled="blocked || !canCreate"
-        @click="submit"
-        >{{
-          pending?.activityId
-            ? gallery.length
-              ? "保存图片并进入草稿"
-              : coverFile
-                ? "保存封面并进入草稿"
-                : "进入已保存的草稿"
-            : pending
-              ? "继续确认创建结果"
-              : "创建草稿"
-        }}</el-button
-      >
+    <div v-if="!compact" class="srvf-dialog-actions create-footer">
+      <div class="input-note">
+        <p
+          v-if="error || inputProblem"
+          ref="outcome"
+          tabindex="-1"
+          role="alert"
+          class="input-error"
+        >
+          {{
+            inputProblem
+              ? "本机暂存失败。请保留窗口，检查浏览器存储后再试。"
+              : error
+          }}
+        </p>
+        <p v-else-if="dirty" role="status">
+          仅本机保存 · 可在当前标签页继续填写。{{
+            hasPictures ? "关闭窗口后需重新选图。" : ""
+          }}
+        </p>
+        <p v-else>
+          保存后只有你能打开草稿。补齐信息后可提交审核，有发布权限时由你确认发布。
+        </p>
+        <el-button
+          v-if="dirty"
+          link
+          class="discard"
+          :disabled="busy"
+          @click="emit('cancel')"
+          >放弃填写</el-button
+        >
+      </div>
+      <div class="create-controls">
+        <el-button v-if="!dirty" :disabled="busy" @click="emit('cancel')"
+          >取消</el-button
+        >
+        <el-button v-else-if="inputProblem" :disabled="busy" @click="persist"
+          >重试本机暂存</el-button
+        >
+        <el-button v-else :disabled="busy" @click="later()">稍后再填</el-button>
+        <el-button
+          type="primary"
+          :loading="busy"
+          :disabled="
+            !canCreate ||
+            inputProblem ||
+            (useTemplate &&
+              (loadingTemplates || !!templateError || !templates.length))
+          "
+          @click="submit()"
+          >创建草稿</el-button
+        >
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped lang="scss">
+.creation-method,
+.template-error {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+}
+
+.template-error strong {
+  font-weight: 500;
+  color: var(--el-color-danger);
+}
+
+.record-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  color: var(--el-text-color-regular);
+
+  .el-button {
+    min-height: 32px;
+  }
+}
+
+.create-footer,
+.create-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+
+  .el-button {
+    margin: 0;
+  }
+}
+
+.simple-create .create-footer {
+  justify-content: space-between;
+
+  /* 遮住滚动区底部 4px 的内边距，避免正文从固定操作栏下方露出。 */
+  box-shadow:
+    0 -1px 0 var(--el-border-color-lighter),
+    0 4px 0 var(--el-dialog-bg-color);
+}
+
+.create-controls {
+  margin-left: auto;
+}
+
+.input-note {
+  display: flex;
+  flex: 1 1 250px;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  font-size: var(--el-font-size-small);
+  line-height: 1.5;
+  color: var(--el-text-color-regular);
+}
+
+.discard {
+  min-height: 32px;
+  font-size: var(--el-font-size-small);
+  color: var(--el-text-color-regular);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.discard:hover,
+.input-error {
+  color: var(--el-color-danger);
+}
+
+@media (width <= 540px) {
+  .record-switch {
+    margin-bottom: 8px;
+  }
+
+  .form-section :deep(.el-form-item__label) {
+    margin-bottom: 6px;
+  }
+
+  .discard,
+  .create-controls .el-button {
+    min-height: 44px;
+    padding-inline: 10px;
+  }
+
+  .create-controls {
+    width: 100%;
+
+    .el-button {
+      flex: auto;
+    }
+  }
+}
+
 .form-section {
   & + & {
     padding-top: 16px;
