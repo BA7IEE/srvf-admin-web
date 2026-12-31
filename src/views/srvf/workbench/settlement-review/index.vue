@@ -24,7 +24,12 @@ import {
   settlementReviewClient as api
 } from "@/api/srvf-settlement-review";
 import { getAdminMe } from "@/api/user";
-import { hasPerms } from "@/utils/auth";
+import { globalAllowed } from "../../menu-access";
+import {
+  hasPerms,
+  isCurrentSessionEpoch,
+  recentSessionEpoch
+} from "@/utils/auth";
 import type {
   AdminAttendanceSettlementListItemDto,
   AdminParticipationLedgerEntryDto,
@@ -36,6 +41,7 @@ import type {
 import {
   durationText,
   settlementFilter,
+  settlementReadPermission,
   type SettlementFilter as Filter,
   contributionAdjustment,
   reviewAttendanceLabel,
@@ -64,6 +70,9 @@ type PendingReview = {
 
 const pageSize = 20;
 const reviewerId = ref("");
+const session = recentSessionEpoch.value;
+const canRead = () =>
+  isCurrentSessionEpoch(session) && globalAllowed(settlementReadPermission);
 const filter = ref<Filter>(scope.activityId ? "all" : "submitted");
 const filters: { value: Filter; label: string }[] = [
   { value: "submitted", label: "全部待审" },
@@ -91,10 +100,22 @@ let listRequest = 0;
 const selected = shallowRef<ReviewRow | null>(null);
 const drawerOpen = ref(false);
 const drawerHeading = ref<HTMLElement>();
+const searchInput = ref<{ focus: () => void }>();
+let opener: HTMLElement | null = null;
+function restoreQueueFocus() {
+  const target = opener;
+  opener = null;
+  void nextTick(() => {
+    if (drawerOpen.value) return;
+    if (target?.isConnected) target.focus();
+    else searchInput.value?.focus();
+  });
+}
 function showDrawerStart() {
-  void nextTick(() =>
-    drawerHeading.value?.scrollIntoView({ block: "nearest" })
-  );
+  void nextTick(() => {
+    drawerHeading.value?.focus({ preventScroll: true });
+    drawerHeading.value?.scrollIntoView({ block: "nearest" });
+  });
 }
 const detail = shallowRef<AdminSettlementReviewDetailDto | null>(null);
 const detailPage = ref(1);
@@ -112,7 +133,7 @@ const showLedger = ref(false);
 let ledgerRequest = 0;
 
 const stage = computed(() =>
-  selected.value && detail.value
+  canRead() && selected.value && detail.value
     ? reviewStage(selected.value, detail.value, reviewerId.value, hasPerms)
     : null
 );
@@ -187,7 +208,7 @@ const dialogOpen = computed({
     detailRequest++;
     ledgerRequest++;
     rows.value = [];
-    void loadList();
+    if (canRead()) void loadList();
   }
 });
 
@@ -252,6 +273,7 @@ function readReasons(request: number) {
 }
 
 async function loadList(nextPage = page.value) {
+  if (!canRead()) return;
   const request = ++listRequest;
   loading.value = true;
   listError.value = "";
@@ -263,7 +285,7 @@ async function loadList(nextPage = page.value) {
       ...scopeQuery(),
       ...settlementFilter(filter.value)
     });
-    if (request !== listRequest) return;
+    if (request !== listRequest || !canRead()) return;
     if (
       result.code !== 0 ||
       !Array.isArray(result.data?.items) ||
@@ -307,6 +329,7 @@ async function loadList(nextPage = page.value) {
 }
 
 async function loadDetail(row: ReviewRow, nextPage = detailPage.value) {
+  if (!canRead() || (busy.value && dialog.value)) return;
   const request = ++detailRequest;
   detailPage.value = nextPage;
   detailLoading.value = true;
@@ -319,7 +342,7 @@ async function loadDetail(row: ReviewRow, nextPage = detailPage.value) {
       row.settlementVersionId,
       { page: nextPage, pageSize }
     );
-    if (request !== detailRequest) return;
+    if (request !== detailRequest || !canRead()) return;
     if (
       result.code !== 0 ||
       result.data?.version.id !== row.settlementVersionId
@@ -331,7 +354,18 @@ async function loadDetail(row: ReviewRow, nextPage = detailPage.value) {
       );
       return;
     }
-    detail.value = result.data;
+    const fresh = result.data;
+    if (
+      (detail.value &&
+        JSON.stringify(detail.value.version) !==
+          JSON.stringify(fresh.version)) ||
+      (seen.has(nextPage) && seen.get(nextPage) !== JSON.stringify(fresh))
+    ) {
+      invalidateReview();
+      return;
+    }
+    detail.value = fresh;
+    seen.set(nextPage, JSON.stringify(fresh));
     if (result.data.version.statusCode === "approved")
       await loadPostingBatch(row, request);
   } catch (error) {
@@ -391,7 +425,11 @@ watch(
   }
 );
 
-function openDetail(row: ReviewRow) {
+function openDetail(row: ReviewRow, event?: MouseEvent) {
+  if (busy.value || dialog.value || !canRead()) return;
+  if (event && event.currentTarget instanceof HTMLElement)
+    opener = event.currentTarget;
+  seen.clear();
   ledgerRequest++;
   edits.value.clear();
   selected.value = row;
@@ -447,6 +485,82 @@ function retryWarning(decision: SettlementDecision) {
   return `还没确认审核结果。可以先关闭并刷新列表。如果上次没提交成功，重试会实际${action}这份结算。`;
 }
 
+// 版本摘要覆盖整版。另核对已查看的页，避免跨页调整沿用旧行。
+const seen = new Map<number, string>();
+let confirmation = "";
+function snapshot() {
+  return JSON.stringify([
+    selected.value,
+    reviewerId.value,
+    detail.value,
+    detailPage.value,
+    Array.from(edits.value)
+  ]);
+}
+function invalidateReview() {
+  detailRequest++;
+  detailLoading.value = false;
+  dialog.value = null;
+  detail.value = null;
+  edits.value.clear();
+  seen.clear();
+  decisionError.value =
+    "版本、审核阶段或权限有变化，或暂时无法核实。请返回队列，重新核对后再确认。";
+  showDrawerStart();
+}
+
+async function stillReviewable(row: ReviewRow, request: PendingReview) {
+  const stamp = detailRequest;
+  const active = () =>
+    stamp === detailRequest &&
+    drawerOpen.value &&
+    selected.value === row &&
+    dialog.value === request.decision &&
+    canRead() &&
+    detail.value &&
+    reviewStage(row, detail.value, reviewerId.value, hasPerms) ===
+      request.stage;
+  if (!active()) return false;
+  const list = await api.AdminAttendanceSettlementsControllerList({
+    activityId: row.activityId,
+    statusCode: "submitted",
+    page: 1,
+    pageSize
+  });
+  if (!active() || list.code !== 0) return false;
+  const candidates: ReviewRow[] = list.data?.items ?? [];
+  const current = candidates.find(
+    item => item.settlementVersionId === row.settlementVersionId
+  );
+  if (
+    !current ||
+    current.activityId !== row.activityId ||
+    current.version !== row.version ||
+    current.submittedBy?.id !== row.submittedBy?.id ||
+    current.reviewStage !== request.stage
+  )
+    return false;
+  const pages = new Map(seen);
+  pages.set(detailPage.value, JSON.stringify(detail.value));
+  for (const [page, expected] of pages) {
+    const fresh = await api.AdminAttendanceSettlementsControllerReviewDetail(
+      request.versionId,
+      { page, pageSize }
+    );
+    if (
+      !active() ||
+      fresh.code !== 0 ||
+      !fresh.data ||
+      fresh.data.version.version !== row.version ||
+      reviewStage(current, fresh.data, reviewerId.value, hasPerms) !==
+        request.stage ||
+      JSON.stringify(fresh.data) !== expected
+    )
+      return false;
+  }
+  return true;
+}
+
 function startDecision(decision: SettlementDecision) {
   if (
     dialog.value ||
@@ -461,20 +575,32 @@ function startDecision(decision: SettlementDecision) {
     return;
   note.value = "";
   decisionError.value = "";
+  confirmation = snapshot();
   dialog.value = decision;
 }
 
 async function decide() {
   const value = selected.value;
   if (!value || !drawerOpen.value || !dialog.value || busy.value) return;
+  const retry = pending.value !== null;
   let request = pending.value;
+  if (
+    !retry &&
+    (confirmation !== snapshot() || !stage.value || detailLoading.value)
+  ) {
+    invalidateReview();
+    return;
+  }
   if (
     request &&
     (request.versionId !== value.settlementVersionId ||
       request.stage !== stage.value ||
-      request.decision !== dialog.value)
-  )
+      request.decision !== dialog.value ||
+      !canRead())
+  ) {
+    decisionError.value = "上次审核结果仍未确认。请关闭并刷新列表，重新核对。";
     return;
+  }
   if (!request) {
     const decision = dialog.value;
     const stageValue = stage.value;
@@ -501,11 +627,28 @@ async function decide() {
           : {})
       }
     };
-    pending.value = request;
   }
   busy.value = true;
   decisionError.value = "";
   try {
+    const verified = await stillReviewable(value, request).catch(() => false);
+    if (
+      !verified ||
+      !drawerOpen.value ||
+      selected.value !== value ||
+      !canRead() ||
+      !detail.value ||
+      reviewStage(value, detail.value, reviewerId.value, hasPerms) !==
+        request.stage ||
+      (!retry && confirmation !== snapshot())
+    ) {
+      if (retry)
+        decisionError.value =
+          "上次审核结果仍未确认。请关闭并刷新列表，重新核对。";
+      else invalidateReview();
+      return;
+    }
+    pending.value = request;
     const { versionId, decision, stage, command } = request;
     const result =
       decision === "approve"
@@ -522,8 +665,22 @@ async function decide() {
             ...command,
             note: command.note ?? ""
           });
+    if (selected.value !== value || !drawerOpen.value || !canRead()) {
+      decisionError.value =
+        "当前页面已变化，上次审核结果仍未确认。请关闭并刷新列表。";
+      return;
+    }
     if (result.code !== 0) {
+      if (retry) {
+        decisionError.value =
+          "重试未通过，上次审核结果仍未确认。请关闭并刷新列表。";
+        return;
+      }
       pending.value = null;
+      if (result.code === 20116 || result.code === 20071) {
+        invalidateReview();
+        return;
+      }
       const hint = finalReviewPermissionHint(request, result.code);
       decisionError.value =
         hint ??
@@ -532,24 +689,23 @@ async function decide() {
           result.message,
           "审核未完成，请刷新后核对。"
         );
-      if (hint) {
-        dialog.value = null;
-        void loadDetail(value);
-        void loadList();
-      }
+      dialog.value = null;
+      void loadDetail(value);
+      void loadList();
       return;
     }
     if (
       !result.data ||
+      result.data.activityId !== value.activityId ||
       (command.contributionChanges?.length
         ? !result.data.settlementVersionId ||
           result.data.settlementVersionId === versionId ||
-          result.data.activityId !== value.activityId ||
           result.data.settlementVersion !== value.version + 1 ||
           (!result.data.replayed &&
             (result.data.versionStatusAfter !== "submitted" ||
               result.data.runStatusAfter !== "pending_final_review"))
-        : result.data.settlementVersionId !== versionId) ||
+        : result.data.settlementVersionId !== versionId ||
+          result.data.settlementVersion !== value.version) ||
       result.data.stageCode !== stage ||
       result.data.actionCode !== decision
     ) {
@@ -574,18 +730,29 @@ async function decide() {
           : null,
       postingBatchStatusCode: result.data.ledgerPostingBatchStatus
     };
+    seen.clear();
+    detail.value = null;
     selected.value = updated;
     void loadDetail(updated, 1);
     void loadList();
     void refresh(true);
   } catch (error) {
-    if (settlementDecisionMayHaveSucceeded(error)) {
+    if (selected.value !== value || !drawerOpen.value || !canRead()) {
+      decisionError.value =
+        "当前页面已变化，上次审核结果仍未确认。请关闭并刷新列表。";
+      return;
+    }
+    if (retry || settlementDecisionMayHaveSucceeded(error)) {
       decisionError.value = retryWarning(request.decision);
     } else {
       pending.value = null;
       dialog.value = null;
       const code = (error as AxiosError<{ code?: number }>)?.response?.data
         ?.code;
+      if (code === 20116 || code === 20071) {
+        invalidateReview();
+        return;
+      }
       decisionError.value =
         finalReviewPermissionHint(request, code) ??
         bizErrorMessage(error, "审核未完成");
@@ -711,6 +878,7 @@ onMounted(() => {
         </el-form-item>
         <el-form-item label="搜索">
           <el-input
+            ref="searchInput"
             v-model="keyword"
             clearable
             maxlength="200"
@@ -737,8 +905,8 @@ onMounted(() => {
         empty-text="暂无符合条件的结算记录"
       >
         <el-table-column label="活动" prop="activityTitle" min-width="180" />
-        <el-table-column label="提交次数" width="120">
-          <template #default="{ row }">第 {{ row.version }} 次提交</template>
+        <el-table-column label="结算版本" width="120">
+          <template #default="{ row }">第 {{ row.version }} 版</template>
         </el-table-column>
         <el-table-column label="状态" min-width="155">
           <template #default="{ row }">{{ reviewStatus(row) }}</template>
@@ -766,7 +934,13 @@ onMounted(() => {
         </el-table-column>
         <el-table-column label="操作" width="100">
           <template #default="{ row }">
-            <el-button type="primary" link @click="openDetail(row)"
+            <el-button
+              type="primary"
+              link
+              :aria-label="
+                row.activityTitle + ' 第' + row.version + '版 查看详情'
+              "
+              @click="openDetail(row, $event)"
               >查看详情</el-button
             >
           </template>
@@ -787,13 +961,25 @@ onMounted(() => {
       v-model="drawerOpen"
       title="结算审核详情"
       size="min(1120px, 100%)"
+      @opened="showDrawerStart"
+      @closed="restoreQueueFocus"
     >
       <div v-if="selected" v-loading="detailLoading">
-        <h2 ref="drawerHeading" class="srvf-section-title mb-2!">
+        <h2 ref="drawerHeading" tabindex="-1" class="srvf-section-title mb-2!">
           {{ selected.activityTitle }}
         </h2>
         <p class="mb-3">
-          第 {{ selected.version }} 次提交 · {{ displayStatus }}
+          第 {{ selected.version }} 版 · {{ displayStatus }}
+          <el-button
+            link
+            type="primary"
+            :disabled="busy"
+            @click="
+              drawerOpen = false;
+              loadList();
+            "
+            >返回原筛选</el-button
+          >
         </p>
         <RouterLink
           class="mr-3 srvf-list-link"
@@ -833,6 +1019,7 @@ onMounted(() => {
         </el-alert>
         <el-alert
           v-if="decisionError && !dialogOpen"
+          role="alert"
           class="mt-3"
           :title="decisionError"
           type="error"
@@ -856,7 +1043,7 @@ onMounted(() => {
             }}</el-descriptions-item>
             <el-descriptions-item
               v-if="detail.version.priorVersionId"
-              label="较上次送审"
+              label="与上一版对比"
             >
               新增 {{ detail.diff.addedItemCount }} · 移除
               {{ detail.diff.removedItemCount }} · 变更
@@ -877,6 +1064,25 @@ onMounted(() => {
             :closable="false"
             show-icon
           />
+          <p
+            v-if="
+              detail.version.returnFromStage === 'first' ||
+              detail.version.returnFromStage === 'final'
+            "
+            class="mt-3"
+          >
+            {{
+              detail.version.returnFromStage === "first" ? "一审" : "终审"
+            }}退回。负责人修改后重新送审，新版从一审开始。
+          </p>
+          <p v-else-if="stage" class="mt-3">
+            {{
+              stage === "first"
+                ? "请先核对人员和时长，再确认贡献值。"
+                : "一审已通过，请对照原提交和一审核定结果。"
+            }}
+            本页不能直接修改到离时间。需负责人补正时，请在退回原因中写明人员和时间。
+          </p>
           <h3 class="srvf-subtitle mt-5! mb-2!">送审时的逐场次结果</h3>
           <el-table
             v-if="detail.results"
@@ -887,6 +1093,7 @@ onMounted(() => {
             <el-table-column label="队员" min-width="130" fixed="left">
               <template #default="{ row }">
                 <div>{{ row.member?.label || "队员信息待核对" }}</div>
+                <div class="text-xs">记录版本 {{ row.revision }}</div>
                 <div class="mt-1 text-xs">
                   {{ reviewAttendanceLabel(row.resultCode) }}
                 </div>
@@ -1165,10 +1372,14 @@ onMounted(() => {
       :close-on-press-escape="!busy"
       :show-close="!busy"
     >
+      <p v-if="selected" class="mb-2">
+        {{ selected.activityTitle }} · 第 {{ selected.version }} 版 ·
+        {{ displayStatus }}
+      </p>
       <p class="mb-3">
         {{
           dialog === "return"
-            ? "退回后，提交人可修改并重新送审。"
+            ? "请写明需要补充的人员或记录。负责人重提后从一审开始。"
             : stage === "first"
               ? "通过后，这一版本交给终审人员。"
               : "终审通过后将办理时长入账。"
@@ -1197,6 +1408,13 @@ onMounted(() => {
       >
         <el-input
           v-model="note"
+          :aria-label="
+            dialog === 'return' ? '退回原因（必填）' : '审核备注（选填）'
+          "
+          :aria-required="dialog === 'return'"
+          :placeholder="
+            dialog === 'return' ? '请写明需要核实的人员和记录（必填）' : '选填'
+          "
           type="textarea"
           maxlength="500"
           show-word-limit
