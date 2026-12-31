@@ -1,6 +1,6 @@
 # 04 · Auth & Permission · 登录 / Token / 权限体系
 
-> 本页为上游框架参考；SRVF 业务按钮与资源授权见[当前接入说明](../srvf-integration.md)。
+> 本页为框架机制说明；SRVF 业务按钮与资源授权见[当前接入说明](../srvf-integration.md)。
 
 ## 本文适用任务
 

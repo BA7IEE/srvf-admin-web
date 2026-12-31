@@ -9,7 +9,7 @@
 
 ## 前端任务
 
-- [业务页规则和用例](src/views/srvf/AGENTS.md)按任务查阅。保留入口、选中对象和返回路径，除非目标要求改变。先查现有业务逻辑、[`@/srvf-kit`](src/srvf-kit/index.ts)、`Re*`、Pure Admin 和 Element Plus。缺示例再查[完整版索引](docs/pure-admin/14-full-version-reference-index.md)，用前核实本仓实际导出和注册。布局随任务选，缺的能力在业务侧组合。
+- [业务页规则和用例](src/views/srvf/AGENTS.md)按任务查阅。保留入口、选中对象和返回路径，除非目标要求改变。先查现有业务逻辑、[`@/srvf-kit`](src/srvf-kit/index.ts)、`Re*`、Pure Admin 和 Element Plus。核实本仓实际导出和注册。布局随任务选，缺的能力在业务侧组合。
 - 沿用主题和字号，颜色用主题变量。报错用 [`bizErrorMessage(error, fallback)`](src/api/srvf-error.ts)，给出当前操作的中文说明和可行的下一步。
 
 ## 0. 依据与范围
@@ -21,7 +21,7 @@
 - **依赖、绕闸和配置**:依赖变更及平台配置顶层字段增删由维护者执行。已有配置字段允许按范围改值。`guard.mjs` 约束依赖命令、跳过提交钩子、抑制注释、源码 `VITE_*` 硬编码兜底和平台配置字段变更。误报交维护者裁定。
 - **框架**:禁启用 `asyncRoutes`、禁补 `getMenuList`、禁恢复租户菜单;mock 非契约(演示 URL/字段/角色名全不作数)。
 - **红线 1~4**：前端不得发明后端字段、schema、RBAC 码和状态机。接口缺失时记录业务缺口，暂停依赖该接口的部分。
-- **仓库与上游**:本业务仓由维护者公开，上游授权限制仍适用。仅从 starter 向本仓 cherry-pick，业务改动不回流。
+- **独立维护**。以 SRVF 的用户任务、本仓实现和同版后端契约为依据。页面结构由实际使用场景决定。
 - **详情导航**沿 `activityId` 或 `memberId` 进入详情和子任务。已有上下文时不用父级下拉框重新选人或活动。doctor 第 3 项会提示这类问题。
 - **掩码回写**缺少 `*.read.sensitive` 权限时，证件号、手机、紧急联系人等可能返回掩码或 null。提交前剔除无权字段，避免覆盖真值。
 - **数量上限**为 `*/options` 传入的 limit 最高 100。`permissionCodes` 等批量参数每次最多 100 项，超出分批。
