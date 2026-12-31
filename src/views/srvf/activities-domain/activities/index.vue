@@ -327,6 +327,18 @@ function canFinish(row: WorkspaceRow) {
     !!row.activity && isPendingCompletion(row.activity) && canComplete.value
   );
 }
+// 菜单传送到表格外。仅有禁用项时焦点可能仍在触发按钮上。
+function closeRowMenu(event: KeyboardEvent) {
+  const current = event.currentTarget as HTMLElement;
+  const trigger = current.matches("button")
+    ? current
+    : document.getElementById(current.getAttribute("aria-labelledby") ?? "");
+  if (trigger?.getAttribute("aria-expanded") !== "true") return;
+  event.stopPropagation();
+  event.preventDefault();
+  trigger.click();
+  trigger.focus({ preventScroll: true });
+}
 function moreActions(row: WorkspaceRow) {
   return (
     (drafts && recent.value.includes(row.id)) ||
@@ -483,12 +495,14 @@ onMounted(() => {
             text
             :icon="useRenderIcon(More)"
             :aria-label="'更多操作 ' + row.title"
+            @keydown.esc.capture="closeRowMenu"
           />
           <template #dropdown>
-            <el-dropdown-menu>
+            <el-dropdown-menu @keydown.esc.capture="closeRowMenu">
               <el-dropdown-item
                 v-if="row.activity && canEdit(row.activity)"
                 command="edit"
+                :title="stateTip(row.id, 'activity.update.record')"
                 :disabled="stateBlocked(row.id, 'activity.update.record')"
                 >编辑活动</el-dropdown-item
               >
@@ -625,9 +639,7 @@ onMounted(() => {
               v-model="initiatedByMe"
               @change="applyFilters"
             >
-              我发布的<span v-if="!narrow" class="owner-hint"
-                >（按原发起人）</span
-              >
+              我发布的<span class="owner-hint">（按原发起人）</span>
             </el-checkbox>
             <span v-else>仅本人发起</span>
             <RouterLink
@@ -798,7 +810,7 @@ onMounted(() => {
           <template v-if="loading">正在查询…</template>
           <template v-else>
             <span v-if="dataList.length"
-              >第 {{ firstResult }}–{{
+              >{{ formal ? "已加载" : "" }}第 {{ firstResult }}–{{
                 firstResult + dataList.length - 1
               }}
               条</span
@@ -1054,6 +1066,13 @@ onMounted(() => {
   --el-table-header-bg-color: var(--el-bg-color);
 }
 
+/* 重试已经返回新行时，淡出的加载层不再挡住行操作。 */
+.formal-list
+  .activity-table[aria-busy="false"]
+  :deep(.el-loading-mask.el-loading-fade-leave-active) {
+  pointer-events: none;
+}
+
 /* 键盘换行时鼠标可能仍停在上一行，固定操作列也只标记当前焦点行。 */
 .activity-workspace
   .activity-table:focus-within
@@ -1122,6 +1141,20 @@ onMounted(() => {
 .is-narrow .scope-bar .el-checkbox {
   min-height: 44px;
   margin-right: 0;
+}
+
+.is-narrow .owner-hint {
+  display: block;
+  line-height: 16px;
+}
+
+/* 回顶按钮距右边 10px、宽 40px。让整组操作避开它，保留触控高度。 */
+.is-narrow .mobile-bottom {
+  padding-right: 44px;
+}
+
+.is-narrow .mobile-bottom .activity-actions :deep(.el-button) {
+  min-width: 44px;
 }
 
 .is-narrow .view-line,
