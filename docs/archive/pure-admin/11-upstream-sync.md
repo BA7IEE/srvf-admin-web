@@ -1,5 +1,7 @@
 # 11 · Upstream Sync · 作者上游 → starter → 业务项目 同步策略
 
+> 历史记录，不作为开发要求。现行规则见[后台协作说明](../../../AGENTS.md)。
+
 ## 本文适用任务
 
 - 评估是否要把作者 `pure-admin-thin-max-ts` 的新版本同步进本 starter
@@ -9,7 +11,7 @@
 
 ## 必须先读
 
-- [`AGENTS.md` §1](../../AGENTS.md#1-业务与工程边界) 的后端 4 大红线
+- [`AGENTS.md` §1](../../../AGENTS.md#1-业务与工程边界) 的后端 4 大红线
 - `02-ai-rules.md` §13.2.1 AI 命令权限、§13.2.2 底座单独 PR
 - `docs/external-refs.md` 中的派生来源与上游位置
 

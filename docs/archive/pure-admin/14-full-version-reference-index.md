@@ -1,5 +1,7 @@
 # 14 · 完整版参考索引 · vue-pure-admin 演示页与组件
 
+> 历史记录，不作为开发要求。现行规则见[后台协作说明](../../../AGENTS.md)。
+
 > 本文记录 2026 年 6 月的本地 **vue-pure-admin 完整版** 快照。对照列和路径可能滞后。
 > 用作交互示例，参考边界见 §0。本仓业务页约定见 `src/views/srvf/AGENTS.md`。
 
@@ -37,7 +39,7 @@
 
 按需求检索 §1 的能力、§2 的演示页或 §3 的组件。优先核实本仓实际用法，不必逐页阅读。上游演示与本仓版本可能不同。后端字段、权限、状态和 API 以实际契约为准。依赖变更遵守 §4。
 
-- 表格和字段展示可查 [Pure Admin 组件](https://pure-admin.cn/pages/components/)、[`@pureadmin/table`](https://github.com/pure-admin/pure-admin-table) 和 [`@pureadmin/descriptions`](https://github.com/pure-admin/pure-admin-descriptions)。先看 [`src/main.ts`](../../src/main.ts) 的实际注册或业务文件的显式导入。仅列为依赖不能证明组件可直接使用。固定字段已有 [`el-descriptions` 用例](../../src/views/srvf/activities-domain/activities/cockpit.vue)。
+- 表格和字段展示可查 [Pure Admin 组件](https://pure-admin.cn/pages/components/)、[`@pureadmin/table`](https://github.com/pure-admin/pure-admin-table) 和 [`@pureadmin/descriptions`](https://github.com/pure-admin/pure-admin-descriptions)。先看 [`src/main.ts`](../../../src/main.ts) 的实际注册或业务文件的显式导入。仅列为依赖不能证明组件可直接使用。固定字段已有 [`el-descriptions` 用例](../../../src/views/srvf/activities-domain/activities/cockpit.vue)。
 - 函数式弹框与抽屉查本仓 `src/components/ReDialog`、`ReDrawer` 的导出和 `src/App.vue` 挂载。工具函数先查本仓工具、[Pure Admin 工具库](https://pure-admin.cn/pages/utils/) 和已接入的 VueUse，按实际类型调用。
 - 本机参考库缺失时可以继续用本仓用例和对应版本文档。找不到依据的导出或参数需核实，避免臆造。
 
