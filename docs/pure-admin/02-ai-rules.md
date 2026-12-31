@@ -99,7 +99,7 @@
 - PR 描述必须包含：
   1. **修改原因**（业务诉求是什么）；
   2. **风险评估**（影响哪些功能 / 是否破坏升级路径 / 回滚方式）；
-  3. **与 vue-pure-admin 上游的对比**（是否会让以后无法 cherry-pick 上游更新，见 `11-upstream-sync.md`）；
+  3. **兼容性验证**（现有业务入口、接口、组件和构建的回归范围及验证方式）；
   4. **最小变更范围**（行数、影响文件清单）。
 - AI 在拿不到这 4 项之前不得动手。
 
@@ -108,7 +108,7 @@
 1. **按任务组织页面**。布局和交互可按用户目标选择，保留现有业务约束。具体用例见[业务页指引](../../src/views/srvf/AGENTS.md)。
 2. **不得反推后端**：所有字段、枚举、状态、API 路径、错误码以 NestJS Swagger 为准（主入口红线 1~4）。
 3. **不得把 mock 当真实接口**；**禁止新增业务 mock**；临时 UI 占位 mock 必须 `*.demo.ts` 命名（裁决 4）。
-4. **优先复用已接入能力**。查本仓实现和[完整版参考索引](14-full-version-reference-index.md)，避免重复封装。底座文件和依赖仍按 §13.1、§13.2 执行。
+4. **优先复用已接入能力**。查本仓实现和测试，避免重复封装。底座文件和依赖仍按 §13.1、§13.2 执行。
 5. **TypeScript**：业务代码（`src/views/srvf*/`、`src/api/srvf*.ts`、`src/store/modules/srvf*.ts`）必须通过 `pnpm typecheck` 且**禁止 `any`**；如需绕过，先输出评估让人类决定（不靠 `// @ts-ignore`、`// eslint-disable` 一笔带过）。
 6. **路由 name 与组件 `defineOptions.name` 必须一致**（详见 `src/router/modules/AGENTS.md`）。
 7. **i18n 暂不启用**：业务文案直接写中文。**禁止**自行 `pnpm add vue-i18n`、自行启用 i18n 分支。
@@ -118,7 +118,7 @@
 11. **演示角色名不得作为正式角色**（裁决 3）：`admin / common / *:*:* / permission:btn:add` 等仅为演示，真码逐端点查 live 契约。详见 `04-auth-permission.md`。
 12. **commit 必须符合 commitlint 规则**（`commitlint.config.js`）；不要用 `--no-verify` 绕过 husky。
 13. **不得在源码中硬编码 `VITE_*` 默认值**绕过 `.env`；配置必须读 `.env` 或 `public/platform-config.json`。任何 `import.meta.env.VITE_*` 取值不得在源码侧附带默认值 / fallback；若需默认值，写入 `.env` 并由人类确认。
-14. **底座升级走人类**：作者上游有更新时，**禁止直接 merge / pull 上游到 starter**；必须按 `11-upstream-sync.md` 流程评估，AI 不得自行 cherry-pick。
+14. **升级单独评估**。依据当前锁文件和使用范围评估影响，依赖变更仍由维护者执行。
 
 ### 13.4 任务验收
 
@@ -134,19 +134,17 @@
 
 ### 相关资料
 
-| 任务类型                       | 参考                                                                                                                                                                                                                                                                                                                  |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **改路由 / 菜单**              | `src/router/modules/AGENTS.md`、`src/router/index.ts`、`src/router/utils.ts`、`src/router/modules/home.ts / remaining.ts / error.ts`（第一阶段**不读** `asyncRoutes.ts`，禁改）                                                                                                                                       |
-| **改登录 / Token / 接 NestJS** | `04-auth-permission.md`、`docs/srvf-integration.md`、`src/views/login/index.vue`、`src/api/user.ts`、`src/utils/auth.ts`、`src/utils/http/index.ts`、`src/utils/http/types.d.ts`、`src/store/modules/user.ts`                                                                                                         |
-| **改权限 / 按钮显隐**          | `04-auth-permission.md`、`src/store/modules/permission.ts`、`src/components/ReAuth/src/auth.tsx`、`src/components/RePerms/src/perms.tsx`、`src/directives/auth/index.ts`、`src/directives/perms/index.ts`、`src/utils/auth.ts:hasPerms`                                                                               |
-| **设计或调整业务页面**        | `src/views/srvf/AGENTS.md`（任务与用例）、`src/srvf-kit/index.ts`（已有能力）、`14-full-version-reference-index.md`（上游交互示例）、后端 `../srvf-nest-api/docs/handoff/admin-web.md`（任务与端点）                                                                                                                  |
-| **改 layout / 主题**           | 按 §13.1 纪律区要求评估主题、多标签和 keep-alive 影响，参考 `src/layout/index.vue`                                                                                                                                                                                                                                    |
-| **改 vite / 构建**             | §13.1 ❌ 行，禁止 AI 自行动手；走 §13.2.1 + §13.2.2 流程                                                                                                                                                                                                                                                              |
-| **同步上游**                   | `11-upstream-sync.md` 的上游同步要求                                                                                                                                                                                                                                                                                  |
+| 任务类型                       | 参考                                                                                                                                                                                                                                    |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **改路由 / 菜单**              | `src/router/modules/AGENTS.md`、`src/router/index.ts`、`src/router/utils.ts`、`src/router/modules/home.ts / remaining.ts / error.ts`（第一阶段**不读** `asyncRoutes.ts`，禁改）                                                         |
+| **改登录 / Token / 接 NestJS** | `04-auth-permission.md`、`docs/srvf-integration.md`、`src/views/login/index.vue`、`src/api/user.ts`、`src/utils/auth.ts`、`src/utils/http/index.ts`、`src/utils/http/types.d.ts`、`src/store/modules/user.ts`                           |
+| **改权限 / 按钮显隐**          | `04-auth-permission.md`、`src/store/modules/permission.ts`、`src/components/ReAuth/src/auth.tsx`、`src/components/RePerms/src/perms.tsx`、`src/directives/auth/index.ts`、`src/directives/perms/index.ts`、`src/utils/auth.ts:hasPerms` |
+| **设计或调整业务页面**         | `src/views/srvf/AGENTS.md`（任务与用例）、`src/srvf-kit/index.ts`（已有能力）、后端 `../srvf-nest-api/docs/handoff/admin-web.md`（任务与端点）                                                                                          |
+| **改 layout / 主题**           | 按 §13.1 纪律区要求评估主题、多标签和 keep-alive 影响，参考 `src/layout/index.vue`                                                                                                                                                      |
+| **改 vite / 构建**             | §13.1 ❌ 行，禁止 AI 自行动手；走 §13.2.1 + §13.2.2 流程                                                                                                                                                                                |
 
 ### 🟢 必要时参考（视情况查阅）
 
-- `vue-pure-admin/src/views/<对应模块>`（完整版相似页面，见 `14-full-version-reference-index.md`）
 - `src/main.ts`、`App.vue`、`src/config/index.ts`（全局注册与平台配置加载流程）
 - `build/plugins.ts`（构建插件，重点关注 `vitePluginFakeServer.enableProd`）
 - `src/style/index.scss` / `src/style/tailwind.css`（样式入口，注意本仓 Tailwind 版本）

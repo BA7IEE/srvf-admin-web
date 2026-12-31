@@ -16,7 +16,7 @@
 - **围绕一个对象办事**。参考[活动详情](activities-domain/activities/cockpit.vue)的 `SrvfDetailShell` 和带边框的 `el-descriptions`。已有活动或队员上下文时，沿路由参数进入对应子资源，避免另设顶级菜单要求重选父对象。结算按场次处理。复用已有业务逻辑，调整共享逻辑时回归原入口。
 - **跨对象处理待办**。参考[审批工作台](workbench/index.vue)及[待办数据](workbench/utils/todos.ts)。共用可见队列、计数与原审批动作，保留指定队列、详情链接和返回位置。数量未知与零分开呈现。需要按阶段查看人数并进入名单时可参考[招新概览](recruitment-domain/overview/index.vue)。
 - **弹窗、抽屉与确认**。表单优先用 `addDialog`、`addDrawer`，内容组件只管业务，参考[权限管理](system/rbac/utils/hook.ts)。与页内状态强关联的抽屉可内嵌。简单确认或输入原因可沿用 [`ElMessageBox`](workbench/utils/hook.ts)。
-- **其他能力**。按任务检索[完整版索引](../../../docs/pure-admin/14-full-version-reference-index.md)和本仓同类用法。先用现成 API、插槽和组合函数。确有缺口时局部补齐，避免重复实现通用组件、复制审批逻辑或为了单页新增公共框架。
+- **其他能力**。按任务核对本仓组件的实际能力。先用现成 API、插槽和组合函数。确有缺口时局部补齐，避免重复实现通用组件、复制审批逻辑或为了单页新增公共框架。
 
 ## 保持一致
 
@@ -25,5 +25,5 @@
 
 ## 功能边界
 
-- 接口放在 `src/api/srvf-*.ts`，字段、枚举、状态、权限码以目标版本契约为准。缺口标明并暂停依赖部分。上游仅参考交互，不复制演示 API、mock 或角色。新增业务 store 用 `srvf*` 前缀，业务代码禁用 `any`，通过类型检查。
+- 接口放在 `src/api/srvf-*.ts`，字段、枚举、状态、权限码以目标版本契约为准。缺口标明并暂停依赖部分。不复制演示 API、mock 或角色。新增业务 store 用 `srvf*` 前缀，业务代码禁用 `any`，通过类型检查。
 - 沿用[静态路由约定](../../router/modules/AGENTS.md)。隐藏详情保持 `showLink: false` 和正确的 `activePath`。按真实权限独立控制页面、请求和操作。`hasPerms` 查用户权限，`v-auth` 查当前路由声明，不能互相替代。保留服务端校验和敏感字段保护。
