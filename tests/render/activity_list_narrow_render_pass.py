@@ -230,7 +230,8 @@ def main():
         expect(page.get_by_text("原活动不在本页，已保留筛选条件。", exact=True)).to_be_visible()
         assert fixture.reads_by_activity == ["/api/admin/v1/activities/fixture-activity",
                                              "/api/admin/v1/activities/fixture-activity/positions"]
-        assert not page.page_errors()
+        errors = page.page_errors()
+        assert not errors, [str(error)[:300] for error in errors]
         browser.close()
     print("PASS: narrow title and action reachable; desktop fixed action retained")
 

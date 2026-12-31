@@ -42,7 +42,8 @@ def capture(browser, width, height):
         page.get_by_role("button", name="返回活动列表", exact=True).click()
         expect(target).to_be_focused()
         expect(target).to_be_in_viewport()
-        assert not page.page_errors()
+        errors = page.page_errors()
+        assert not errors, [str(error)[:300] for error in errors]
         print(f"PASS {width}x{height}: list, detail, return to selected row")
     finally:
         context.close()
