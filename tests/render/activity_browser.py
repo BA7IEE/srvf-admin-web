@@ -21,6 +21,13 @@ def capture(browser, width, height):
     fixture = ListFixture()
     fixture.scroll_case = True
     context.route("**/*", fixture.route)
+
+    # This organiser has local activity permissions, no global settlement role.
+    def global_permissions(route):
+        assert route.request.method == "GET"
+        route.fulfill(json={"code": 0, "message": "ok", "data": {"permissions": []}})
+
+    context.route(BASE + "/api/system/v1/rbac/me/permissions", global_permissions)
     page = context.new_page()
     page.set_default_timeout(20000)
     output = Path(os.environ["SCREEN_DIR"])
@@ -44,6 +51,9 @@ def capture(browser, width, height):
         jobs = page.get_by_role("region", name="活动岗位")
         expect(jobs.get_by_text("现场保障", exact=True)).to_be_visible()
         expect(jobs.locator(".el-loading-mask")).to_be_hidden()
+        progress = page.locator(".settlement-progress")
+        expect(progress.get_by_text("无权查看结算", exact=True)).to_be_visible()
+        expect(progress.get_by_role("link")).to_have_count(0)
         page.screenshot(path=output / f"detail-{width}.png", animations="disabled")
         page.get_by_role("button", name="返回活动列表", exact=True).click()
         expect(target).to_be_focused()
