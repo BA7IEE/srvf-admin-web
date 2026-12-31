@@ -61,7 +61,6 @@ const {
   organizationId,
   includeDescendants,
   departments,
-  orgNames,
   userId,
   memberId,
   hasMember,
@@ -109,19 +108,23 @@ const { root } = workspace;
 async function showResults(page?: number) {
   const origin = document.activeElement;
   const request = page == null ? retryFailedLoad() : handleCurrentChange(page);
-  if (!formal || !request) return;
+  if (!request) return;
   await request;
   await nextTick();
+  if (loading.value || invalid.value || accessNote.value) return;
   if (
     document.activeElement !== origin &&
     document.activeElement !== document.body
   )
     return;
   root.value
-    ?.querySelector<HTMLElement>(".formal-results, .result-empty button")
+    ?.querySelector<HTMLElement>(
+      loadFailed.value ? ".result-empty button" : ".formal-results"
+    )
     ?.focus();
 }
 function reset() {
+  appliedTitle.value = "";
   clearFilters();
   void nextTick(() =>
     root.value?.querySelector<HTMLInputElement>("#activity-search")?.focus()
@@ -130,18 +133,17 @@ function reset() {
 const { width } = useElementSize(root);
 const narrow = computed(() => width.value > 0 && width.value < 760);
 const toolsOpen = ref(false);
-const more = ref(
-  !!(
-    dates.value ||
-    activityTypeCode.value ||
-    includeDescendants.value ||
-    initiatedByMe.value
-  )
-);
+// 翻页、重试沿用上一次提交的名称，不能把输入中的文字当成结果条件。
+const appliedTitle = ref(nameDraft.value);
+function applyFilters() {
+  submitName();
+  appliedTitle.value = nameDraft.value;
+}
+const more = ref(!!(dates.value || activityTypeCode.value));
 const activeFilters = computed(
   () =>
     !!(
-      nameDraft.value ||
+      appliedTitle.value ||
       organizationId.value ||
       requestType.value ||
       (!pendingCompletion && statusCode.value) ||
@@ -166,11 +168,34 @@ const phases: Record<string, string> = {
 const scope = computed(() => {
   if (drafts) return "仅本人可见";
   if (reviews) return "仅送审版本";
-  if (pendingCompletion) return "已结束，待完结";
-  if (personal.value) return "仅列本人发起";
-  if (restricted.value) return "已发布、已完结";
-  return "";
+  const owner = personal.value || initiatedByMe.value ? "本人发起" : "当前可见";
+  if (pendingCompletion) return owner + " · 已结束待完结";
+  if (restricted.value) return owner + " · 已发布、已完结";
+  return (
+    owner +
+    " · " +
+    (statusCode.value
+      ? statusMeta(statusCode.value).text
+      : "已发布、已完结、已终止")
+  );
 });
+const orgPaths = computed(
+  () => new Map(departments.value.map(org => [org.id, org.path]))
+);
+const conditions = computed(() =>
+  [
+    appliedTitle.value && "名称含“" + appliedTitle.value + "”",
+    organizationId.value &&
+      (orgPaths.value.get(organizationId.value) || "已选部门") +
+        (includeDescendants.value ? "（含下级）" : ""),
+    activityTypeCode.value && typeName(activityTypeCode.value),
+    dates.value && dates.value.join(" 至 "),
+    requestType.value &&
+      (requestType.value === "initial" ? "发布申请" : "变更申请")
+  ]
+    .filter(Boolean)
+    .join(" · ")
+);
 const empty = computed(() =>
   activeFilters.value
     ? "没有符合这些条件的记录"
@@ -190,9 +215,9 @@ const columns = computed<TableColumnList>(() => [
     slot: "activity"
   },
   ...(!managed.value
-    ? [{ label: "承办部门", slot: "department", width: 158 }]
+    ? [{ label: "承办部门", slot: "department", width: 242 }]
     : []),
-  { label: reviews ? "提交时间" : "活动时间", slot: "schedule", width: 156 },
+  { label: reviews ? "提交时间" : "活动时间", slot: "schedule", width: 166 },
   {
     label: reviews
       ? "申请人"
@@ -202,7 +227,7 @@ const columns = computed<TableColumnList>(() => [
           ? "最近修改"
           : "状态",
     slot: "state",
-    width: drafts ? 142 : 114
+    width: drafts ? 142 : 108
   },
   {
     label: "操作",
@@ -216,12 +241,12 @@ const columns = computed<TableColumnList>(() => [
 function visibleColumns(selected: TableColumnList): TableColumnList {
   if (narrow.value) return [{ slot: "activity", label: "活动" }];
   if (!width.value || width.value >= 906) return selected;
-  const compact = selected.map(column => {
+  return selected.map(column => {
     switch (column.slot) {
       case "activity":
         return { ...column, minWidth: 176 };
       case "department":
-        return { ...column, width: 122 };
+        return { ...column, width: drafts ? 132 : 152 };
       case "schedule":
         return { ...column, width: 144 };
       case "operation":
@@ -230,14 +255,6 @@ function visibleColumns(selected: TableColumnList): TableColumnList {
         return column;
     }
   });
-  if (
-    view === "formal" &&
-    compact.every((col, i) => col.slot === columns.value[i]?.slot)
-  ) {
-    const index = compact.findIndex(col => col.slot === "state");
-    if (index > 1) compact.splice(1, 0, ...compact.splice(index, 1));
-  }
-  return compact;
 }
 function date(value?: string) {
   return value && Number.isFinite(Date.parse(value))
@@ -249,6 +266,7 @@ function schedule(row: WorkspaceRow) {
     row.review?.submittedAt ?? row.activity?.startAt ?? row.managed?.startAt
   );
   const end = date(row.activity?.endAt ?? row.managed?.endAt);
+  if (!start) return { day: "时间待核实", time: "" };
   return {
     day: start.slice(0, 10),
     time:
@@ -257,7 +275,9 @@ function schedule(row: WorkspaceRow) {
         ? " – " +
           (start.slice(0, 10) === end.slice(0, 10)
             ? end.slice(11)
-            : end.slice(5).replace("T", " "))
+            : end
+                .slice(start.slice(0, 4) === end.slice(0, 4) ? 5 : 0)
+                .replace("T", " "))
         : "")
   };
 }
@@ -265,9 +285,9 @@ function department(row: WorkspaceRow) {
   if (row.review)
     return (
       frozenOrganizationName(row.review) ||
-      orgNames.value.get(frozenOrganizationId(row.review.snapshot))
+      orgPaths.value.get(frozenOrganizationId(row.review.snapshot))
     );
-  return orgNames.value.get(row.activity?.organizationId ?? "");
+  return orgPaths.value.get(row.activity?.organizationId ?? "");
 }
 function destination(row: WorkspaceRow) {
   return router.resolve(
@@ -307,6 +327,18 @@ function canFinish(row: WorkspaceRow) {
     !!row.activity && isPendingCompletion(row.activity) && canComplete.value
   );
 }
+// 菜单传送到表格外。仅有禁用项时焦点可能仍在触发按钮上。
+function closeRowMenu(event: KeyboardEvent) {
+  const current = event.currentTarget as HTMLElement;
+  const trigger = current.matches("button")
+    ? current
+    : document.getElementById(current.getAttribute("aria-labelledby") ?? "");
+  if (trigger?.getAttribute("aria-expanded") !== "true") return;
+  event.stopPropagation();
+  event.preventDefault();
+  trigger.click();
+  trigger.focus({ preventScroll: true });
+}
 function moreActions(row: WorkspaceRow) {
   return (
     (drafts && recent.value.includes(row.id)) ||
@@ -316,6 +348,15 @@ function moreActions(row: WorkspaceRow) {
         canEdit(row.activity) ||
         (isPendingCompletion(row.activity) && canReadSettlement())))
   );
+}
+function actionLabel(row: WorkspaceRow) {
+  if (reviews) return "审核申请";
+  if (drafts) return "打开草稿";
+  return row.activity &&
+    canEdit(row.activity) &&
+    !stateBlocked(row.id, "activity.update.record")
+    ? "管理活动"
+    : "查看详情";
 }
 function command(action: string, row: WorkspaceRow) {
   if (loading.value || invalid.value || !dataList.value.includes(row)) return;
@@ -442,8 +483,7 @@ onMounted(() => {
           >
         </template>
         <el-button v-else link class="row-entry" @click="openRow(row, drafts)">
-          {{ reviews ? "审核申请" : drafts ? "打开草稿" : "管理活动"
-          }}<el-icon v-if="reviews"><ArrowRight /></el-icon>
+          {{ actionLabel(row) }}<el-icon v-if="reviews"><ArrowRight /></el-icon>
         </el-button>
         <el-dropdown
           v-if="moreActions(row)"
@@ -455,12 +495,14 @@ onMounted(() => {
             text
             :icon="useRenderIcon(More)"
             :aria-label="'更多操作 ' + row.title"
+            @keydown.esc.capture="closeRowMenu"
           />
           <template #dropdown>
-            <el-dropdown-menu>
+            <el-dropdown-menu @keydown.esc.capture="closeRowMenu">
               <el-dropdown-item
                 v-if="row.activity && canEdit(row.activity)"
                 command="edit"
+                :title="stateTip(row.id, 'activity.update.record')"
                 :disabled="stateBlocked(row.id, 'activity.update.record')"
                 >编辑活动</el-dropdown-item
               >
@@ -588,8 +630,31 @@ onMounted(() => {
           v-if="!submitted && (!reviews || !accessNote)"
           class="workspace-search"
           aria-label="筛选活动"
-          @submit.prevent="submitName"
+          @submit.prevent="applyFilters"
         >
+          <div v-if="view === 'formal'" class="scope-bar">
+            <h2>{{ pendingCompletion ? "待完结活动" : "查找活动" }}</h2>
+            <el-checkbox
+              v-if="!personal"
+              v-model="initiatedByMe"
+              @change="applyFilters"
+            >
+              我发布的<span class="owner-hint">（按原发起人）</span>
+            </el-checkbox>
+            <span v-else>仅本人发起</span>
+            <RouterLink
+              class="workspace-link end-link"
+              :to="{
+                path: activityListPath,
+                query: pendingCompletion
+                  ? { statusCode: 'published' }
+                  : { statusCode: 'published', phase: 'ended' }
+              }"
+              >{{
+                pendingCompletion ? "全部已发布活动" : "待完结活动"
+              }}</RouterLink
+            >
+          </div>
           <div class="query-line">
             <el-input
               id="activity-search"
@@ -606,18 +671,24 @@ onMounted(() => {
                     ? '搜索我的草稿'
                     : '搜索活动名称'
               "
-              @clear="submitName"
+              @clear="applyFilters"
             />
             <el-select
               v-if="!managed && (departments.length || organizationId)"
               v-model="organizationId"
               class="dept-choice"
               aria-label="承办部门"
-              placeholder="全部承办部门"
+              :placeholder="narrow ? '承办部门' : '选择承办部门'"
               filterable
               clearable
-              @change="submitName"
+              @change="applyFilters"
             >
+              <el-option
+                v-if="organizationId && !orgPaths.has(organizationId)"
+                :value="organizationId"
+                label="已选部门（名称暂不可用）"
+                disabled
+              />
               <el-option
                 v-for="org in departments"
                 :key="org.id"
@@ -625,13 +696,19 @@ onMounted(() => {
                 :label="org.path"
               />
             </el-select>
+            <el-checkbox
+              v-if="organizationId && departments.length && !managed"
+              v-model="includeDescendants"
+              @change="applyFilters"
+              >包含下级部门</el-checkbox
+            >
             <el-select
               v-if="view === 'formal' && !restricted && !pendingCompletion"
               v-model="statusCode"
               aria-label="活动状态"
-              :placeholder="formal ? '全部状态' : '活动状态'"
+              placeholder="选择活动状态"
               clearable
-              @change="submitName"
+              @change="applyFilters"
             >
               <el-option
                 v-for="item in statusOptions"
@@ -646,7 +723,7 @@ onMounted(() => {
               aria-label="申请类型"
               placeholder="全部申请类型"
               clearable
-              @change="submitName"
+              @change="applyFilters"
             >
               <el-option label="发布申请" value="initial" /><el-option
                 label="变更申请"
@@ -658,7 +735,7 @@ onMounted(() => {
             >
             <el-button text @click="reset">重置</el-button>
             <el-button
-              v-if="!managed && (!reviews || departments.length)"
+              v-if="!managed && !reviews"
               text
               aria-controls="more-activity-filters"
               :aria-expanded="more"
@@ -673,103 +750,76 @@ onMounted(() => {
               :to="approvals"
               >全部申请</RouterLink
             >
-            <RouterLink
-              v-if="view === 'formal'"
-              class="workspace-link end-link"
-              :to="{
-                path: activityListPath,
-                query: pendingCompletion
-                  ? { statusCode: 'published' }
-                  : { statusCode: 'published', phase: 'ended' }
-              }"
-              >{{
-                pendingCompletion ? "全部已发布活动" : "待完结活动"
-              }}</RouterLink
-            >
-            <span
-              v-if="
-                scope &&
-                (width >= 1070 || (drafts && !narrow) || pendingCompletion)
-              "
-              class="scope-note"
-              >{{ scope }}</span
-            >
           </div>
           <div
+            v-if="!reviews && !managed"
             v-show="more"
             id="more-activity-filters"
             class="query-line extra-filters"
           >
-            <template v-if="!reviews && !managed">
-              <el-select
-                v-model="activityTypeCode"
-                aria-label="活动类型"
-                placeholder="全部活动类型"
-                clearable
-                @change="submitName"
-              >
-                <el-option
-                  v-for="type in activityTypes"
-                  :key="type.value"
-                  :value="type.value"
-                  :label="type.label"
-                />
-              </el-select>
-              <el-date-picker
-                v-model="dates"
-                type="daterange"
-                value-format="YYYY-MM-DD"
-                start-placeholder="开始日期从"
-                end-placeholder="至"
-                aria-label="活动开始日期"
-                @change="submitName"
+            <el-select
+              v-model="activityTypeCode"
+              aria-label="活动类型"
+              placeholder="全部活动类型"
+              clearable
+              @change="applyFilters"
+            >
+              <el-option
+                v-for="type in activityTypes"
+                :key="type.value"
+                :value="type.value"
+                :label="type.label"
               />
-            </template>
-            <el-checkbox
-              v-if="departments.length"
-              v-model="includeDescendants"
-              :disabled="!organizationId"
-              @change="submitName"
-            >
-              包含下级部门
-            </el-checkbox>
-            <el-checkbox
-              v-if="!reviews && !personal"
-              v-model="initiatedByMe"
-              @change="submitName"
-              >我发起的</el-checkbox
-            >
+            </el-select>
+            <el-date-picker
+              v-model="dates"
+              type="daterange"
+              value-format="YYYY-MM-DD"
+              start-placeholder="开始日期从"
+              end-placeholder="至"
+              aria-label="活动开始日期"
+              @change="applyFilters"
+            />
           </div>
         </form>
         <p
-          v-if="formal && missingRow && !loading && !loadFailed"
+          v-if="
+            !submitted &&
+            !accessNote &&
+            (nameDraft || '').trim() !== appliedTitle
+          "
+          class="unapplied"
+          role="status"
+        >
+          名称已修改，按回车或点查询生效。
+        </p>
+        <p
+          v-if="formal && missingRow && !loading && !loadFailed && !accessNote"
           class="return-note"
           role="status"
         >
           原活动不在本页，已保留筛选条件。
         </p>
         <span
-          v-if="!submitted"
-          :class="
-            formal && !accessNote && !loadFailed && (loading || dataList.length)
-              ? 'formal-results'
-              : 'sr-only'
-          "
-          :tabindex="formal ? -1 : undefined"
+          v-if="!submitted && !accessNote && !loadFailed"
+          class="formal-results result-summary"
+          tabindex="-1"
           role="status"
           aria-live="polite"
         >
           <template v-if="loading">正在查询…</template>
-          <template v-else-if="!loadFailed && !accessNote">
-            <span v-if="formal && dataList.length"
-              >第 {{ firstResult }}–{{
+          <template v-else>
+            <span v-if="dataList.length"
+              >{{ formal ? "已加载" : "" }}第 {{ firstResult }}–{{
                 firstResult + dataList.length - 1
               }}
-              场</span
+              条</span
             >
-            <span v-if="formal">共</span>
+            共
             {{ pagination.total }}
-            {{ reviews ? "份申请" : drafts ? "份草稿" : "场活动" }} {{ scope }}
+            {{ reviews ? "份申请" : drafts ? "份草稿" : "场活动" }}
+            <span>{{ scope }}</span>
+            <span v-if="conditions" class="matched">{{ conditions }}</span>
           </template>
         </span>
         <div v-if="orgFailed && !accessNote" class="org-warning">
@@ -793,8 +843,14 @@ onMounted(() => {
           </template>
         </div>
         <div v-else-if="loadFailed" class="result-empty" role="alert">
-          <h2>{{ reviews ? "暂时无法读取待处理的申请" : "未能读取列表" }}</h2>
-          <p>已保留本次筛选条件。请检查网络和访问权限。</p>
+          <h2 v-if="view === 'formal'">
+            第 {{ pagination.currentPage }} 页未加载，筛选条件已保留
+          </h2>
+          <template v-else>
+            <h2>{{ reviews ? "暂时无法读取待处理的申请" : "未能读取列表" }}</h2>
+            <p>已保留第 {{ pagination.currentPage }} 页和筛选条件。</p>
+          </template>
+          <p v-if="conditions" class="matched">{{ conditions }}</p>
           <el-button @click="showResults()">重新加载</el-button>
         </div>
         <div
@@ -866,6 +922,9 @@ onMounted(() => {
                 </div>
               </div>
               <div v-if="narrow" class="mobile-facts">
+                <strong v-if="!managed" class="activity-dept">{{
+                  department(row) || "部门名称暂不可用"
+                }}</strong>
                 <span v-if="formal" class="formal-time"
                   >{{ schedule(row).day }}　{{ schedule(row).time }}</span
                 >
@@ -873,11 +932,10 @@ onMounted(() => {
                   >{{ typeName(row.activity.activityTypeCode) }} ·
                   {{
                     row.activity.isPublicRegistration
-                      ? "公开报名"
+                      ? "队员申请制"
                       : "非公开报名"
                   }}</span
                 >
-                <span v-if="department(row)">{{ department(row) }}</span>
                 <span v-if="!formal" class="workspace-date"
                   >{{ schedule(row).day }} {{ schedule(row).time }}</span
                 >
@@ -897,13 +955,15 @@ onMounted(() => {
               <div v-if="row.activity" class="activity-sub">
                 {{ typeName(row.activity.activityTypeCode) }} ·
                 {{
-                  row.activity.isPublicRegistration ? "公开报名" : "非公开报名"
+                  row.activity.isPublicRegistration
+                    ? "队员申请制"
+                    : "非公开报名"
                 }}
               </div>
             </template>
             <template #schedule="{ row }">
               <div class="workspace-date">{{ schedule(row).day }}</div>
-              <div class="activity-sub workspace-date">
+              <div class="activity-sub workspace-date schedule-hours">
                 {{ schedule(row).time }}
               </div>
             </template>
@@ -929,3 +989,217 @@ onMounted(() => {
     </PureTableBar>
   </div>
 </template>
+
+<style scoped>
+/* 宽窄布局切换时，避免浏览器按行高变化修正列表即将保存的滚动位置。 */
+.activity-workspace.formal-list {
+  overflow-anchor: none;
+}
+
+.activity-workspace .scope-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  align-items: center;
+  margin-bottom: 10px;
+  font-size: var(--srvf-text-body);
+}
+
+.scope-bar h2 {
+  padding-right: 16px;
+  font-size: var(--srvf-text-section);
+  font-weight: 600;
+  line-height: 1.25;
+  border-right: 1px solid var(--el-border-color);
+}
+
+.owner-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.activity-workspace .result-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+  padding: 9px var(--gutter);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  background: var(--el-fill-color-light);
+  border-block: 1px solid var(--line);
+}
+
+.activity-workspace .result-summary span:first-child {
+  margin-right: 0;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.result-summary:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: -2px;
+  scroll-margin-top: 110px;
+}
+
+.matched,
+.activity-dept,
+.activity-workspace .schedule-hours {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.activity-workspace .schedule-hours {
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+  text-wrap: balance;
+}
+
+.unapplied {
+  padding: 0 var(--gutter) 8px;
+  font-size: 13px;
+  color: var(--action);
+}
+
+.activity-workspace .activity-table {
+  --el-table-header-bg-color: var(--el-bg-color);
+}
+
+/* 重试已经返回新行时，淡出的加载层不再挡住行操作。 */
+.formal-list
+  .activity-table[aria-busy="false"]
+  :deep(.el-loading-mask.el-loading-fade-leave-active) {
+  pointer-events: none;
+}
+
+/* 键盘换行时鼠标可能仍停在上一行，固定操作列也只标记当前焦点行。 */
+.activity-workspace
+  .activity-table:focus-within
+  :deep(tbody tr > td.el-table__cell) {
+  background-color: var(--el-table-tr-bg-color);
+  transition: none;
+}
+
+.activity-workspace
+  .activity-table
+  :deep(tbody tr:focus-within > td.el-table__cell) {
+  background-color: color-mix(in srgb, var(--action) 7%, var(--el-bg-color));
+}
+
+.activity-dept {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.activity-workspace .query-line .title-search {
+  flex: 1 1 230px;
+}
+
+.activity-workspace .query-line .dept-choice {
+  flex: 1 1 180px;
+}
+
+.activity-workspace .query-line .query-button {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border-color: var(--el-color-primary-light-5);
+}
+
+.activity-workspace .query-line .query-button:hover {
+  color: var(--el-color-white);
+  background: var(--el-color-primary);
+}
+
+/* 只有设置图标时和视图同排，为有新建、模板或错误提示的账号保留完整工具行。 */
+.is-narrow
+  :deep(
+    .activity-panel:not(.tools-open)
+      .view-line:not(:has(button:nth-child(4)))
+      + .flex-ac:has(.workspace-tools):not(:has(.create-actions > *))
+  ) {
+  flex: 0 0 auto;
+}
+
+.is-narrow
+  .activity-panel:not(.tools-open)
+  .view-line:has(+ .flex-ac .workspace-tools):not(:has(button:nth-child(4))) {
+  flex-basis: 0;
+  min-width: 220px;
+}
+
+.is-narrow .scope-bar {
+  gap: 0 8px;
+  margin-bottom: 4px;
+}
+
+.is-narrow .scope-bar h2 {
+  padding-right: 8px;
+  font-size: 14px;
+}
+
+.is-narrow .scope-bar .el-checkbox {
+  min-height: 44px;
+  margin-right: 0;
+}
+
+.is-narrow .owner-hint {
+  display: block;
+  line-height: 16px;
+}
+
+/* 回顶按钮距右边 10px、宽 40px。让整组操作避开它，保留触控高度。 */
+.is-narrow .mobile-bottom {
+  padding-right: 44px;
+}
+
+.is-narrow .mobile-bottom .activity-actions :deep(.el-button) {
+  min-width: 44px;
+}
+
+.is-narrow .view-line,
+.is-narrow .mobile-bottom {
+  flex-wrap: wrap;
+}
+
+/* 同名前缀很常见，待完结、草稿和送审列表也要读到末尾。 */
+.activity-workspace .activity-identity .activity-name {
+  display: block;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  scroll-margin-block: 110px 24px;
+}
+
+.activity-workspace .activity-identity .activity-name:focus-visible {
+  outline-offset: -2px;
+}
+
+.is-narrow .activity-identity .activity-name {
+  padding-block: 10px;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.is-narrow .activity-identity .activity-name + .activity-sub {
+  margin-top: 0;
+}
+
+.is-narrow .activity-identity .activity-sub,
+.activity-workspace .activity-dept + .activity-sub {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.is-narrow .mobile-facts .activity-dept {
+  flex-basis: 100%;
+}
+
+.is-narrow .query-line .dept-choice {
+  flex: 1 1 126px;
+}
+
+.is-narrow .query-line .title-search {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+</style>

@@ -286,7 +286,9 @@ def main():
         # The workbench shortcut leaves no original button in the new route.
         for postpone in (False, True):
             page.get_by_role("link", name="审批工作台", exact=True).click()
-            page.get_by_role("button", name="新建活动", exact=True).click()
+            workbench = page.locator(".task-queue")
+            expect(workbench.get_by_role("heading", name="工作台待办列表", exact=True)).to_be_visible()
+            workbench.get_by_role("button", name="新建活动", exact=True).click()
             page.wait_for_url("**" + LIST + "?create=1")
             expect(field(page, "活动标题")).to_be_editable()
             if postpone:

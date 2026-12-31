@@ -23,6 +23,9 @@ class ListFixture(Fixture):
         self.permissions.append("org.read.node")
         self.replaced = False
         self.scroll_case = False
+        self.compare = False
+        self.fail_page = False
+        self.queries = []
         self.reads_by_activity = []
 
     def route(self, route):
@@ -40,7 +43,7 @@ class ListFixture(Fixture):
             assert route.request.method == "GET"
             self.reads_by_activity.append(url.path)
             if url.path == detail:
-                self.replaced = not self.scroll_case
+                self.replaced = not self.scroll_case and not self.compare
                 data = dict(self.row, publishedAt="2026-11-10T02:00:00Z",
                             registrationModeCode="admin_only", visibilityCode="department")
             else:
@@ -58,6 +61,24 @@ class ListFixture(Fixture):
                     "isPublicRegistration": False}], "total": 1, "page": 1,
                     "pageSize": int(query["pageSize"][0])}
             self.row = data["items"][0]
+            self.queries.append(query)
+            if self.compare:
+                south = dict(self.row, id="southern-activity", organizationId="organization-fixture-0002")
+                matches = [self.row, south]
+                if query.get("initiatedByMe") == ["true"]:
+                    matches = [south]
+                if "organizationId" in query:
+                    matches = [item for item in matches if item["organizationId"] == query["organizationId"][0]]
+                if query.get("includeDescendants") == ["true"]:
+                    if self.fail_page and query["page"] == ["2"]:
+                        return route.fulfill(json={"code": 20004, "message": "读取失败", "data": None})
+                    next_event = dict(self.row, id="next-event", title=(
+                        "测试活动 · 冬季山地联合救援培训与应急物资转运实地演练"
+                        "（第二期）夜间协作及现场医疗保障组"
+                    ))
+                    matches = [dict(self.row, id=f"earlier-{i}", title=f"测试活动 {i}") for i in range(10)] + matches + [next_event]
+                index, size = int(query["page"][0]), data["pageSize"]
+                data.update(items=matches[(index - 1) * size:index * size], total=len(matches), page=index)
             if self.scroll_case:
                 data["items"] = [self.row if i == 1 else dict(self.row, id=f"other-{i}", title=f"其他活动 {i}")
                                  for i in range(10)]
@@ -72,6 +93,150 @@ class ListFixture(Fixture):
             return route.fulfill(status=200, json={"code": 0, "message": "ok", "data": {
                 "items": [], "total": 0, "page": 1, "pageSize": int(query["pageSize"][0])}})
         return super().route(route)
+
+
+class RowFixture(ListFixture):
+    def __init__(self, mode):
+        super().__init__()
+        self.compare = True
+        self.permissions = ["org.read.node"]
+        self.touch = mode == "touch"
+        self.fail_page = self.touch
+        if mode != "touch":
+            self.permissions += ["activity.update.record", "authz.action-state.decision"]
+        if mode == "mixed":
+            self.permissions.append("activity.delete.record")
+
+    def route(self, route):
+        request = route.request
+        url = urlsplit(request.url)
+        if url.netloc != urlsplit(BASE).netloc:
+            return route.abort("blockedbyclient")
+
+        def ok(data):
+            return route.fulfill(json={"code": 0, "message": "ok", "data": data})
+
+        if not self.touch and url.path == "/api/admin/v1/me":
+            return ok(dict(userId=self.user, username="fixture", nickname="测试组织者",
+                           role="ADMIN", status="ACTIVE", memberId=self.member))
+        if url.path.endswith("/rbac/me/permissions"):
+            return ok({"permissions": self.permissions})
+        if url.path.endswith("/authz/action-state/batch"):
+            items = request.post_data_json["items"]
+
+            def decision(item):
+                allowed = item["resourceId"] == "fixture-activity" and item["action"] == "activity.update.record"
+                return dict(item, allowed=allowed, reason="matched" if allowed else "out_of_scope")
+
+            return ok({"items": [decision(item) for item in items]})
+        if url.path == "/api/admin/v1/activities":
+            query = parse_qs(url.query)
+            self.queries.append(query)
+            page = int(query["page"][0])
+            size = int(query["pageSize"][0])
+            if query["statusCode"] != ["published"]:
+                return ok(dict(items=[], total=0, page=page, pageSize=size))
+            if page == 2 and self.fail_page:
+                self.fail_page = False
+                return route.fulfill(json={"code": 20004, "message": "读取失败", "data": None})
+            self.row = dict(id="fixture-activity", title="周末水域救援", activityTypeCode="training",
+                            location="森林公园北门 · 志愿服务站集合", organizationId="organization-fixture-0001",
+                            statusCode="published", phase="upcoming", isPublicRegistration=False,
+                            startAt="2027-01-13T00:30:00Z", endAt="2027-01-13T04:30:00Z")
+            # Leave enough rows above the target for the floating button to appear.
+            index = 13 if self.touch else 0
+            rows = [dict(self.row, id=f"other-{i}") for i in range(15)]
+            rows[index] = self.row
+            rows[index + 1]["title"] = "冬季山地联合救援培训与应急物资转运实地演练（第二期）夜间协作与现场医疗保障组"
+            return ok(dict(items=rows[(page - 1) * size:page * size], total=len(rows), page=page, pageSize=size))
+        return super().route(route)
+
+
+def check_row_actions(browser, width, mode):
+    touch = mode == "touch"
+    context = browser.new_context(viewport={"width": 1366, "height": 768},
+                                  has_touch=touch, service_workers="block")
+    fixture = RowFixture(mode)
+    context.route("**/*", fixture.route)
+    page = context.new_page()
+    page.goto(BASE + "/#/login")
+    page.get_by_placeholder("账号").fill("fixture")
+    page.get_by_placeholder("密码").fill("Fixture123456")
+    page.get_by_role("button", name="登录", exact=True).click()
+    page.get_by_role("link", name="活动列表", exact=True).click()
+    anchor = page.locator('[data-activity-row="fixture-activity"]')
+    if touch:
+        page.set_viewport_size({"width": width, "height": 844})
+        expect(page.locator(".mobile-bottom").first).to_be_visible()
+        expect(page.locator(".owner-hint")).to_be_visible()
+        expect(page.get_by_role("checkbox", name=re.compile("我发布的.*按原发起人"))).not_to_be_checked()
+        page.locator(".dept-choice input[role=combobox]").fill("培训组")
+        page.get_by_role("option", name="北区 / 培训组", exact=True).tap()
+        expect(page.locator(".result-summary")).to_contain_text("北区 / 培训组")
+        page.locator(".activity-pages .btn-next").tap()
+        retry = page.get_by_role("button", name="重新加载", exact=True)
+        expect(retry).to_be_visible()
+        failed = fixture.queries[-1]
+        retry.tap()
+        expect(page.locator(".result-summary")).to_contain_text("已加载第 11")
+        assert fixture.queries[-1] == failed and failed["page"] == ["2"]
+        assert failed["organizationId"] == ["organization-fixture-0001"]
+        entry = anchor.locator("xpath=ancestor::tr").get_by_role("button", name="查看详情", exact=True)
+        # Put the action vertically level with Back to top, including after a layout change.
+        entry.evaluate("""e => {
+            const r = e.getBoundingClientRect();
+            e.closest('.activity-workspace').closest('.el-scrollbar__wrap').scrollTop +=
+                r.top + r.height / 2 - (innerHeight - 30);
+        }""")
+        expect(page.locator(".el-backtop")).to_be_visible()
+        hit = entry.evaluate("""e => {
+            const r = e.getBoundingClientRect(), back = document.querySelector('.el-backtop').getBoundingClientRect();
+            const text = document.createTreeWalker(e, NodeFilter.SHOW_TEXT, {
+                acceptNode: n => n.data.trim().endsWith('情') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP
+            }).nextNode();
+            const range = document.createRange();
+            range.setStart(text, text.textContent.trimEnd().length - 1);
+            range.setEnd(text, text.textContent.trimEnd().length);
+            const last = range.getBoundingClientRect();
+            const points = [r, last].map(b => [b.x+b.width/2, b.y+b.height/2]);
+            return {r, back, last, points, hits: points.map(([x,y]) => e.contains(document.elementFromPoint(x,y)))};
+        }""")
+        button, back = hit["r"], hit["back"]
+        assert button["width"] >= 44 and button["height"] >= 44 and button["right"] <= back["left"], hit
+        assert hit["last"]["width"] > 0 and all(hit["hits"]), hit
+        assert all(back["top"] <= y <= back["bottom"] for x, y in hit["points"]), hit
+        page.touchscreen.tap(*hit["points"][1 if width == 390 else 0])
+        expect(page.get_by_role("heading", name="周末水域救援", exact=True)).to_be_visible()
+        page.get_by_role("button", name="返回活动列表", exact=True).tap()
+        expect(anchor).to_be_focused()
+        expect(page.locator(".el-pager .is-active")).to_have_text("2")
+        anchor.press("ArrowDown")
+        following = page.locator('[data-activity-row="other-14"]')
+        expect(following).to_be_focused()
+        expect(following).to_contain_text("现场医疗保障组")
+        assert following.evaluate("e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1")
+    else:
+        rejected = page.locator('[data-activity-row="other-1"]').locator("xpath=ancestor::tr")
+        expect(rejected).to_contain_text("查看详情")
+        for row, allowed in [(rejected, False), (anchor.locator("xpath=ancestor::tr"), True)]:
+            trigger = row.get_by_role("button", name=re.compile("更多操作"))
+            menu = page.locator(f'[role="menu"][aria-labelledby="{trigger.get_attribute("id")}"]')
+            edit = menu.get_by_role("menuitem", name="编辑活动", exact=True)
+            if allowed:
+                trigger.press("Enter")
+                expect(edit).to_be_enabled()
+            else:
+                trigger.click()
+                expect(edit).to_be_disabled()
+            if mode == "mixed":
+                expect(menu.get_by_role("menuitem", name="删除", exact=True)).to_be_disabled()
+            page.keyboard.press("Escape")
+            expect(edit).to_be_hidden(timeout=5000)
+            expect(trigger).to_be_focused()
+        anchor.press("ArrowDown")
+        expect(page.locator('[data-activity-row="other-1"]')).to_be_focused()
+    assert not page.page_errors()
+    context.close()
 
 
 def main():
@@ -156,15 +321,81 @@ def main():
         expect(title).to_have_css("color", "rgb(196, 0, 27)")
         page.mouse.move(1, 1)
         expect(title).to_have_css("color", "rgb(20, 32, 58)")
+        # Same title and leaf department. Only the parent paths distinguish these results.
+        fixture.compare = True
+        search = page.locator("#activity-search")
+        summary = page.locator(".result-summary")
+        expect(summary).to_contain_text("当前可见")
+        search.fill("测试")
+        expect(page.locator(".unapplied")).to_be_visible()
+        expect(summary).not_to_contain_text("测试")
+        search.press("Enter")
+        expect(summary).to_contain_text("名称含“测试”")
+        expect(page.locator(".el-table tbody .activity-dept")).to_have_text(["北区 / 培训组", "南区 / 培训组"])
+        first = page.locator('[data-activity-row="fixture-activity"]')
+        second = page.locator('[data-activity-row="southern-activity"]')
+        first.press("ArrowDown")
+        expect(second).to_be_focused()
+        mine = page.get_by_role("checkbox", name=re.compile("我发布的"))
+        mine.press("Space")
+        expect(first).to_have_count(0)
+        expect(second).to_be_visible()
+        expect(summary).to_contain_text("本人发起")
+        assert fixture.queries[-1]["initiatedByMe"] == ["true"]
+        assert fixture.queries[-1]["q"] == ["测试"] and fixture.queries[-1]["page"] == ["1"]
+        mine.press("Space")
+        expect(first).to_be_visible()
+        assert "initiatedByMe" not in fixture.queries[-1]
         department = page.locator(".dept-choice input[role=combobox]")
         department.fill("培训组")
         expect(page.get_by_role("option", name="南区 / 培训组", exact=True)).to_be_visible()
         with page.expect_request(lambda r: "organizationId=organization-fixture-0001" in r.url):
             page.get_by_role("option", name="北区 / 培训组", exact=True).click()
+        expect(second).to_have_count(0)
         expect(title).to_be_visible()
+        expect(summary).to_contain_text("北区 / 培训组")
+        page.get_by_role("checkbox", name="包含下级部门").press("Space")
+        expect(summary).to_contain_text("含下级")
+        assert fixture.queries[-1]["includeDescendants"] == ["true"]
+        fixture.fail_page = True
+        page.locator(".activity-pages .btn-next").click()
+        retry = page.get_by_role("button", name="重新加载", exact=True)
+        expect(retry).to_be_visible()
+        expect(page.locator("[data-activity-row]")).to_have_count(0)
+        expect(search).to_have_value("测试")
+        failed = fixture.queries[-1]
+        assert failed["page"] == ["2"]
+        fixture.fail_page = False
+        retry.press("Enter")
+        expect(first).to_be_visible()
+        expect(summary).to_be_focused()
+        assert fixture.queries[-1] == failed
+        first.press("Enter")
+        expect(page.get_by_role("heading", name="测试活动标题")).to_be_visible()
+        page.get_by_role("button", name="返回活动列表", exact=True).press("Enter")
+        expect(first).to_be_focused()
+        expect(search).to_have_value("测试")
+        expect(summary).to_contain_text("含下级")
+        assert fixture.queries[-1] == failed
+        assert fixture.reads_by_activity == ["/api/admin/v1/activities/fixture-activity",
+                                             "/api/admin/v1/activities/fixture-activity/positions"]
+        next_event = page.locator('[data-activity-row="next-event"]')
+        first.press("ArrowDown")
+        expect(next_event).to_be_focused()
+        for width in [1440, 360]:
+            page.set_viewport_size({"width": width, "height": 844})
+            expect(page.locator(".mobile-bottom")).to_have_count(2 if width == 360 else 0)
+            expect(next_event).to_contain_text("现场医疗保障组")
+            assert next_event.evaluate("""e => e.scrollHeight <= e.clientHeight + 1
+                && e.scrollWidth <= e.clientWidth + 1""")
+        page.set_viewport_size({"width": 1440, "height": 900})
+        fixture.reads_by_activity.clear()
+        fixture.compare = False
         with page.expect_request(lambda r: "/api/admin/v1/activities?" in r.url and "organizationId" not in r.url):
             page.get_by_role("button", name="重置", exact=True).click()
         expect(title).to_be_visible()
+        expect(search).to_be_focused()
+        assert not {"q", "organizationId", "includeDescendants", "initiatedByMe"}.intersection(fixture.queries[-1])
         page.get_by_role("button", name="我的草稿", exact=True).click()
         expect(page.locator(".result-empty")).to_contain_text("还没有自己的草稿")
         page.get_by_role("button", name="正式活动", exact=True).click()
@@ -188,6 +419,10 @@ def main():
             page.set_viewport_size({"width": width, "height": 844 if width == 390 else 809})
             expect(page.locator("[data-activity-row]")).to_have_count(10)
             expect(page.locator(".el-table .el-loading-mask")).to_be_hidden()
+            # Element Plus replaces the responsive rows on resize. Set the
+            # test offset on the target layout, not the outgoing one.
+            expect(page.locator(".mobile-bottom")).to_have_count(10 if width == 390 else 0)
+            expect(page.locator(".activity-table thead")).to_have_count(0 if width == 390 else 1)
             anchor = page.locator('[data-activity-row="fixture-activity"]')
             expect(anchor).to_be_visible()
             offset = """e => e.closest('.activity-workspace').closest('.el-scrollbar__wrap').scrollTop"""
@@ -231,6 +466,8 @@ def main():
         assert fixture.reads_by_activity == ["/api/admin/v1/activities/fixture-activity",
                                              "/api/admin/v1/activities/fixture-activity/positions"]
         assert not page.page_errors()
+        for width, mode in [(390, "touch"), (360, "touch"), (1366, "edit"), (1366, "mixed")]:
+            check_row_actions(browser, width, mode)
         browser.close()
     print("PASS: narrow title and action reachable; desktop fixed action retained")
 
