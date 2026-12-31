@@ -120,11 +120,27 @@ def exercise(page, fixture):
     expect(rows.first.locator("time")).to_contain_text("提交于")
     for edge in ("top", "middle", "bottom"):
         link.click(trial=True)
+        # The sidebar animates after crossing the mobile breakpoint. A trial
+        # click checks only the centre and can precede the final row reflow.
+        page.evaluate("document.fonts.ready")
+        link.evaluate("""async el => {
+            const ancestors = [];
+            for (let node = el; node; node = node.parentElement) ancestors.push(node);
+            const transitions = ancestors.flatMap(node => node.getAnimations())
+                .filter(a => a instanceof CSSTransition && a.playState === 'running');
+            await Promise.allSettled(transitions.map(a => a.finished));
+        }""")
+        link.click(trial=True)
         box = link.bounding_box()
         x = box["x"] + box["width"]/2
         y = box["y"] + {"top": 1, "middle": box["height"]/2, "bottom": box["height"] - 1}[edge]
         print("touch", edge, x, y, flush=True)
         assert 0 < x < 390 and 0 < y < 844
+        hit = link.evaluate("""(el, [x, y]) => {
+            const target = document.elementFromPoint(x, y);
+            return el.contains(target) ? "button" : target?.tagName + "." + target?.className;
+        }""", [x, y])
+        assert hit == "button", (edge, box, hit)
         page.touchscreen.tap(x, y)
         page.touchscreen.tap(x, y)
         expect(back).to_be_focused()

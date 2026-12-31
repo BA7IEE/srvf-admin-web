@@ -5,6 +5,8 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 from activity_list_narrow_render_pass import ListFixture, main as check_list
+from activity_review_scope_render_pass import main as check_review_scope
+from activity_submitted_render_pass import main as check_submitted
 from simple_activity_render_pass import BASE, LIST
 
 
@@ -60,3 +62,5 @@ if __name__ == "__main__":
             for size in [(1440, 900), (390, 844)]:
                 capture(browser, *size)
     check_list()
+    check_review_scope()
+    check_submitted()
