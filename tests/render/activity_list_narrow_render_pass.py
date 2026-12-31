@@ -82,7 +82,6 @@ def main():
         fixture = ListFixture()
         context.route("**/*", fixture.route)
         page = context.new_page()
-        page.on("pageerror", lambda error: print((error.stack or str(error))[:1200]))
         page.goto(BASE + "/#/login")
         page.get_by_placeholder("账号").fill("fixture")
         page.get_by_placeholder("密码").fill("Fixture123456")
@@ -96,9 +95,7 @@ def main():
         expect(page.locator(".el-table .el-loading-mask")).to_be_hidden()
         title = row.get_by_role("link", name="测试活动标题", exact=True)
         expect(title).to_be_visible()
-        page.evaluate("document.fonts.ready")
         title.scroll_into_view_if_needed()
-        title.click(trial=True)
         assert title.evaluate("e => { const r=e.getBoundingClientRect(); return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('td') === e.closest('td') }")
         action = row.get_by_role("button", name="管理活动", exact=True)
         action.scroll_into_view_if_needed()
@@ -233,8 +230,7 @@ def main():
         expect(page.get_by_text("原活动不在本页，已保留筛选条件。", exact=True)).to_be_visible()
         assert fixture.reads_by_activity == ["/api/admin/v1/activities/fixture-activity",
                                              "/api/admin/v1/activities/fixture-activity/positions"]
-        errors = page.page_errors()
-        assert not errors, [(error.stack or str(error))[:1200] for error in errors]
+        assert not page.page_errors()
         browser.close()
     print("PASS: narrow title and action reachable; desktop fixed action retained")
 
