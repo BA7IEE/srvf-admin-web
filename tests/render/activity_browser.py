@@ -43,7 +43,7 @@ def capture(browser, width, height):
         expect(target).to_be_focused()
         expect(target).to_be_in_viewport()
         errors = page.page_errors()
-        assert not errors, [str(error)[:300] for error in errors]
+        assert not errors, [(error.stack or str(error))[:1200] for error in errors]
         print(f"PASS {width}x{height}: list, detail, return to selected row")
     finally:
         context.close()

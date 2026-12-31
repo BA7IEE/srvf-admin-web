@@ -231,7 +231,7 @@ def main():
         assert fixture.reads_by_activity == ["/api/admin/v1/activities/fixture-activity",
                                              "/api/admin/v1/activities/fixture-activity/positions"]
         errors = page.page_errors()
-        assert not errors, [str(error)[:300] for error in errors]
+        assert not errors, [(error.stack or str(error))[:1200] for error in errors]
         browser.close()
     print("PASS: narrow title and action reachable; desktop fixed action retained")
 
