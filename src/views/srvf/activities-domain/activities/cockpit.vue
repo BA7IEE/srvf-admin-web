@@ -11,12 +11,17 @@ import {
   watch
 } from "vue";
 import {
+  type RouteLocationNormalized,
   useRoute,
   useRouter,
   onBeforeRouteLeave,
   onBeforeRouteUpdate
 } from "vue-router";
-import { createReusableTemplate, useMediaQuery } from "@vueuse/core";
+import {
+  createReusableTemplate,
+  useEventListener,
+  useMediaQuery
+} from "@vueuse/core";
 import { ElMessageBox } from "element-plus";
 import {
   activityListPath,
@@ -307,7 +312,7 @@ async function fetchDetail() {
     if (code === 0) {
       detail.value = data;
       void refreshProgress();
-    } else detailFailure.value = "未能读取活动，请返回列表核对权限";
+    } else detailFailure.value = "未能读取活动，请返回列表重试";
   } catch (error: unknown) {
     if (request !== detailRound) return;
     detailFailure.value =
@@ -402,6 +407,11 @@ const positions = ref<HTMLElement>();
 const formal = computed(
   () => !!detail.value && detail.value.statusCode !== "draft"
 );
+const phaseLabels: Record<ActivityDetail["phase"], string> = {
+  upcoming: "未开始",
+  ongoing: "进行中",
+  ended: "已结束"
+};
 const schedule = computed(() => {
   if (!detail.value) return "";
   const start = displayTime(detail.value.startAt);
@@ -420,7 +430,7 @@ async function showPositions() {
   activeTab.value = "overview";
   await nextTick();
   positions.value?.focus({ preventScroll: true });
-  positions.value?.scrollIntoView({ block: "nearest" });
+  positions.value?.scrollIntoView({ block: "start" });
 }
 
 /* --------------- Tab：评价（只读；汇总卡 + 五星分布 + 实名列表） --------------- */
@@ -524,13 +534,182 @@ const nextTab = computed(() => {
   return null;
 });
 
-function openNextTab() {
+function returnToList() {
+  return router.push({
+    path: activityListPath,
+    query: activityListQuery(route.query),
+    state: activityListState(route.query)
+  });
+}
+
+const returnInputs = [
+  "wheel",
+  "touchstart",
+  "touchmove",
+  "pointerdown",
+  "keydown",
+  "focusin",
+  "scroll"
+];
+const entry = router.options.history.state;
+const origin = activityListState(route.query).srvfActivityList;
+const entryEpoch = recentSessionEpoch.value;
+let backTarget: RouteLocationNormalized | undefined;
+let leavingDetail = false;
+let pendingReturn: AbortController | undefined;
+
+// 后退在守卫前已换到上一项，页首 push 则还在详情项。只认列表写入的同一份行记录。
+if (
+  origin?.view === "formal" &&
+  origin.focus === activityId &&
+  origin.position &&
+  origin.scrollTop
+) {
+  onBeforeRouteLeave((to, from) => {
+    backTarget = undefined;
+    const previous = router.options.history.state;
+    const saved = activityListState(to.query).srvfActivityList;
+    if (
+      to.path === activityListPath &&
+      !to.redirectedFrom &&
+      entry.current === from.fullPath &&
+      entry.back === to.fullPath &&
+      previous.current === to.fullPath &&
+      previous.forward === from.fullPath &&
+      typeof entry.position === "number" &&
+      Number.isSafeInteger(entry.position) &&
+      previous.position === entry.position - 1 &&
+      recentSessionEpoch.value === entryEpoch &&
+      saved &&
+      Object.keys(origin).length === Object.keys(saved).length &&
+      Object.keys(origin).every(key => origin[key] === saved[key])
+    )
+      backTarget = to;
+  });
+  // 守卫确认期间也允许用户接手。组件卸载后由下方短期监听接续。
+  useEventListener(
+    () => pageRoot.value?.closest<HTMLElement>(".el-scrollbar__wrap"),
+    returnInputs,
+    () => {
+      backTarget = undefined;
+    },
+    { passive: true }
+  );
+}
+
+onBeforeUnmount(() => {
+  leavingDetail = true;
+  if (
+    backTarget &&
+    backTarget === router.currentRoute.value &&
+    recentSessionEpoch.value === entryEpoch &&
+    !pendingReturn
+  )
+    prepareReturn()?.observe();
+});
+
+async function returnFromFooter() {
+  if (pendingReturn || leavingDetail) return;
+  const pending = prepareReturn();
+  if (!pending) return returnToList();
+  try {
+    const failure = await returnToList();
+    if (failure) pending.release();
+    else pending.observe();
+  } catch (error) {
+    pending.release();
+    throw error;
+  }
+}
+
+function prepareReturn() {
+  const root = pageRoot.value;
+  const parent = root?.parentElement;
+  const wrap = root?.closest<HTMLElement>(".el-scrollbar__wrap");
+  const saved = activityListState(route.query).srvfActivityList;
+  if (
+    !root ||
+    !parent ||
+    !wrap ||
+    !wrap.scrollTop ||
+    saved?.view !== "formal" ||
+    saved.focus !== activityId
+  )
+    return;
+
+  const epoch = recentSessionEpoch.value;
+  const account = saved.account;
+  const inputs = new AbortController();
+  let observer: MutationObserver | undefined;
+  function release() {
+    inputs.abort();
+    observer?.disconnect();
+    if (pendingReturn === inputs) pendingReturn = undefined;
+  }
+
+  pendingReturn = inputs;
+  for (const event of returnInputs) {
+    wrap.addEventListener(event, release, {
+      passive: true,
+      signal: inputs.signal
+    });
+  }
+  return { observe, release };
+
+  function observe() {
+    const target = router.currentRoute.value;
+    if (
+      inputs.signal.aborted ||
+      !leavingDetail ||
+      target.redirectedFrom ||
+      target.path !== activityListPath ||
+      !root.isConnected ||
+      root.parentElement !== parent
+    )
+      return release();
+
+    // out-in 动画下卸载钩子早于 DOM 移除。只在旧页真正退出时清残留，
+    // 避免长页收缩产生非零 scroll，被新列表当成用户已经接手。
+    const removal = new MutationObserver(() => {
+      if (inputs.signal.aborted || root.parentElement === parent) return;
+      release();
+      const current = activityListState(route.query).srvfActivityList;
+      if (
+        !root.isConnected &&
+        wrap.isConnected &&
+        router.currentRoute.value === target &&
+        recentSessionEpoch.value === epoch &&
+        current?.view === "formal" &&
+        current.account === account &&
+        current.focus === activityId &&
+        document.activeElement === document.body &&
+        wrap.scrollTop > 0
+      )
+        wrap.scrollTop = 0;
+    });
+    observer = removal;
+    try {
+      removal.observe(parent, { childList: true });
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+}
+
+async function openNextTab() {
   const target = nextTab.value;
   if (!target) return;
   activeTab.value = target.name;
   if (target.name === "registrations" && (regCanApprove || regCanReject)) {
     void selectRegistrationFilter("pending");
   }
+  await nextTick();
+  const tab = pageRoot.value?.querySelector<HTMLElement>(
+    '.cockpit-tabs > .el-tabs__header [role="tab"][aria-selected="true"]'
+  );
+  tab?.focus({ preventScroll: true });
+  tab?.scrollIntoView({ block: "start", inline: "nearest" });
 }
 
 function countedLabel(label: string, total?: number) {
@@ -565,7 +744,9 @@ onMounted(async () => {
 
 <template>
   <div ref="pageRoot" class="main" :class="{ 'formal-detail': formal }">
-    <!-- 头部：活动信息 + 发布/取消 -->
+    <span v-if="detailLoading" class="sr-only" role="status">
+      正在读取活动详情
+    </span>
     <SrvfDetailShell
       :loading="detailLoading"
       :found="!!detail"
@@ -573,13 +754,7 @@ onMounted(async () => {
       wrap
       :not-found-text="detailFailure || '未找到该活动或无权查看'"
       back-text="返回活动列表"
-      @back="
-        router.push({
-          path: activityListPath,
-          query: activityListQuery(route.query),
-          state: activityListState(route.query)
-        })
-      "
+      @back="returnToList"
     >
       <template #title>
         <h1
@@ -590,6 +765,9 @@ onMounted(async () => {
         >
           {{ detail.title }}
         </h1>
+        <span v-if="detail.statusCode === 'published'" class="activity-phase">
+          {{ phaseLabels[detail.phase] ?? "时间待核实" }}
+        </span>
         <el-tag
           class="cockpit-status"
           :type="statusType(detail.statusCode)"
@@ -657,9 +835,46 @@ onMounted(async () => {
         </el-dropdown>
       </template>
       <template #overview>
+        <div
+          v-if="
+            detail.phase === 'ended' &&
+            ['published', 'completed'].includes(detail.statusCode)
+          "
+          class="settlement-progress"
+          role="status"
+        >
+          <strong>结算进度</strong>
+          <el-tag
+            :type="
+              closeout?.blocked
+                ? 'warning'
+                : closeout?.label === '已入账'
+                  ? 'success'
+                  : 'info'
+            "
+          >
+            {{ closeout?.label ?? "读取中…" }}
+          </el-tag>
+          <small class="text-(--el-text-color-secondary)">{{
+            closeoutHint
+          }}</small>
+          <RouterLink
+            v-if="canReadSettlement()"
+            class="srvf-list-link"
+            :to="settlementRoute(activityId)"
+            >查看结算审核进度</RouterLink
+          >
+          <el-button
+            v-if="canReadSettlement()"
+            link
+            :disabled="!closeout"
+            @click="refreshProgress"
+            >刷新进度</el-button
+          >
+        </div>
         <div v-if="formal" class="formal-overview" aria-label="活动摘要">
           <div>
-            <span>活动时间（北京时间）</span>
+            <span>整场时间（北京时间）</span>
             <strong>{{ schedule }}</strong>
           </div>
           <div>
@@ -685,7 +900,7 @@ onMounted(async () => {
               </dd>
             </div>
             <div>
-              <dt>名额</dt>
+              <dt>整场名额</dt>
               <dd>{{ detail.capacity ?? "不限" }}</dd>
             </div>
             <div>
@@ -772,50 +987,11 @@ onMounted(async () => {
           <p
             v-else-if="
               detail.phase === 'ended' &&
-              ['published', 'terminated', 'completed'].includes(
-                detail.statusCode
-              )
+              ['published', 'terminated'].includes(detail.statusCode)
             "
           >
-            请负责人在手机打开本活动，按场次核清名单，锁定后核对草稿，再提交初审。
+            负责人可在手机核对考勤，送审前请确认名单和时长。
           </p>
-          <div
-            v-if="
-              detail.phase === 'ended' &&
-              ['published', 'completed'].includes(detail.statusCode)
-            "
-            class="settlement-progress"
-            role="status"
-          >
-            <strong>结算进度</strong>
-            <el-tag
-              :type="
-                closeout?.blocked
-                  ? 'warning'
-                  : closeout?.label === '已入账'
-                    ? 'success'
-                    : 'info'
-              "
-            >
-              {{ closeout?.label ?? "读取中…" }}
-            </el-tag>
-            <small class="text-(--el-text-color-secondary)">{{
-              closeoutHint
-            }}</small>
-            <RouterLink
-              v-if="canReadSettlement()"
-              class="srvf-list-link"
-              :to="settlementRoute(activityId)"
-              >查看结算审核进度</RouterLink
-            >
-            <el-button
-              v-if="canReadSettlement()"
-              link
-              :disabled="!closeout"
-              @click="refreshProgress"
-              >刷新进度</el-button
-            >
-          </div>
         </div>
         <SessionLocationEditor
           v-if="detail.statusCode === 'draft'"
@@ -1615,6 +1791,9 @@ onMounted(async () => {
             </template>
           </el-tab-pane>
         </el-tabs>
+        <footer v-if="formal" class="detail-footer">
+          <el-button plain @click="returnFromFooter">回列表继续查看</el-button>
+        </footer>
       </el-card>
     </SrvfDetailShell>
   </div>
@@ -1893,16 +2072,110 @@ onMounted(async () => {
   }
 }
 
-.formal-detail .cockpit-header__name {
-  display: block;
-  overflow: visible;
+.formal-detail {
+  @media (width <= 980px) {
+    :deep(.cockpit-header__actions) {
+      width: 100%;
+
+      &:empty {
+        display: none;
+      }
+    }
+
+    :deep(.cockpit-header__actions .el-button),
+    .detail-footer .el-button,
+    .settlement-progress :deep(.el-button),
+    .settlement-progress .srvf-list-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+    }
+
+    .cockpit-flow :deep(.el-step__title) {
+      white-space: normal;
+    }
+  }
+
+  :deep(.cockpit-header__title) {
+    flex: 1 1 26rem;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    align-items: baseline;
+  }
+
+  .cockpit-header__name {
+    display: block;
+    flex-basis: 100%;
+    overflow: visible;
+    line-height: 1.5;
+  }
+
+  .activity-phase {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--el-text-color-primary);
+  }
+
+  .activity-progress {
+    gap: 12px 24px;
+    font-size: 14px;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+
+    p {
+      flex: 1 1 24rem;
+      margin: 0;
+    }
+  }
+
+  .settlement-progress {
+    padding: 10px 12px;
+    margin-top: 12px;
+    font-size: 14px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+    background: var(--el-fill-color-light);
+
+    small {
+      font-size: inherit;
+    }
+
+    :deep(.el-tag) {
+      max-width: 100%;
+      height: auto;
+      min-height: 24px;
+      line-height: 1.5;
+      white-space: normal;
+    }
+  }
+
+  .cockpit-tabs :deep(.el-tabs__item) {
+    min-height: 44px;
+    scroll-margin-top: 100px;
+  }
+
+  .job-section :deep(.el-table__body .cell) {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  :deep(.el-tabs__item:focus-visible) {
+    outline: 2px solid var(--el-color-primary);
+    outline-offset: -2px;
+  }
+
+  .detail-footer {
+    padding-top: 16px;
+    margin-top: 16px;
+    border-top: 1px solid var(--el-border-color-lighter);
+  }
 }
 
 .formal-overview {
   display: grid;
-  grid-template-columns: minmax(260px, 1fr) minmax(200px, 1.5fr) auto;
-  gap: 14px 28px;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  gap: 12px 28px;
+  align-items: start;
   padding-block: 16px;
   margin-top: 12px;
   font-size: 14px;
@@ -1911,21 +2184,17 @@ onMounted(async () => {
   border-block: 1px solid var(--el-border-color-lighter);
 
   @media (width <= 980px) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
-
-    dl {
-      grid-row: 3;
-    }
 
     .el-button {
       min-height: 44px;
     }
   }
 
-  span,
+  > div > span,
   dt {
-    font-size: 13px;
+    font-size: 14px;
     color: var(--el-text-color-regular);
   }
 
@@ -1954,6 +2223,7 @@ onMounted(async () => {
   dd,
   p {
     margin: 0;
+    line-height: 1.6;
   }
 }
 
@@ -1995,6 +2265,10 @@ onMounted(async () => {
   font-size: 14px;
   text-align: left;
 
+  @media (width <= 390px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   div {
     display: flex;
     flex-wrap: wrap;
@@ -2029,8 +2303,13 @@ onMounted(async () => {
 }
 
 @media (width <= 760px) {
+  // 加上页面和卡片原有的 24px，整行内容与右下角回顶按钮至少相隔 6px。
+  .formal-detail .job-fields {
+    padding-right: 32px;
+  }
+
   .formal-detail .job-section :deep(.el-button),
-  .formal-detail :deep(.detail-back) {
+  .main :deep(.detail-back) {
     min-width: 44px;
     min-height: 44px;
   }
