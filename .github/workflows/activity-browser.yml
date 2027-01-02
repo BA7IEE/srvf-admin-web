@@ -41,7 +41,7 @@ jobs:
           python -m pip install 'playwright==1.65.3'
           python -m playwright install --with-deps --no-shell chromium
           sudo apt-get install -y --no-install-recommends fonts-noto-cjk
-      - name: Exercise activities and dictionary options using synthetic data
+      - name: Exercise activities, dictionary options, and participation overview using synthetic data
         shell: bash
         env:
           PYTHONDONTWRITEBYTECODE: '1'
@@ -61,6 +61,7 @@ jobs:
           curl -fsS --max-time 3 "$RP_BASE/" >/dev/null
           python tests/render/activity_browser.py
           python tests/render/dictionary_option_identity_render_pass.py
+          python tests/render/participation_overview_render_pass.py
       - name: Keep only synthetic browser screenshots for one day
         uses: actions/upload-artifact@v4
         with:
