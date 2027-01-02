@@ -5,6 +5,7 @@ on:
       - ".github/workflows/activity-browser.yml"
       - "tests/render/**"
       - "src/views/srvf/activities-domain/**"
+      - "src/views/srvf/base-data/dictionaries/**"
       - "src/srvf-kit/**"
       - "src/style/**"
   workflow_dispatch:
@@ -40,7 +41,7 @@ jobs:
           python -m pip install 'playwright==1.65.3'
           python -m playwright install --with-deps --no-shell chromium
           sudo apt-get install -y --no-install-recommends fonts-noto-cjk
-      - name: Exercise activities using synthetic data
+      - name: Exercise activities and dictionary options using synthetic data
         shell: bash
         env:
           PYTHONDONTWRITEBYTECODE: '1'
@@ -59,7 +60,8 @@ jobs:
           done
           curl -fsS --max-time 3 "$RP_BASE/" >/dev/null
           python tests/render/activity_browser.py
-      - name: Keep only synthetic activity screenshots for one day
+          python tests/render/dictionary_option_identity_render_pass.py
+      - name: Keep only synthetic browser screenshots for one day
         uses: actions/upload-artifact@v4
         with:
           name: activity-${{ github.sha }}
