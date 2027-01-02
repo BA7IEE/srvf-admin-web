@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import ReCol from "@/components/ReCol";
-import type { FormRules } from "element-plus";
+import type { FormInstance, FormRules } from "element-plus";
 
 /** 字典类型弹窗表单模型（对齐后端 Create/UpdateDictTypeDto） */
 export type DictTypeFormModel = {
@@ -21,10 +21,18 @@ const props = withDefaults(defineProps<{ formInline?: DictTypeFormModel }>(), {
   })
 });
 
-const ruleFormRef = ref();
+const ruleFormRef = ref<FormInstance>();
 const newFormInline = ref(props.formInline);
 
 const rules: FormRules = {
+  sortOrder: [
+    {
+      required: true,
+      type: "integer",
+      message: "请填写整数排序",
+      trigger: "blur"
+    }
+  ],
   code: [
     { required: true, message: "请输入分类编号", trigger: "blur" },
     {
@@ -65,13 +73,15 @@ defineExpose({ getRef });
         <el-form-item label="页面显示名称" prop="label">
           <el-input
             v-model="newFormInline.label"
+            :maxlength="255"
+            show-word-limit
             clearable
             placeholder="如「活动类型」（页面展示的名称）"
           />
         </el-form-item>
       </re-col>
       <re-col>
-        <el-form-item label="排序">
+        <el-form-item label="排序" prop="sortOrder">
           <el-input-number
             v-model="newFormInline.sortOrder"
             :min="0"

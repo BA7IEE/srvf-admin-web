@@ -1,21 +1,22 @@
 <script setup lang="ts">
-import { SrvfPermEmpty } from "@/srvf-kit";
-import { onMounted } from "vue";
-import { useDictTypes } from "./utils/hook";
-import { deviceDetection } from "@pureadmin/utils";
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onActivated,
+  onDeactivated,
+  ref,
+  watch
+} from "vue";
+import { SrvfPermEmpty, SrvfStatusTag } from "@/srvf-kit";
 import { PureTableBar } from "@/components/RePureTableBar";
-import { useRenderIcon } from "@/components/ReIcon/src/hooks";
-
-import Delete from "~icons/ep/delete";
-import EditPen from "~icons/ep/edit-pen";
-import More from "~icons/ep/more-filled";
-import Search from "~icons/ri/search-line";
-import AddFill from "~icons/ri/add-circle-line";
 import type { DictItemTreeNode } from "@/api/srvf-dict";
+import type { FormInstance } from "element-plus";
+import DictItemForm from "./item-form.vue";
+import DictTypeForm from "./type-form.vue";
+import { useDictTypes } from "./utils/hook";
 
-defineOptions({
-  name: "SrvfDictionaries"
-});
+defineOptions({ name: "SrvfDictionaries" });
 
 const {
   canRead,
@@ -32,336 +33,516 @@ const {
   selectedType,
   fetchTypes,
   selectType,
-  openTypeDialog,
-  handleDeleteType,
-  handleToggleTypeStatus,
-  itemLoading,
-  itemColumns,
+  typeError,
   itemTree,
+  itemLoading,
+  itemError,
   fetchItems,
+  dialog,
+  saving,
+  receipt,
+  submit,
+  dismiss,
+  leave,
+  openTypeDialog,
   openItemDialog,
-  handleDeleteItem,
-  handleToggleItemStatus
+  handleToggleTypeStatus,
+  handleToggleItemStatus,
+  handleDeleteType,
+  handleDeleteItem
 } = useDictTypes();
 
-onMounted(() => {
-  fetchTypes();
-});
+const labels = { ACTIVE: "启用", INACTIVE: "停用" };
+const tags = { ACTIVE: "success", INACTIVE: "info" } as const;
+const columns = computed<TableColumnList>(() => [
+  { label: "选项名称与编号", slot: "name", minWidth: 190, align: "left" },
+  { label: "排序", prop: "sortOrder", width: 68 },
+  { label: "状态", slot: "status", width: 84 },
+  ...(canUpdateItem.value || canDeleteItem.value
+    ? [{ label: "操作", slot: "actions", fixed: "right" as const, width: 176 }]
+    : [])
+]);
 
-/** 有子级的行按"分组行"加粗+浅底，让层级一眼可辨（与叶子行区分，不看缩进也能分清） */
-function itemRowClassName({ row }: { row: DictItemTreeNode }) {
-  return row.children?.length ? "is-dict-item-parent" : "";
+const refreshItems = ref<HTMLButtonElement>();
+const form = ref<{ getRef: () => FormInstance }>();
+const checking = ref(false);
+const review = ref(false);
+const title = ref<HTMLElement>();
+const summary = ref<HTMLElement>();
+const formAction = computed(
+  () => dialog.value?.action === "新建" || dialog.value?.action === "编辑"
+);
+let trigger: HTMLElement | null = null;
+watch(
+  dialog,
+  value => {
+    if (!value) return;
+    trigger =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    review.value = false;
+    checking.value = false;
+  },
+  { flush: "sync" }
+);
+
+function parentName(tree: DictItemTreeNode[], id: string): string {
+  for (const node of tree) {
+    if (node.id === id) return `${node.label}（${node.code}）`;
+    const child = parentName(node.children, id);
+    if (child) return child;
+  }
+  return "";
 }
+
+async function proceed() {
+  const op = dialog.value;
+  if (!op || checking.value || saving.value) return;
+  if (formAction.value && !review.value) {
+    checking.value = true;
+    try {
+      const valid = await form.value
+        ?.getRef()
+        .validate()
+        .catch(() => false);
+      if (!valid || dialog.value !== op) return;
+      review.value = true;
+      await nextTick();
+      summary.value?.focus();
+    } finally {
+      if (dialog.value === op) checking.value = false;
+    }
+    return;
+  }
+  await submit(op);
+}
+
+async function backToForm() {
+  review.value = false;
+  await nextTick();
+  form.value?.getRef().$el.querySelector("input:not(:disabled)")?.focus();
+}
+
+function restoreFocus() {
+  if (dialog.value) return;
+  if (trigger?.isConnected && !trigger.matches(":disabled")) trigger.focus();
+  else title.value?.focus();
+}
+
+async function reloadItems() {
+  await fetchItems();
+  await nextTick();
+  if (document.activeElement === document.body)
+    (refreshItems.value ?? title.value)?.focus();
+}
+
+let returning = false;
+let visible = true;
+watch(saving, busy => {
+  if (!busy && returning && visible) {
+    returning = false;
+    void fetchTypes();
+  }
+});
+onDeactivated(() => {
+  visible = false;
+  returning = true;
+  leave();
+});
+onActivated(() => {
+  visible = true;
+  if (saving.value) return;
+  if (returning) void fetchTypes();
+  returning = false;
+});
+onMounted(fetchTypes);
 </script>
 
 <template>
-  <div v-if="canRead" :class="['flex', deviceDetection() && 'flex-wrap']">
-    <!-- 左：选项分类导航（列表 + 搜索 + 滚动，不分页） -->
-    <!-- shrink-0：固定宽度，避免右侧树表变宽时把左侧挤压回旧问题 -->
-    <div
-      :class="[
-        'mr-2',
-        'mt-2',
-        'shrink-0',
-        deviceDetection() ? 'w-full' : 'w-110'
-      ]"
-    >
-      <el-card shadow="never" :body-style="{ padding: 0 }">
-        <template #header>
-          <div class="flex-bc">
-            <span class="font-bold">选项分类</span>
-            <el-button
-              v-if="canCreateType"
-              type="primary"
-              size="small"
-              :icon="useRenderIcon(AddFill)"
-              @click="openTypeDialog('新建')"
-            >
-              新建类型
-            </el-button>
-          </div>
-        </template>
-
-        <div class="px-3 pt-3 pb-2">
-          <el-input
-            v-model="typeKeyword"
-            clearable
-            placeholder="搜索分类名称或编号"
-            aria-label="搜索分类名称或编号"
-            :prefix-icon="useRenderIcon(Search)"
-          />
-        </div>
-
-        <el-scrollbar
-          v-loading="typeLoading"
-          height="calc(100vh - 280px)"
-          class="dict-type-scroll"
-        >
-          <div
-            v-for="item in filteredTypeList"
-            :key="item.id"
-            :class="[
-              'dict-type-item',
-              selectedType?.id === item.id ? 'is-selected' : ''
-            ]"
-            @click="selectType(item)"
+  <div v-if="canRead" class="options">
+    <header class="line">
+      <h1 ref="title" tabindex="-1" class="srvf-page-title">选项管理</h1>
+      <el-button
+        v-if="canCreateType"
+        :disabled="typeLoading || saving"
+        @click="openTypeDialog('新建')"
+        >新建分类</el-button
+      >
+    </header>
+    <div class="workspace">
+      <nav aria-label="选项分类">
+        <div class="line">
+          <h2>分类（{{ filteredTypeList.length }}）</h2>
+          <el-button
+            text
+            :loading="typeLoading"
+            :disabled="saving"
+            @click="fetchTypes"
+            >刷新分类</el-button
           >
-            <div class="dict-type-item__main">
-              <div class="dict-type-item__label">{{ item.label }}</div>
-              <details @click.stop>
-                <summary class="cursor-pointer">技术详情（仅排查用）</summary>
-                <span class="dict-type-item__code">{{ item.code }}</span>
-              </details>
-            </div>
-            <div class="dict-type-item__actions" @click.stop>
-              <el-tag
-                :type="item.status === 'ACTIVE' ? 'success' : 'info'"
-                size="small"
-              >
-                {{ item.status === "ACTIVE" ? "启用" : "停用" }}
-              </el-tag>
-              <el-dropdown
-                v-if="canUpdateType || canDeleteType"
-                trigger="click"
-              >
-                <el-button
-                  link
-                  :icon="useRenderIcon(More)"
-                  aria-label="更多操作"
-                />
-                <template #dropdown>
-                  <el-dropdown-menu>
-                    <el-dropdown-item v-if="canUpdateType">
-                      <el-button
-                        class="reset-margin!"
-                        link
-                        :icon="useRenderIcon(EditPen)"
-                        @click="openTypeDialog('编辑', item)"
-                      >
-                        编辑
-                      </el-button>
-                    </el-dropdown-item>
-                    <el-dropdown-item v-if="canUpdateType">
-                      <el-button
-                        class="reset-margin!"
-                        link
-                        :type="item.status === 'ACTIVE' ? 'warning' : 'success'"
-                        @click="handleToggleTypeStatus(item)"
-                      >
-                        {{ item.status === "ACTIVE" ? "停用" : "启用" }}
-                      </el-button>
-                    </el-dropdown-item>
-                    <el-dropdown-item v-if="canDeleteType" divided>
-                      <el-button
-                        class="reset-margin!"
-                        link
-                        type="danger"
-                        :icon="useRenderIcon(Delete)"
-                        @click="handleDeleteType(item)"
-                      >
-                        删除
-                      </el-button>
-                    </el-dropdown-item>
-                  </el-dropdown-menu>
-                </template>
-              </el-dropdown>
-            </div>
-          </div>
+        </div>
+        <el-input
+          v-model="typeKeyword"
+          clearable
+          aria-label="查找分类名称或编号"
+          placeholder="查找分类名称或编号"
+        />
+        <div v-if="typeError" role="alert">
+          <p>{{ typeError }}</p>
+          <el-button @click="fetchTypes">重试</el-button>
+        </div>
+        <p v-else-if="typeLoading" role="status">正在读取分类…</p>
+        <div v-else class="choices">
+          <button
+            v-for="type in filteredTypeList"
+            :key="type.id"
+            type="button"
+            :aria-pressed="selectedType?.id === type.id"
+            :disabled="saving"
+            @click="selectType(type)"
+          >
+            <span
+              >{{ type.label }}<small>{{ type.code }}</small></span
+            >
+            <span>{{ labels[type.status] }}</span>
+          </button>
           <el-empty
             v-if="!filteredTypeList.length"
-            :description="typeKeyword ? '未找到匹配的选项分类' : '暂无选项分类'"
-            :image-size="64"
+            :image-size="54"
+            :description="typeKeyword ? '没有匹配的分类' : '暂无分类'"
           />
-        </el-scrollbar>
-      </el-card>
-    </div>
+        </div>
+      </nav>
 
-    <!-- 右：选项（树形表格，随左侧选中类型切换） -->
-    <div :class="[deviceDetection() ? 'w-full' : 'flex-1']">
-      <PureTableBar :columns="itemColumns" @refresh="fetchItems">
-        <template #title>
-          <h1 class="srvf-page-title truncate">
-            {{ selectedType ? `选项 · ${selectedType.label}` : "选项" }}
-          </h1>
-        </template>
-        <template #buttons>
-          <el-button
-            v-if="canCreateItem"
-            type="primary"
-            :disabled="!selectedType"
-            :icon="useRenderIcon(AddFill)"
-            @click="openItemDialog('新建')"
-          >
-            新建条目
-          </el-button>
-        </template>
-        <template v-slot="{ size, dynamicColumns }">
+      <section aria-label="当前分类">
+        <el-alert
+          v-if="receipt"
+          role="status"
+          :title="receipt.text"
+          :type="receipt.ok ? 'success' : 'warning'"
+          show-icon
+          :closable="false"
+        />
+        <el-empty
+          v-if="!selectedType"
+          :description="
+            typeLoading ? '正在读取分类' : '选择分类，查看和管理选项'
+          "
+        />
+        <template v-else>
+          <div class="line">
+            <div>
+              <h2>{{ selectedType.label }}</h2>
+              <small
+                >{{ selectedType.code }} · 排序 {{ selectedType.sortOrder }} ·
+                {{ labels[selectedType.status] }}</small
+              >
+            </div>
+            <div class="actions">
+              <el-button
+                v-if="canUpdateType"
+                link
+                type="primary"
+                @click="openTypeDialog('编辑', selectedType)"
+                >编辑分类</el-button
+              >
+              <el-button
+                v-if="canUpdateType"
+                link
+                @click="handleToggleTypeStatus(selectedType)"
+                >{{
+                  selectedType.status === "ACTIVE" ? "停用分类" : "启用分类"
+                }}</el-button
+              >
+              <el-button
+                v-if="canDeleteType"
+                link
+                type="danger"
+                @click="handleDeleteType(selectedType)"
+                >删除分类</el-button
+              >
+            </div>
+          </div>
+
+          <div class="line items">
+            <h2>分类下的选项</h2>
+            <el-button
+              v-if="canCreateItem"
+              type="primary"
+              :disabled="itemLoading || !!itemError || saving"
+              @click="openItemDialog('新建')"
+              >新建选项</el-button
+            >
+          </div>
           <SrvfPermEmpty
             v-if="!canReadItem"
             action="查看选项"
             code="dict.read.item"
           />
-          <el-empty
-            v-else-if="!selectedType"
-            description="请选择左侧选项分类以查看条目"
-          />
-          <pure-table
+          <p v-else-if="itemLoading" role="status">
+            正在读取「{{ selectedType.label }}」的选项…
+          </p>
+          <div v-else-if="itemError" role="alert">
+            <p>{{ itemError }}</p>
+            <el-button @click="reloadItems">重新读取选项</el-button>
+          </div>
+          <PureTableBar
             v-else
-            row-key="id"
-            adaptive
-            class="srvf-adaptive-table"
-            default-expand-all
-            show-overflow-tooltip
-            :indent="24"
-            :row-class-name="itemRowClassName"
-            :adaptiveConfig="{ offsetBottom: 108 }"
-            align-whole="center"
-            table-layout="auto"
-            :loading="itemLoading"
-            :size="size"
-            :data="itemTree"
-            :columns="dynamicColumns"
-            :header-cell-style="{
-              background: 'var(--el-fill-color-light)',
-              color: 'var(--el-text-color-primary)'
-            }"
+            :key="[selectedType.id, canUpdateItem, canDeleteItem].join(':')"
+            :columns="columns"
+            @refresh="fetchItems"
           >
-            <template #technical="{ row }"
-              ><details>
-                <summary class="cursor-pointer">技术详情（仅排查用）</summary>
-                选项编号：{{ row.code }}
-              </details></template
-            >
-            <template #itemStatus="{ row }">
-              <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'">
-                {{ row.status === "ACTIVE" ? "启用" : "停用" }}
-              </el-tag>
+            <template #title>
+              <button
+                ref="refreshItems"
+                type="button"
+                class="reload"
+                @click="reloadItems"
+              >
+                刷新选项
+              </button>
             </template>
-            <template #itemOperation="{ row }">
-              <el-button
-                v-if="canUpdateItem"
-                class="reset-margin"
-                link
+            <template #default="{ size, dynamicColumns }">
+              <pure-table
+                row-key="id"
+                default-expand-all
+                :indent="18"
                 :size="size"
-                :icon="useRenderIcon(EditPen)"
-                @click="openItemDialog('编辑', row)"
+                :columns="dynamicColumns"
+                :data="itemTree"
+                empty-text="此分类暂无选项"
+                align-whole="left"
               >
-                编辑
-              </el-button>
-              <el-button
-                v-if="canUpdateItem"
-                class="reset-margin"
-                link
-                :type="row.status === 'ACTIVE' ? 'warning' : 'success'"
-                :size="size"
-                @click="handleToggleItemStatus(row)"
-              >
-                {{ row.status === "ACTIVE" ? "停用" : "启用" }}
-              </el-button>
-              <el-dropdown v-if="canDeleteItem" trigger="click">
-                <el-button
-                  class="ml-3! mt-0.5!"
-                  link
-                  :size="size"
-                  :icon="useRenderIcon(More)"
-                  aria-label="更多操作"
-                />
-                <template #dropdown>
-                  <el-dropdown-menu>
-                    <el-dropdown-item>
-                      <el-button
-                        class="reset-margin!"
-                        link
-                        type="danger"
-                        :size="size"
-                        :icon="useRenderIcon(Delete)"
-                        @click="handleDeleteItem(row)"
-                      >
-                        删除
-                      </el-button>
-                    </el-dropdown-item>
-                  </el-dropdown-menu>
+                <template #name="{ row }">
+                  <span class="name"
+                    >{{ row.label }}<small>{{ row.code }}</small></span
+                  >
                 </template>
-              </el-dropdown>
+                <template #status="{ row }">
+                  <SrvfStatusTag
+                    :value="row.status"
+                    :label-dict="labels"
+                    :tag-dict="tags"
+                  />
+                </template>
+                <template #actions="{ row }">
+                  <el-button
+                    v-if="canUpdateItem"
+                    link
+                    type="primary"
+                    :aria-label="'编辑 ' + row.label + ' ' + row.code"
+                    @click="openItemDialog('编辑', row)"
+                    >编辑</el-button
+                  >
+                  <el-button
+                    v-if="canUpdateItem"
+                    link
+                    :aria-label="
+                      (row.status === 'ACTIVE' ? '停用 ' : '启用 ') +
+                      row.label +
+                      ' ' +
+                      row.code
+                    "
+                    @click="handleToggleItemStatus(row)"
+                  >
+                    {{ row.status === "ACTIVE" ? "停用" : "启用" }}
+                  </el-button>
+                  <el-button
+                    v-if="canDeleteItem"
+                    link
+                    type="danger"
+                    :aria-label="'删除 ' + row.label + ' ' + row.code"
+                    @click="handleDeleteItem(row)"
+                    >删除</el-button
+                  >
+                </template>
+              </pure-table>
             </template>
-          </pure-table>
+          </PureTableBar>
         </template>
-      </PureTableBar>
+      </section>
     </div>
+
+    <el-dialog
+      :model-value="!!dialog"
+      width="min(560px, 94vw)"
+      destroy-on-close
+      :title="dialog ? dialog.action + (dialog.item ? '选项' : '分类') : ''"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!saving"
+      :show-close="!saving"
+      @update:model-value="dismiss"
+      @closed="restoreFocus"
+    >
+      <template v-if="dialog">
+        <div v-if="dialog.owner" class="owner">
+          所属分类 · {{ dialog.model.typeLabel }} ·
+          {{ labels[dialog.owner.status] }}
+        </div>
+        <p v-if="dialog.row">
+          当前值 · {{ dialog.row.label }}（{{ dialog.row.code }}） · 排序
+          {{ dialog.row.sortOrder }} · {{ labels[dialog.row.status] }}
+        </p>
+        <div v-if="formAction" v-show="!review">
+          <DictItemForm
+            v-if="dialog.item"
+            ref="form"
+            :form-inline="dialog.model"
+            :parent-tree-data="itemTree"
+          />
+          <DictTypeForm v-else ref="form" :form-inline="dialog.model" />
+        </div>
+        <div v-if="review" ref="summary" tabindex="-1">
+          <p>
+            提交后 · {{ dialog.model.label }}（{{ dialog.model.code }}） · 排序
+            {{ dialog.model.sortOrder }}
+          </p>
+          <p v-if="dialog.item && !dialog.row">
+            上级选项 ·
+            {{
+              dialog.model.parentId
+                ? parentName(itemTree, dialog.model.parentId)
+                : "无（第一级）"
+            }}
+          </p>
+        </div>
+        <p v-else-if="!formAction">
+          确定{{ dialog.action }}这个{{ dialog.item ? "选项" : "分类" }}吗？
+        </p>
+      </template>
+      <template #footer>
+        <el-button :disabled="saving" @click="dismiss">取消</el-button>
+        <el-button v-if="review" :disabled="saving" @click="backToForm"
+          >返回修改</el-button
+        >
+        <el-button
+          :type="dialog?.action === '删除' ? 'danger' : 'primary'"
+          :loading="saving || checking"
+          @click="proceed"
+        >
+          {{
+            formAction && !review ? "核对内容" : "确认" + (dialog?.action ?? "")
+          }}
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
-  <div v-else class="main">
-    <SrvfPermEmpty action="查看选项分类" code="dict.read.type" />
-  </div>
+  <SrvfPermEmpty v-else action="查看选项分类" code="dict.read.type" />
 </template>
 
 <style scoped lang="scss">
-.main {
-  margin: 24px 24px 0 !important;
+.options {
+  font-size: 14px;
+  color: var(--el-text-color-primary);
+  overflow-wrap: anywhere;
 }
 
-.dict-type-scroll {
-  padding-bottom: 8px;
+.workspace {
+  display: grid;
+  grid-template-columns: clamp(220px, 22vw, 320px) minmax(0, 1fr);
+  gap: 16px;
 }
 
-.dict-type-item {
+nav,
+section {
+  min-width: 0;
+  padding: 16px;
+  background: var(--el-bg-color);
+  border-radius: var(--el-border-radius-base);
+}
+
+.line,
+.actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  justify-content: space-between;
-  padding: 10px 12px;
-  cursor: pointer;
-  border-bottom: 1px solid var(--el-border-color-lighter);
-  transition: background-color 0.2s;
-
-  &:hover {
-    background-color: var(--el-fill-color-light);
-  }
-
-  &.is-selected {
-    background-color: var(--el-color-primary-light-9);
-
-    .dict-type-item__label {
-      font-weight: 600;
-      color: var(--el-color-primary);
-    }
-  }
-
-  &__main {
-    flex: 1;
-    min-width: 0;
-  }
-
-  &__label {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-weight: 500;
-    white-space: nowrap;
-  }
-
-  &__code {
-    margin-top: 2px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-size: 12px;
-    color: var(--el-text-color-secondary);
-    white-space: nowrap;
-  }
-
-  &__actions {
-    display: flex;
-    flex-shrink: 0;
-    gap: 6px;
-    align-items: center;
-  }
 }
 
-// 树表分组行（有子级）加粗+浅底，跟叶子行拉开视觉层级，不必只靠缩进辨认
-:deep(.is-dict-item-parent) {
-  font-weight: 600;
-  background-color: var(--el-fill-color-light);
+.line {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
 
-  td {
-    background-color: var(--el-fill-color-light);
+h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+small {
+  display: block;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+
+.choices {
+  max-height: calc(100vh - 290px);
+  margin-top: 12px;
+  overflow: auto;
+}
+
+.choices button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  width: 100%;
+  padding: 12px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.reload {
+  color: var(--el-color-primary);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.choices button:hover {
+  background: var(--el-fill-color-light);
+}
+
+.choices button[aria-pressed="true"] {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  box-shadow: inset 3px 0 var(--el-color-primary);
+}
+
+.choices button:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: -3px;
+}
+
+.items {
+  padding-top: 16px;
+  border-top: 1px solid var(--el-border-color);
+}
+
+.owner,
+.el-alert {
+  margin-bottom: 16px;
+}
+
+.name {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+@media (width <= 1100px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .choices {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+    max-height: 148px;
   }
 }
 </style>

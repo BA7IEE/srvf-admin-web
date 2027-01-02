@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import ReCol from "@/components/ReCol";
-import type { FormRules } from "element-plus";
+import type { FormInstance, FormRules } from "element-plus";
 import type { DictItemTreeNode } from "@/api/srvf-dict";
 
 /** 字典条目弹窗表单模型（对齐后端 Create/UpdateDictItemDto） */
@@ -35,10 +35,18 @@ const props = withDefaults(
   }
 );
 
-const ruleFormRef = ref();
+const ruleFormRef = ref<FormInstance>();
 const newFormInline = ref(props.formInline);
 
 const rules: FormRules = {
+  sortOrder: [
+    {
+      required: true,
+      type: "integer",
+      message: "请填写整数排序",
+      trigger: "blur"
+    }
+  ],
   code: [
     { required: true, message: "请填写选项编号", trigger: "blur" },
     {
@@ -52,7 +60,7 @@ const rules: FormRules = {
 
 /** el-tree-select 字段映射：label=label、children=children（与右侧树表同源数据） */
 const treeProps = {
-  label: "label",
+  label: (node: DictItemTreeNode) => `${node.label}（${node.code}）`,
   children: "children"
 };
 
@@ -68,20 +76,11 @@ defineExpose({ getRef });
     ref="ruleFormRef"
     :model="newFormInline"
     :rules="rules"
-    label-width="96px"
+    label-position="top"
   >
     <el-row :gutter="30">
       <re-col>
-        <el-form-item label="所属类型">
-          <el-input :model-value="newFormInline.typeLabel" disabled />
-        </el-form-item>
-      </re-col>
-      <re-col>
-        <el-form-item
-          label="选项编号（英文，用于系统识别）"
-          label-width="auto"
-          prop="code"
-        >
+        <el-form-item label="选项编号" prop="code">
           <el-input
             v-model="newFormInline.code"
             :disabled="newFormInline.isEdit"
@@ -94,6 +93,8 @@ defineExpose({ getRef });
         <el-form-item label="显示名" prop="label">
           <el-input
             v-model="newFormInline.label"
+            :maxlength="255"
+            show-word-limit
             clearable
             placeholder="请输入显示名"
           />
@@ -116,7 +117,7 @@ defineExpose({ getRef });
         </el-form-item>
       </re-col>
       <re-col>
-        <el-form-item label="排序">
+        <el-form-item label="排序" prop="sortOrder">
           <el-input-number
             v-model="newFormInline.sortOrder"
             :min="0"
