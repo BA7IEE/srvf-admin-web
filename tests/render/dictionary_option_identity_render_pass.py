@@ -301,11 +301,13 @@ def check_width(browser, width, height):
         expect(page.locator(".el-dialog:visible")).to_have_count(0)
         assert len(fixture.writes) == 1
         expect(section.get_by_role("button", name="停用 实训 same", exact=True)).to_be_visible()
+        shot(page, output, f"dictionary-{width}-06b-stop-cancel")
 
         section.get_by_role("button", name="停用 实训 same", exact=True).click()
         dlg = page.locator(".el-dialog:visible")
         dlg.get_by_role("button", name="确认停用", exact=True).click()
         expect(section.locator(".el-alert")).to_contain_text("停用成功，已核对")
+        expect(page.locator(".el-dialog:visible")).to_have_count(0)
         expect(section.get_by_role("button", name="启用 实训 same", exact=True)).to_be_visible()
         assert fixture.writes[-1] == (
             "PATCH",
@@ -319,6 +321,7 @@ def check_width(browser, width, height):
         dlg = page.locator(".el-dialog:visible")
         dlg.get_by_role("button", name="确认启用", exact=True).click()
         expect(section.locator(".el-alert")).to_contain_text("启用成功，已核对")
+        expect(page.locator(".el-dialog:visible")).to_have_count(0)
         expect(section.get_by_role("button", name="停用 实训 same", exact=True)).to_be_visible()
         assert fixture.writes == [
             ("PATCH", "/api/system/v1/dict-items/b1", {"label": "实训", "sortOrder": 1}),
