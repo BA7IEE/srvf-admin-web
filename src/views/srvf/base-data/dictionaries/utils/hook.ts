@@ -1,13 +1,11 @@
-import { bizErrorMessage } from "@/api/srvf-error";
-import { h, ref, computed } from "vue";
-import { ElMessageBox } from "element-plus";
-import { deviceDetection } from "@pureadmin/utils";
-import { message } from "@/utils/message";
-import { hasPerms } from "@/utils/auth";
+import { computed, onScopeDispose, ref, watch } from "vue";
+import {
+  hasPerms,
+  recentSessionEpoch,
+  isCurrentSessionEpoch
+} from "@/utils/auth";
 import { fetchAllPages } from "@/srvf-kit";
-import { addDialog } from "@/components/ReDialog";
-import DictTypeForm, { type DictTypeFormModel } from "../type-form.vue";
-import DictItemForm, { type DictItemFormModel } from "../item-form.vue";
+import { bizErrorMessage } from "@/api/srvf-error";
 import {
   getDictTypes,
   createDictType,
@@ -24,335 +22,439 @@ import {
   type DictItemTreeNode
 } from "@/api/srvf-dict";
 
-// 后端分页硬上限 100（PaginationQueryDto），左侧类型导航一次性拉全量（不分页，改滚动）。
-const TYPE_FETCH_PAGE_SIZE = 100;
-// 防御性上限：即使类型数远超「几十个」的预期，循环也保证收敛，不做无界 while(true)。
-const TYPE_FETCH_MAX_PAGES = 50;
+type Action = "新建" | "编辑" | "启用" | "停用" | "删除";
+type Operation = {
+  action: Action;
+  item: boolean;
+  owner: DictTypeItem | null;
+  row?: DictTypeItem | DictItem;
+  model: {
+    isEdit: boolean;
+    typeLabel: string;
+    code: string;
+    label: string;
+    sortOrder: number;
+    parentId: string | null;
+  };
+};
+
+function flatten(tree: DictItemTreeNode[]): DictItemTreeNode[] {
+  return tree.flatMap(node => [node, ...flatten(node.children)]);
+}
+
+function same(a: DictTypeItem | undefined, b: DictTypeItem) {
+  return (
+    a?.id === b.id &&
+    a.code === b.code &&
+    a.label === b.label &&
+    a.status === b.status &&
+    a.sortOrder === b.sortOrder &&
+    a.updatedAt === b.updatedAt
+  );
+}
 
 export function useDictTypes() {
-  /* -------------------------------- 权限 -------------------------------- */
-  const canRead = hasPerms("dict.read.type");
-  const canReadItem = hasPerms("dict.read.item");
-  const canCreateType = hasPerms("dict.create.type");
-  const canUpdateType = hasPerms("dict.update.type");
-  const canDeleteType = hasPerms("dict.delete.type");
-  const canCreateItem = hasPerms("dict.create.item");
-  const canUpdateItem = hasPerms("dict.update.item");
-  const canDeleteItem = hasPerms("dict.delete.item");
-
-  /* ------------------------------ 左侧：类型 ----------------------------- */
+  const session = recentSessionEpoch.value;
+  const canRead = computed(
+    () => isCurrentSessionEpoch(session) && hasPerms("dict.read.type")
+  );
+  const canReadItem = computed(
+    () => canRead.value && hasPerms("dict.read.item")
+  );
+  const canCreateType = computed(() => hasPerms("dict.create.type"));
+  const canUpdateType = computed(() => hasPerms("dict.update.type"));
+  const canDeleteType = computed(() => hasPerms("dict.delete.type"));
+  const canCreateItem = computed(() => hasPerms("dict.create.item"));
+  const canUpdateItem = computed(() => hasPerms("dict.update.item"));
+  const canDeleteItem = computed(() => hasPerms("dict.delete.item"));
   const typeList = ref<DictTypeItem[]>([]);
   const typeLoading = ref(false);
   const typeKeyword = ref("");
+  const typeError = ref("");
   const selectedType = ref<DictTypeItem | null>(null);
-  const formRef = ref();
+  const itemTree = ref<DictItemTreeNode[]>([]);
+  const itemLoading = ref(false);
+  const itemError = ref("");
+  const dialog = ref<Operation | null>(null);
+  const saving = ref(false);
+  const receipt = ref<{ ok: boolean; text: string } | null>(null);
+  let typeVersion = 0;
+  let itemVersion = 0;
+  let active = true;
+  let lastId: string | undefined;
+  let context = 0;
 
-  /** 搜索（label / code 子串，忽略大小写）；类型数量小，纯前端过滤，无需防抖 */
   const filteredTypeList = computed(() => {
     const kw = typeKeyword.value.trim().toLowerCase();
-    if (!kw) return typeList.value;
-    return typeList.value.filter(
-      t =>
-        t.label.toLowerCase().includes(kw) || t.code.toLowerCase().includes(kw)
+    return typeList.value.filter(t =>
+      [t.label, t.code].some(value => value.toLowerCase().includes(kw))
     );
   });
 
-  /** 循环拉全量类型（后端 pageSize 上限 100）；导航列表不分页，改滚动展示 */
-  async function fetchAllTypes(): Promise<DictTypeItem[]> {
-    const { items } = await fetchAllPages(
-      (page, pageSize) => getDictTypes({ page, pageSize }),
-      { pageSize: TYPE_FETCH_PAGE_SIZE, maxPages: TYPE_FETCH_MAX_PAGES }
+  function clearItems() {
+    itemVersion++;
+    itemLoading.value = false;
+    itemError.value = "";
+    itemTree.value = [];
+    dialog.value = null;
+    receipt.value = null;
+  }
+
+  function reset() {
+    typeVersion++;
+    typeLoading.value = false;
+    typeError.value = "";
+    typeList.value = [];
+    selectedType.value = null;
+    clearItems();
+  }
+
+  watch(
+    [
+      canRead,
+      canReadItem,
+      canCreateType,
+      canUpdateType,
+      canDeleteType,
+      canCreateItem,
+      canUpdateItem,
+      canDeleteItem
+    ],
+    () => {
+      context++;
+      dialog.value = null;
+      receipt.value = null;
+      if (!canRead.value) {
+        typeKeyword.value = "";
+        lastId = undefined;
+        reset();
+      } else if (!canReadItem.value) clearItems();
+    },
+    { flush: "sync" }
+  );
+  onScopeDispose(() => {
+    active = false;
+    reset();
+  });
+
+  async function readTypes(version: number) {
+    const { items, total } = await fetchAllPages<DictTypeItem>(
+      async (page, pageSize) => {
+        if (!canRead.value || version !== typeVersion) throw Error();
+        const result = await getDictTypes({ page, pageSize });
+        if (result.code !== 0) throw Error();
+        return result;
+      },
+      { pageSize: 100, maxPages: 50 }
     );
+    if (
+      items.some(t => !t.id) ||
+      items.length !== total ||
+      new Set(items.map(t => t.id)).size !== total
+    )
+      throw Error();
     return items;
   }
 
+  async function readItems(typeId: string) {
+    const { code, data } = await getDictItemTree({ typeId });
+    if (code !== 0 || !Array.isArray(data)) throw Error();
+    const rows = flatten(data);
+    if (
+      rows.some(row => row.typeId !== typeId || !row.id) ||
+      new Set(rows.map(row => row.id)).size !== rows.length
+    )
+      throw Error();
+    return data;
+  }
+
+  async function fetchItems(internal = false) {
+    const owner = selectedType.value;
+    if (!active || saving.value || typeLoading.value) return;
+    if (!internal) context++;
+    clearItems();
+    if (!owner || !canReadItem.value) return;
+    const version = itemVersion;
+    itemLoading.value = true;
+    try {
+      const tree = await readItems(owner.id);
+      if (version === itemVersion) itemTree.value = tree;
+    } catch (error) {
+      if (version === itemVersion)
+        itemError.value = bizErrorMessage(error, "读取选项失败");
+    } finally {
+      if (version === itemVersion) itemLoading.value = false;
+    }
+  }
+
   async function fetchTypes() {
-    if (!canRead) return;
+    if (!active || saving.value || !canRead.value) return;
+    context++;
+    const id = selectedType.value?.id ?? lastId;
+    reset();
+    const version = typeVersion;
     typeLoading.value = true;
     try {
-      const all = await fetchAllTypes();
+      const all = await readTypes(version);
+      if (version !== typeVersion) return;
       typeList.value = all;
-      if (selectedType.value) {
-        const fresh = all.find(t => t.id === selectedType.value!.id);
-        if (fresh) {
-          // 类型可能被并发编辑（label/status），指回最新对象，避免右侧标题/状态显示过期
-          selectedType.value = fresh;
-        } else {
-          // 已选类型不在最新列表中（被删除等）→ 清空右侧
-          selectedType.value = null;
-          itemTree.value = [];
-        }
-      }
-    } catch (error: any) {
-      message(bizErrorMessage(error, "加载选项分类失败"), {
-        type: "error"
-      });
+      selectedType.value = all.find(t => t.id === id) ?? null;
+      lastId = selectedType.value?.id;
+    } catch (error) {
+      if (version === typeVersion)
+        typeError.value = bizErrorMessage(error, "读取分类失败");
     } finally {
-      typeLoading.value = false;
+      if (version === typeVersion) typeLoading.value = false;
     }
+    if (version === typeVersion && selectedType.value) await fetchItems(true);
   }
 
   function selectType(row: DictTypeItem) {
-    if (selectedType.value?.id === row.id) return;
+    if (!canRead.value || !typeList.value.includes(row) || saving.value) return;
+    if (selectedType.value === row && !itemError.value) return;
+    lastId = row.id;
     selectedType.value = row;
-    fetchItems();
+    return fetchItems();
   }
 
-  function openTypeDialog(title: "新建" | "编辑", row?: DictTypeItem) {
-    const isEdit = title === "编辑";
-    addDialog({
-      title: `${title}选项分类`,
-      width: "600px",
-      draggable: true,
-      fullscreen: deviceDetection(),
-      fullscreenIcon: true,
-      closeOnClickModal: false,
-      sureBtnLoading: true,
-      props: {
-        formInline: {
-          isEdit,
-          code: row?.code ?? "",
-          label: row?.label ?? "",
-          sortOrder: row?.sortOrder ?? 0
-        } as DictTypeFormModel
-      },
-      contentRenderer: () => h(DictTypeForm, { ref: formRef }),
-      beforeSure: (done, { options, closeLoading }) => {
-        const curData = options.props.formInline as DictTypeFormModel;
-        formRef.value.getRef().validate(async (valid: boolean) => {
-          if (!valid) {
-            closeLoading();
-            return;
-          }
-          try {
-            if (isEdit && row) {
-              await updateDictType(row.id, {
-                label: curData.label,
-                sortOrder: curData.sortOrder
-              });
-              message("修改成功", { type: "success" });
-            } else {
-              await createDictType({
-                code: curData.code,
-                label: curData.label,
-                sortOrder: curData.sortOrder
-              });
-              message("新建成功", { type: "success" });
-            }
-            done();
-            fetchTypes();
-          } catch (error: any) {
-            message(bizErrorMessage(error, "保存失败"), {
-              type: "error"
-            });
-            closeLoading();
-          }
-        });
-      }
-    });
+  function allowed(item: boolean, action: Action) {
+    const verb =
+      action === "新建" ? "create" : action === "删除" ? "delete" : "update";
+    return (
+      active &&
+      canRead.value &&
+      (!item || canReadItem.value || action === "新建") &&
+      hasPerms(`dict.${verb}.${item ? "item" : "type"}`)
+    );
   }
 
-  function handleToggleTypeStatus(row: DictTypeItem) {
-    const next = row.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
-    const action = next === "ACTIVE" ? "启用" : "停用";
-    ElMessageBox.confirm(
-      `确定要${action}选项分类「${row.label}」吗？`,
-      "系统提示",
-      { confirmButtonText: "确定", cancelButtonText: "取消", type: "warning" }
+  function open(item: boolean, action: Action, row?: DictTypeItem | DictItem) {
+    const owner = selectedType.value;
+    if (
+      !allowed(item, action) ||
+      saving.value ||
+      typeLoading.value ||
+      dialog.value ||
+      (action === "新建") !== !row ||
+      (item && (!owner || itemLoading.value || itemError.value)) ||
+      (row &&
+        (item
+          ? !(
+              "typeId" in row &&
+              row.typeId === owner?.id &&
+              flatten(itemTree.value).some(node => node === row)
+            )
+          : !typeList.value.includes(row)))
     )
-      .then(async () => {
-        try {
-          await updateDictTypeStatus(row.id, next);
-          message(`${action}成功`, { type: "success" });
-          fetchTypes();
-        } catch (error: any) {
-          message(bizErrorMessage(error, `${action}失败`), {
-            type: "error"
-          });
-        }
-      })
-      .catch(() => {});
-  }
-
-  function handleDeleteType(row: DictTypeItem) {
-    ElMessageBox.confirm(`确定要删除选项分类「${row.label}」吗？`, "系统提示", {
-      confirmButtonText: "确定",
-      cancelButtonText: "取消",
-      type: "warning"
-    })
-      .then(async () => {
-        try {
-          await deleteDictType(row.id);
-          message("删除成功", { type: "success" });
-          if (selectedType.value?.id === row.id) {
-            selectedType.value = null;
-            itemTree.value = [];
-          }
-          fetchTypes();
-        } catch (error: any) {
-          message(bizErrorMessage(error, "删除失败"), {
-            type: "error"
-          });
-        }
-      })
-      .catch(() => {});
-  }
-
-  /* ------------------------------ 右侧：条目 ----------------------------- */
-  /** 树形表格数据；`el-table` 依 `row-key` + 每行的 `children` 自动渲染为树 */
-  const itemTree = ref<DictItemTreeNode[]>([]);
-  const itemLoading = ref(false);
-
-  const itemColumns: TableColumnList = [
-    // 显示名放第一列以承载树形缩进 + 展开图标，比 code 更适合表达层级；
-    // 必须左对齐——align-whole="center" 会跟树形缩进打架，同深度文字对不齐左边线，层级看着乱
-    { label: "显示名", prop: "label", minWidth: 160, align: "left" },
-    { label: "排查信息", slot: "technical", minWidth: 190 },
-    { label: "排序", prop: "sortOrder", minWidth: 70 },
-    { label: "状态", prop: "status", minWidth: 90, slot: "itemStatus" },
-    ...(canUpdateItem || canDeleteItem
-      ? [
-          {
-            label: "操作",
-            fixed: "right" as const,
-            width: 190,
-            slot: "itemOperation"
-          }
-        ]
-      : [])
-  ];
-
-  async function fetchItems() {
-    if (!selectedType.value || !canReadItem) {
-      itemTree.value = [];
       return;
-    }
-    itemLoading.value = true;
-    try {
-      const { code, data } = await getDictItemTree({
-        typeId: selectedType.value.id
-      });
-      if (code === 0) itemTree.value = data;
-    } catch (error: any) {
-      message(bizErrorMessage(error, "加载选项失败"), {
-        type: "error"
-      });
-    } finally {
-      itemLoading.value = false;
-    }
+    context++;
+    receipt.value = null;
+    dialog.value = {
+      action,
+      item,
+      owner: item ? owner : null,
+      row,
+      model: {
+        isEdit: !!row,
+        typeLabel: owner ? `${owner.label}（${owner.code}）` : "",
+        code: row?.code ?? "",
+        label: row?.label ?? "",
+        sortOrder: row?.sortOrder ?? 0,
+        parentId: row && "parentId" in row ? row.parentId : null
+      }
+    };
   }
 
-  function openItemDialog(title: "新建" | "编辑", row?: DictItem) {
-    if (!selectedType.value) return;
-    const isEdit = title === "编辑";
-    const typeId = selectedType.value.id;
-    addDialog({
-      title: `${title}选项`,
-      width: "600px",
-      draggable: true,
-      fullscreen: deviceDetection(),
-      fullscreenIcon: true,
-      closeOnClickModal: false,
-      sureBtnLoading: true,
-      props: {
-        formInline: {
-          isEdit,
-          typeLabel: selectedType.value.label,
-          code: row?.code ?? "",
-          label: row?.label ?? "",
-          parentId: row?.parentId ?? null,
-          sortOrder: row?.sortOrder ?? 0
-        } as DictItemFormModel,
-        // 父级候选 = 当前类型完整条目树（非当前页/非当前展开状态截取），任意已有条目均可选
-        parentTreeData: itemTree.value
-      },
-      contentRenderer: () => h(DictItemForm, { ref: formRef }),
-      beforeSure: (done, { options, closeLoading }) => {
-        const curData = options.props.formInline as DictItemFormModel;
-        formRef.value.getRef().validate(async (valid: boolean) => {
-          if (!valid) {
-            closeLoading();
-            return;
-          }
-          try {
-            if (isEdit && row) {
-              // 后端 UpdateDictItemDto 白名单：仅 label / sortOrder
-              await updateDictItem(row.id, {
-                label: curData.label,
-                sortOrder: curData.sortOrder
-              });
-              message("修改成功", { type: "success" });
-            } else {
-              await createDictItem({
-                typeId,
-                code: curData.code,
-                label: curData.label,
-                parentId: curData.parentId ?? undefined,
-                sortOrder: curData.sortOrder
-              });
-              message("新建成功", { type: "success" });
-            }
-            done();
-            fetchItems();
-          } catch (error: any) {
-            message(bizErrorMessage(error, "保存失败"), {
-              type: "error"
-            });
-            closeLoading();
-          }
-        });
-      }
-    });
+  function current(op: Operation) {
+    return (
+      dialog.value === op &&
+      allowed(op.item, op.action) &&
+      (!op.item || op.owner === selectedType.value)
+    );
   }
 
-  function handleToggleItemStatus(row: DictItem) {
-    const next = row.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
-    const action = next === "ACTIVE" ? "启用" : "停用";
-    ElMessageBox.confirm(
-      `确定要${action}条目「${row.label}」吗？`,
-      "系统提示",
-      {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning"
-      }
+  // 先核对弹窗打开时的对象。接口没有版本条件，最终并发裁决仍在服务端。
+  async function unchanged(op: Operation, original: Operation) {
+    const { row, owner, model } = op;
+    const all = await readTypes(typeVersion);
+    if (!current(original)) return false;
+    if (!owner)
+      return (
+        !row ||
+        same(
+          all.find(t => t.id === row.id),
+          row
+        )
+      );
+    if (
+      !same(
+        all.find(t => t.id === owner.id),
+        owner
+      )
     )
-      .then(async () => {
-        try {
-          await updateDictItemStatus(row.id, next);
-          message(`${action}成功`, { type: "success" });
-          fetchItems();
-        } catch (error: any) {
-          message(bizErrorMessage(error, `${action}失败`), {
-            type: "error"
-          });
-        }
-      })
-      .catch(() => {});
+      return false;
+    if (!row && !model.parentId) return true;
+    if (!canReadItem.value) return false;
+    const nodes = flatten(await readItems(owner.id));
+    if (!row) {
+      const parent = flatten(itemTree.value).find(
+        node => node.id === model.parentId
+      );
+      return (
+        !!parent &&
+        same(
+          nodes.find(node => node.id === model.parentId),
+          parent
+        )
+      );
+    }
+    const found = nodes.find(node => node.id === row.id);
+    return (
+      same(found, row) && "parentId" in row && found?.parentId === row.parentId
+    );
   }
 
-  function handleDeleteItem(row: DictItem) {
-    ElMessageBox.confirm(`确定要删除条目「${row.label}」吗？`, "系统提示", {
-      confirmButtonText: "确定",
-      cancelButtonText: "取消",
-      type: "warning"
-    })
-      .then(async () => {
-        try {
-          await deleteDictItem(row.id);
-          message("删除成功", { type: "success" });
-          fetchItems();
-        } catch (error: any) {
-          message(bizErrorMessage(error, "删除失败"), {
-            type: "error"
-          });
+  function write({ action, owner, row, model }: Operation) {
+    const fields = { label: model.label, sortOrder: model.sortOrder };
+    if (!row) {
+      const body = { ...fields, code: model.code };
+      return owner
+        ? createDictItem({
+            ...body,
+            typeId: owner.id,
+            parentId: model.parentId ?? undefined
+          })
+        : createDictType(body);
+    }
+    if (action === "删除")
+      return owner ? deleteDictItem(row.id) : deleteDictType(row.id);
+    if (action === "编辑")
+      return owner
+        ? updateDictItem(row.id, fields)
+        : updateDictType(row.id, fields);
+    const status = action === "启用" ? "ACTIVE" : "INACTIVE";
+    return owner
+      ? updateDictItemStatus(row.id, status)
+      : updateDictTypeStatus(row.id, status);
+  }
+
+  function matches(op: Operation, value: DictTypeItem | DictItem) {
+    const { action, model, row, owner } = op;
+    if (!value.id || (row && row.id !== value.id) || value.code !== model.code)
+      return false;
+    if (
+      owner &&
+      (!("typeId" in value) ||
+        value.typeId !== owner.id ||
+        value.parentId !== model.parentId)
+    )
+      return false;
+    if (action === "删除") return true;
+    if (value.label !== model.label || value.sortOrder !== model.sortOrder)
+      return false;
+    if (action === "启用") return value.status === "ACTIVE";
+    if (action === "停用") return value.status === "INACTIVE";
+    return row ? row.status === value.status : value.status === "ACTIVE";
+  }
+
+  async function submit(original: Operation) {
+    if (!original || saving.value || !current(original)) return;
+    saving.value = true;
+    const op = {
+      ...original,
+      model: { ...original.model, parentId: original.model.parentId ?? null }
+    };
+    const { owner, model, row, action } = op;
+    const target =
+      (owner ? model.typeLabel + " / " : "分类 ") +
+      `${model.label}（${model.code}）`;
+    let verifiedRead = false;
+    let sent = false;
+    let ok = false;
+    let hint = "当前内容已变化，请重新核对";
+    try {
+      const valid = await unchanged(op, original);
+      if (!current(original)) return;
+      if (valid) {
+        sent = true;
+        hint = "结果未核实，请先重新读取，勿直接重复提交";
+        const { code, data } = await write(op);
+        if (!current(original)) return;
+        const deleting = action === "删除";
+        const accepted =
+          code === 0 && (data ? matches(op, data) : deleting && data === null);
+        const id = row?.id ?? data?.id;
+        if (owner && canReadItem.value) {
+          const tree = await readItems(owner.id);
+          if (!current(original)) return;
+          verifiedRead = true;
+          itemTree.value = tree;
+          const found = flatten(tree).find(node => node.id === id);
+          ok = accepted && (deleting ? !found : !!found && matches(op, found));
+        } else if (!owner) {
+          const all = await readTypes(typeVersion);
+          if (!current(original)) return;
+          verifiedRead = true;
+          typeList.value = all;
+          selectedType.value =
+            all.find(t => t.id === selectedType.value?.id) ?? null;
+          lastId = selectedType.value?.id;
+          if (!selectedType.value) itemTree.value = [];
+          const found = all.find(t => t.id === id);
+          ok = accepted && (deleting ? !found : !!found && matches(op, found));
+          if (ok && !row && found) {
+            typeKeyword.value = "";
+            selectedType.value = found;
+            lastId = found.id;
+          }
+        } else {
+          hint = "没有查看选项权限，无法核对提交结果";
         }
-      })
-      .catch(() => {});
+      }
+    } catch (error) {
+      hint =
+        bizErrorMessage(error, sent ? "提交结果未核实" : "核对失败，未提交") +
+        "。请先重新读取";
+    } finally {
+      saving.value = false;
+      if (current(original)) {
+        dialog.value = null;
+        const refresh =
+          !sent || (!verifiedRead && !owner)
+            ? fetchTypes()
+            : !owner || !verifiedRead
+              ? fetchItems()
+              : undefined;
+        const token = context;
+        await refresh;
+        if (
+          active &&
+          canRead.value &&
+          context === token &&
+          (!owner || selectedType.value?.id === owner.id)
+        )
+          receipt.value = {
+            ok,
+            text: `${target} · ${ok ? action + "成功，已核对" : hint}`
+          };
+      }
+    }
+  }
+
+  function leave() {
+    context++;
+    reset();
+  }
+
+  function dismiss() {
+    if (!saving.value) dialog.value = null;
+  }
+
+  function toggle(status: string) {
+    return status === "ACTIVE" ? "停用" : "启用";
   }
 
   return {
-    // 权限
     canRead,
     canReadItem,
     canCreateType,
@@ -361,23 +463,32 @@ export function useDictTypes() {
     canCreateItem,
     canUpdateItem,
     canDeleteItem,
-    // 类型（左）
     typeLoading,
     typeKeyword,
     filteredTypeList,
     selectedType,
     fetchTypes,
     selectType,
-    openTypeDialog,
-    handleDeleteType,
-    handleToggleTypeStatus,
-    // 条目（右）
-    itemLoading,
-    itemColumns,
+    typeError,
     itemTree,
-    fetchItems,
-    openItemDialog,
-    handleDeleteItem,
-    handleToggleItemStatus
+    itemLoading,
+    itemError,
+    fetchItems: () => fetchItems(),
+    dialog,
+    saving,
+    receipt,
+    submit,
+    dismiss,
+    leave,
+    openTypeDialog: (action: "新建" | "编辑", row?: DictTypeItem) =>
+      open(false, action, row),
+    openItemDialog: (action: "新建" | "编辑", row?: DictItem) =>
+      open(true, action, row),
+    handleToggleTypeStatus: (row: DictTypeItem) =>
+      open(false, toggle(row.status), row),
+    handleToggleItemStatus: (row: DictItem) =>
+      open(true, toggle(row.status), row),
+    handleDeleteType: (row: DictTypeItem) => open(false, "删除", row),
+    handleDeleteItem: (row: DictItem) => open(true, "删除", row)
   };
 }
